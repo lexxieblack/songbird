@@ -38,10 +38,6 @@ class FakeTranslation:
         self.detected = "de"
         self.calls: list[tuple[str, str, str]] = []
 
-    async def translate(self, text: str, target_lang: str, source_lang: str) -> str:
-        self.calls.append((text, target_lang, source_lang))
-        return self.translated
-
     async def translate_with_source(self, text: str, target_lang: str, source_lang: str) -> tuple[str, str]:
         self.calls.append((text, target_lang, source_lang))
         return self.translated, self.detected
@@ -173,14 +169,6 @@ async def test_translate_defaults_to_auto_source_and_english_target() -> None:
 
     assert result == ("German", "english", "Hallo")
     assert service.calls == [("hello", "english", "auto")]
-
-
-async def test_translate_plain_forwards() -> None:
-    service = FakeTranslation()
-    handler = TranslateHandler(cast(Any, service))
-
-    assert await handler.translate("hello", "de", None) == "Hallo"
-    assert service.calls == [("hello", "de", "auto")]
 
 
 async def test_wolfram_handler_returns_gif_file() -> None:
