@@ -1,6 +1,6 @@
 [project]
 name = "songbird"
-version = "3.1.1"
+version = "3.2.0"
 description = "A Discord bot that embodies the persona of Song So Mi (Songbird) from Cyberpunk 2077, featuring AI-powered conversations, translation services, and computational knowledge queries."
 requires-python = ">=3.13"
 dependencies = [
@@ -10,14 +10,14 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings[toml]>=2.16.3",
     "structlog>=26.1.0",
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     "uuid7>=0.1.0",
     "google-genai>=3.4.0",
     "tldextract>=5.4.0",
     "psycopg>=3.3.9",
     "psycopg-binary>=3.3.9",
     "googletrans>=4.0.2",
-    "cachetools>=8.0.0",
+    "cachetools>=8.0.3",
 ]
 
 [dependency-groups]
@@ -86,7 +86,6 @@ ignore_missing_imports = true
 # [[tool.mypy.overrides]]
 # module = ["discord.*", "litellm.*"]
 # ignore_missing_imports = true
-
 [tool.pyright]
 # Editor-only type checking (mypy is the CI gate). Strict mode, minus the rules that
 # only fire because py-cord leaks Unknown into our code.
