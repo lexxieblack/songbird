@@ -2,6 +2,7 @@ from io import BytesIO
 
 from discord import File
 
+from songbird.models.exception import WolframError
 from songbird.services.wolfram import WolframService
 from songbird.utils.logging import get_logger
 
@@ -16,7 +17,7 @@ class WolframHandler:
 
         try:
             reply_gif = await self.service.query(question)
-        except Exception as e:
+        except WolframError as e:
             self.logger.exception("Wolfram query failed", query=question, error=e)
             return None
 

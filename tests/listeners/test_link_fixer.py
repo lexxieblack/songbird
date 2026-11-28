@@ -1,5 +1,3 @@
-# pyright: reportPrivateUsage=false
-
 """Link fixer listener: URL detection, embed suppression, restore flow, cache."""
 
 from collections.abc import Awaitable, Callable

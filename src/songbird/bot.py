@@ -38,7 +38,7 @@ class SongbirdBot(discord.Bot):
 
         # Initialise parent class with intents
         debug_guilds = [settings.bot.debug_guild_id] if settings.bot.debug_guild_id else None
-        super().__init__(  # pyright: ignore[reportUnknownMemberType]
+        super().__init__(
             intents=intents,
             owner_id=settings.bot.owner_id,
             debug_guilds=debug_guilds,
@@ -87,7 +87,7 @@ class SongbirdBot(discord.Bot):
         # Log the error with context
         self.logger.error(
             "command_error",
-            command=context.command.name if context.command else "unknown",  # pyright: ignore[reportUnknownMemberType]
+            command=context.command.name if context.command else "unknown",
             user_id=context.author.id,
             username=context.author.name,
             guild_id=context.guild.id if context.guild else None,

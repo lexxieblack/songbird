@@ -1,5 +1,3 @@
-# pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
-
 """About and translate views: structure and button wiring."""
 
 from types import SimpleNamespace

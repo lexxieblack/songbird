@@ -1,5 +1,3 @@
-# pyright: reportUnknownLambdaType=false, reportUnknownArgumentType=false
-
 """ManageView: panel structure, confirmation flows and the user-info button."""
 
 from collections.abc import AsyncGenerator
@@ -29,7 +27,7 @@ def _services() -> ServiceContainer:
 
 def _confirm_button(view: Any) -> Any:
     row = cast(ActionRow[Any], view.children[1])
-    return row.children[0]  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+    return row.children[0]
 
 
 def _patch_session(monkeypatch: pytest.MonkeyPatch, conversation: Any) -> None:
@@ -61,7 +59,7 @@ async def test_reset_conversation_success(monkeypatch: pytest.MonkeyPatch) -> No
         return 4
 
     _patch_session(monkeypatch, SimpleNamespace(delete_all_messages=delete_all_messages))
-    view = manage._make_reset_confirm_view(ManageView(_services()))  # pyright: ignore[reportPrivateUsage]
+    view = manage._make_reset_confirm_view(ManageView(_services()))
     interaction = FakeInteraction(user_id=8)
 
     await _confirm_button(view).callback(as_interaction(interaction))
@@ -76,7 +74,7 @@ async def test_reset_conversation_failure_reports_to_user(monkeypatch: pytest.Mo
         raise RuntimeError("db down")
 
     _patch_session(monkeypatch, SimpleNamespace(delete_all_messages=delete_all_messages))
-    view = manage._make_reset_confirm_view(ManageView(_services()))  # pyright: ignore[reportPrivateUsage]
+    view = manage._make_reset_confirm_view(ManageView(_services()))
     interaction = FakeInteraction()
 
     await _confirm_button(view).callback(as_interaction(interaction))
@@ -92,7 +90,7 @@ async def test_delete_last_message_success(monkeypatch: pytest.MonkeyPatch) -> N
         deleted.append(user_id)
 
     _patch_session(monkeypatch, SimpleNamespace(delete_last_message=delete_last_message))
-    view = manage._make_delete_last_confirm_view(ManageView(_services()))  # pyright: ignore[reportPrivateUsage]
+    view = manage._make_delete_last_confirm_view(ManageView(_services()))
     interaction = FakeInteraction(user_id=3)
 
     await _confirm_button(view).callback(as_interaction(interaction))
@@ -106,7 +104,7 @@ async def test_delete_last_message_failure(monkeypatch: pytest.MonkeyPatch) -> N
         raise RuntimeError("db down")
 
     _patch_session(monkeypatch, SimpleNamespace(delete_last_message=delete_last_message))
-    view = manage._make_delete_last_confirm_view(ManageView(_services()))  # pyright: ignore[reportPrivateUsage]
+    view = manage._make_delete_last_confirm_view(ManageView(_services()))
     interaction = FakeInteraction()
 
     await _confirm_button(view).callback(as_interaction(interaction))
@@ -116,11 +114,11 @@ async def test_delete_last_message_failure(monkeypatch: pytest.MonkeyPatch) -> N
 
 async def test_cancel_restores_manage_view() -> None:
     manage_view = ManageView(_services())
-    view = manage._make_reset_confirm_view(manage_view)  # pyright: ignore[reportPrivateUsage]
-    row = cast(ActionRow[Any], view.children[1])  # pyright: ignore[reportUnknownMemberType]
+    view = manage._make_reset_confirm_view(manage_view)
+    row = cast(ActionRow[Any], view.children[1])
     interaction = FakeInteraction()
 
-    await row.children[1].callback(as_interaction(interaction))  # pyright: ignore[reportUnknownMemberType]
+    await row.children[1].callback(as_interaction(interaction))
 
     assert interaction.response.edits == [{"view": manage_view}]
 

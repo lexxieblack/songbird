@@ -9,7 +9,7 @@ def _reset_module_state() -> Iterator[None]:
     from songbird.listeners import blackwall, link_fixer
     from songbird.utils import prompts
 
-    prompts._prompt_cache.clear()  # pyright: ignore[reportPrivateUsage]
+    prompts._prompt_cache.clear()
     link_fixer.CACHED_MESSAGES.clear()
     link_fixer.unload_fix()
-    blackwall._warn_cooldown.clear()  # pyright: ignore[reportPrivateUsage]
+    blackwall._warn_cooldown.clear()

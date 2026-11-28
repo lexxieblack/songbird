@@ -2,6 +2,7 @@ import httpx
 from structlog import BoundLogger
 
 from songbird.config import Settings
+from songbird.models.exception import WolframError
 from songbird.utils.logging import get_logger
 
 
@@ -43,18 +44,21 @@ class WolframService:
 
             # Handle different error status codes
             if response.status_code == 501:
-                raise Exception("Wolfram Alpha could not understand the query")
+                raise WolframError("Wolfram Alpha could not understand the query")
             elif response.status_code == 400:
-                raise Exception("Invalid query format")
+                raise WolframError("Invalid query format")
             elif response.is_error:
-                raise Exception("Error querying Wolfram Alpha")
+                raise WolframError("Error querying Wolfram Alpha")
 
             result_gif = response.content
 
             if not result_gif:
-                raise Exception("No result returned from Wolfram Alpha")
+                raise WolframError("No result returned from Wolfram Alpha")
 
             return result_gif
+
+        except WolframError:
+            raise
 
         except httpx.TimeoutException as e:
             self._logger.exception(
@@ -62,7 +66,7 @@ class WolframService:
                 query=question,
                 error=e,
             )
-            raise Exception("Request to Wolfram Alpha timed out") from e
+            raise WolframError("Request to Wolfram Alpha timed out") from e
 
         except httpx.RequestError as e:
             self._logger.exception(
@@ -70,7 +74,7 @@ class WolframService:
                 query=question,
                 error=e,
             )
-            raise Exception("Network error while querying Wolfram Alpha") from e
+            raise WolframError("Network error while querying Wolfram Alpha") from e
 
         except Exception as e:
             self._logger.exception(

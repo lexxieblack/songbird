@@ -1,5 +1,3 @@
-# pyright: reportPrivateUsage=false
-
 """Blackwall cog: permission gate, service guards and config view rendering."""
 
 from datetime import UTC, datetime

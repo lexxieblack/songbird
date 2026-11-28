@@ -1,5 +1,3 @@
-# pyright: reportPrivateUsage=false
-
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
@@ -23,7 +21,7 @@ def _message(role: MessageRole, content: str) -> Message:
 def _service(settings: Settings, handler: Any) -> LLMService:
     service = LLMService(settings)
     # Swapping the Google client is the only seam; everything below it is service logic.
-    service._client = cast(Any, SimpleNamespace(models=SimpleNamespace(generate_content=handler)))  # pyright: ignore[reportPrivateUsage] # noqa: SLF001
+    service._client = cast(Any, SimpleNamespace(models=SimpleNamespace(generate_content=handler)))  # noqa: SLF001
     return service
 
 
@@ -75,7 +73,7 @@ async def test_quota_error_falls_back_and_keeps_using_fallback(settings: Setting
     assert await service.call(LLMRequest(user_prompt="two")) == "fallback answer"
 
     assert seen == [settings.llm.model, settings.llm.fallback_model, settings.llm.fallback_model]
-    assert service._primary_blocked_until is not None  # pyright: ignore[reportPrivateUsage] # noqa: SLF001
+    assert service._primary_blocked_until is not None  # noqa: SLF001
 
 
 async def test_non_quota_error_propagates(settings: Settings) -> None:

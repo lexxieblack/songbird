@@ -10,6 +10,7 @@ from songbird.commands.tools.currency import CurrencyHandler
 from songbird.commands.tools.translate import TranslateHandler
 from songbird.commands.tools.wolfram import WolframHandler
 from songbird.models.currency import ConversionResult, Currency, CurrencyError
+from songbird.models.exception import WolframError
 
 
 class FakeCurrencyService:
@@ -184,7 +185,16 @@ async def test_wolfram_handler_returns_gif_file() -> None:
 
 async def test_wolfram_handler_swallows_service_errors() -> None:
     service = FakeWolfram(b"unused")
-    service.error = RuntimeError("down")
+    service.error = WolframError("down")
     handler = WolframHandler(cast(Any, service))
 
     assert await handler.query("2+2") is None
+
+
+async def test_wolfram_handler_propagates_unexpected_errors() -> None:
+    service = FakeWolfram(b"unused")
+    service.error = RuntimeError("bug")
+    handler = WolframHandler(cast(Any, service))
+
+    with pytest.raises(RuntimeError, match="bug"):
+        await handler.query("2+2")

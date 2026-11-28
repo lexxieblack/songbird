@@ -1,5 +1,3 @@
-# pyright: reportUnknownLambdaType=false, reportUnknownArgumentType=false
-
 """SongbirdBot construction, startup, shutdown and helper methods."""
 
 from types import SimpleNamespace
@@ -27,14 +25,14 @@ def _response(status: int, reason: str) -> Any:
 
 
 def test_constructor_sets_intents_and_owner(bot: SongbirdBot, settings: Settings) -> None:
-    assert bot.owner_id == settings.bot.owner_id  # pyright: ignore[reportUnknownMemberType]
+    assert bot.owner_id == settings.bot.owner_id
     assert bot.intents.members is True
     assert bot.intents.messages is True
     assert bot.intents.message_content is True
     assert bot.intents.guilds is True
     assert bot.intents.presences is False
     assert bot.intents.reactions is False
-    assert discord.IntegrationType.user_install in bot.default_command_integration_types  # pyright: ignore[reportUnknownMemberType]
+    assert discord.IntegrationType.user_install in bot.default_command_integration_types
 
 
 def test_constructor_passes_debug_guild(settings: Settings) -> None:
@@ -42,11 +40,11 @@ def test_constructor_passes_debug_guild(settings: Settings) -> None:
 
     bot = SongbirdBot(debug_settings, cast(ServiceContainer, SimpleNamespace()))
 
-    assert bot.debug_guilds == [42]  # pyright: ignore[reportUnknownMemberType]
+    assert bot.debug_guilds == [42]
 
 
 def test_constructor_without_debug_guild(bot: SongbirdBot) -> None:
-    assert bot.debug_guilds is None  # pyright: ignore[reportUnknownMemberType]
+    assert bot.debug_guilds is None
 
 
 def test_constructor_stores_settings_and_services(bot: SongbirdBot, settings: Settings) -> None:
@@ -70,7 +68,7 @@ async def test_on_ready_sets_presence_and_leaves_banned_guild(
 
     presence = bot.change_presence.await_args.kwargs  # type: ignore[attr-defined]
     assert presence["status"] is discord.Status.online
-    assert presence["activity"].name == bot.settings.bot.activity  # pyright: ignore[reportUnknownMemberType]
+    assert presence["activity"].name == bot.settings.bot.activity
     banned_guild.leave.assert_awaited_once()
     allowed_guild.leave.assert_not_awaited()
 

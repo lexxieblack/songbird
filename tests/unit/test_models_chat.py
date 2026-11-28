@@ -27,7 +27,7 @@ def test_message_role_string_and_repr(role: MessageRole, value: str) -> None:
 def test_message_role_enum_metadata() -> None:
     assert MessageRoleEnum.enums == ["user", "model"]
     assert MessageRoleEnum.name == "message_role"
-    assert MessageRoleEnum.schema == "chat"  # pyright: ignore[reportUnknownMemberType]
+    assert MessageRoleEnum.schema == "chat"
 
 
 def test_chat_tables_live_in_the_chat_schema() -> None:

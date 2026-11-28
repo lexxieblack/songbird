@@ -268,4 +268,4 @@ def test_commands_are_scoped_to_management_guild(fake_bot: SongbirdBot) -> None:
 
     cog = ManagementCog(fake_bot)
 
-    assert [command.guild_ids for command in cog.get_commands()] == [[999]] * len(COMMANDS)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownVariableType, reportUnknownMemberType]
+    assert [command.guild_ids for command in cog.get_commands()] == [[999]] * len(COMMANDS)

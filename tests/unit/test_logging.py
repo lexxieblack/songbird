@@ -8,7 +8,7 @@ from collections.abc import Iterator
 import pytest
 import structlog
 
-from songbird.utils.logging import _enrich_error, get_logger, setup_logging  # pyright: ignore[reportPrivateUsage]
+from songbird.utils.logging import _enrich_error, get_logger, setup_logging
 
 
 @pytest.fixture(autouse=True)

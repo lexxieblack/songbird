@@ -20,8 +20,8 @@ class EditUserInfoButton(Button[Any]):
         self.services = services
 
     async def callback(self, interaction: Interaction) -> None:
-        if await can_interact(interaction):
-            modal = await UserInfoModal.create(interaction.user.id, self.services)  # type: ignore
+        if await can_interact(interaction) and interaction.user is not None:
+            modal = await UserInfoModal.create(interaction.user.id, self.services)
             await interaction.response.send_modal(modal)
 
 
@@ -61,10 +61,13 @@ def _make_reset_confirm_view(manage_view: ManageView) -> ConfirmView:
 
     async def on_confirm(interaction: Interaction) -> None:
         await interaction.response.defer()
+        user = interaction.user
+        if user is None:
+            return
         try:
             async with get_session(services) as session:
                 conversation_service = create_private_conversation_service(session, services)
-                deleted_count = await conversation_service.delete_all_messages(interaction.user.id)  # type: ignore
+                deleted_count = await conversation_service.delete_all_messages(user.id)
         except Exception:
             await interaction.followup.send("Failed to delete conversation history.", ephemeral=True)
             return
@@ -89,10 +92,13 @@ def _make_delete_last_confirm_view(manage_view: ManageView) -> ConfirmView:
 
     async def on_confirm(interaction: Interaction) -> None:
         await interaction.response.defer()
+        user = interaction.user
+        if user is None:
+            return
         try:
             async with get_session(services) as session:
                 conversation_service = create_private_conversation_service(session, services)
-                await conversation_service.delete_last_message(interaction.user.id)  # type: ignore
+                await conversation_service.delete_last_message(user.id)
         except Exception:
             await interaction.followup.send("Failed to delete last message.", ephemeral=True)
             return

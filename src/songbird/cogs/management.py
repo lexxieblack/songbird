@@ -37,7 +37,7 @@ class ManagementCog(BaseCog):
 
         guild_id = bot.settings.bot.management_guild_id
         if guild_id:
-            for cmd in self.get_commands():  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+            for cmd in self.get_commands():
                 if isinstance(cmd, discord.ApplicationCommand):
                     cmd.guild_ids = [guild_id]
 

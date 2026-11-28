@@ -47,6 +47,6 @@ def test_every_command_runs_under_the_ban_hook(extension: str, fake_bot: Songbir
 
     cog = _cogs(fake_bot)[0]
     assert isinstance(cog, BaseCog)
-    assert list(cog.get_commands())  # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType] # every extension registers something
+    assert list(cog.get_commands())  # every extension registers something
     # No cog may shadow the base hook, or its commands would skip the ban check.
     assert type(cog).cog_before_invoke is BaseCog.cog_before_invoke

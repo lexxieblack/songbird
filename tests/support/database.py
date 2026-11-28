@@ -49,7 +49,7 @@ async def apply_migrations(url: str) -> None:
         await conn.execute("DROP SCHEMA IF EXISTS chat, feedback, management CASCADE")
         for directory in MIGRATION_DIRS:
             for migration in sorted((DB_ROOT / directory).glob("*.sql")):
-                await conn.execute(migration.read_text())  # pyright: ignore[reportArgumentType, reportCallIssue]
+                await conn.execute(migration.read_text())
 
 
 @pytest_asyncio.fixture(scope="session")

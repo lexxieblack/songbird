@@ -85,7 +85,7 @@ class _Client:
 
 
 def _install_client(monkeypatch: pytest.MonkeyPatch, client: _Client) -> _Client:
-    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kwargs: client)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_kwargs: client)
     return client
 
 

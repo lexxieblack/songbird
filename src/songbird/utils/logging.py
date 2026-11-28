@@ -21,11 +21,11 @@ def _enrich_error(
         event_dict["error"] = str(error)
         event_dict["error_type"] = type(error).__name__
         if hasattr(error, "status"):
-            event_dict["error_status"] = error.status  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
+            event_dict["error_status"] = error.status
         if hasattr(error, "code"):
-            event_dict["error_code"] = error.code  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
+            event_dict["error_code"] = error.code
         if hasattr(error, "text"):
-            event_dict["error_text"] = error.text  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
+            event_dict["error_text"] = error.text
     return event_dict
 
 

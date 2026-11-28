@@ -108,7 +108,7 @@ async def test_edit_punishment_lists_all_options_and_current(settings: Settings)
 async def test_punishment_select_defers_for_author() -> None:
     interaction = FakeInteraction()
 
-    await BlackwallEditPunishmentView._on_punishment_select(as_interaction(interaction))  # pyright: ignore[reportPrivateUsage]
+    await BlackwallEditPunishmentView._on_punishment_select(as_interaction(interaction))
 
     assert interaction.response.defer_calls == [{}]
 
@@ -116,7 +116,7 @@ async def test_punishment_select_defers_for_author() -> None:
 async def test_punishment_select_ignores_others() -> None:
     interaction = FakeInteraction(permitted=False)
 
-    await BlackwallEditPunishmentView._on_punishment_select(as_interaction(interaction))  # pyright: ignore[reportPrivateUsage]
+    await BlackwallEditPunishmentView._on_punishment_select(as_interaction(interaction))
 
     assert interaction.response.defer_calls == []
 
@@ -131,7 +131,7 @@ async def test_edit_roles_preselects_current(settings: Settings) -> None:
 async def test_role_select_defers_for_author() -> None:
     interaction = FakeInteraction()
 
-    await BlackwallEditRolesView._on_role_select(as_interaction(interaction))  # pyright: ignore[reportPrivateUsage]
+    await BlackwallEditRolesView._on_role_select(as_interaction(interaction))
 
     assert interaction.response.defer_calls == [{}]
 
@@ -166,7 +166,7 @@ async def test_default_message_requires_channel() -> None:
     row = buttons.ButtonRow(None, None)
     interaction = FakeInteraction()
 
-    await row.children[0].callback(as_interaction(interaction))  # pyright: ignore[reportUnknownMemberType]
+    await row.children[0].callback(as_interaction(interaction))
 
     assert interaction.followup.messages == [{"args": ("No blackwall channel is set.",), "ephemeral": True}]
 
@@ -175,7 +175,7 @@ async def test_default_message_reports_missing_channel_object() -> None:
     row = buttons.ButtonRow(None, 5)
     interaction = FakeInteraction()
 
-    await row.children[0].callback(as_interaction(interaction))  # pyright: ignore[reportUnknownMemberType]
+    await row.children[0].callback(as_interaction(interaction))
 
     assert interaction.followup.messages == [{"args": ("The configured blackwall channel is unavailable.",), "ephemeral": True}]
 
@@ -184,10 +184,10 @@ async def test_default_message_posts_warning_to_channel() -> None:
     channel = MagicMock(spec=discord.TextChannel)
     channel.send = AsyncMock()
     interaction = FakeInteraction()
-    interaction.client = SimpleNamespace(get_channel=lambda _channel_id: channel)  # pyright: ignore[reportUnknownLambdaType]
+    interaction.client = SimpleNamespace(get_channel=lambda _channel_id: channel)
     row = buttons.ButtonRow("https://example.com/warning.png", 5)
 
-    await row.children[0].callback(as_interaction(interaction))  # pyright: ignore[reportUnknownMemberType]
+    await row.children[0].callback(as_interaction(interaction))
 
     channel.send.assert_awaited_once()
     send_call = channel.send.await_args

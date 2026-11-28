@@ -1,6 +1,3 @@
-# pyright: reportUnknownLambdaType=false, reportUnknownArgumentType=false
-# pyright: reportPrivateUsage=false
-
 """`on_message` chat listener: gating, reply context, and handler failures."""
 
 from collections.abc import AsyncGenerator, Awaitable, Callable

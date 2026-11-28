@@ -55,7 +55,7 @@ class FakeInteraction:
         self.original = SimpleNamespace(id=100)
         self.response = FakeResponse()
         self.followup = FakeFollowup()
-        self.client = SimpleNamespace(get_channel=lambda _channel_id: None)  # pyright: ignore[reportUnknownLambdaType]
+        self.client = SimpleNamespace(get_channel=lambda _channel_id: None)
         self.deleted_original = False
         self.deleted_message = False
         self.edit_original: list[dict[str, Any]] = []

@@ -1,4 +1,4 @@
-from googletrans import Translator  # pyright: ignore[reportMissingTypeStubs]
+from googletrans import Translator
 from pycountry import languages
 from structlog import BoundLogger
 
@@ -12,7 +12,7 @@ class TranslationService:
 
     def get_language_code(self, language: str) -> str | None:
         try:
-            lang_code = languages.lookup(language)  # pyright: ignore[reportUnknownVariableType]
+            lang_code = languages.lookup(language)
             return lang_code.alpha_2  # type: ignore[no-any-return]
         except (LookupError, AttributeError):
             return None
@@ -20,8 +20,8 @@ class TranslationService:
     def get_language_name(self, language: str) -> str:
         try:
             if len(language) == 2:
-                lang = languages.get(alpha_2=language)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-                return lang.name if lang else language  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+                lang = languages.get(alpha_2=language)
+                return lang.name if lang else language
             return languages.lookup(language).name  # type: ignore[no-any-return]
         except LookupError:
             return language
@@ -51,7 +51,7 @@ class TranslationService:
             return "Error: target language not supported", sl
 
         try:
-            result = await self.translator.translate(text, src=sl, dest=tl)  # pyright: ignore[reportUnknownVariableType, reportCallIssue]
+            result = await self.translator.translate(text, src=sl, dest=tl)
             self.logger.info(
                 "Translation successful",
                 source_lang=source_lang,

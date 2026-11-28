@@ -36,7 +36,7 @@ class LLMCog(BaseCog):
         )
         self.quickchat_handler = LLMHandler(self.services.llm, self.settings.llm.quickchat_system_prompt)
         # Decorator cooldowns are fixed at import time, so /export enforces the configured window itself.
-        self._export_cooldown: commands.CooldownMapping = commands.CooldownMapping.from_cooldown(  # pyright: ignore[reportUnknownMemberType]
+        self._export_cooldown: commands.CooldownMapping = commands.CooldownMapping.from_cooldown(
             1, self.settings.llm.export_cooldown_seconds, commands.BucketType.user
         )
 
@@ -111,14 +111,17 @@ class LLMCog(BaseCog):
             async with get_session(self.services) as session:
                 conversation_service = create_private_conversation_service(session, self.services)
 
-                channel_name = f"DM with {ctx.author.name}" if type(ctx.channel) is discord.DMChannel else ctx.channel.name  # type: ignore
+                if isinstance(ctx.channel, discord.DMChannel):
+                    channel_name = f"DM with {ctx.author.name}"
+                else:
+                    channel_name = getattr(ctx.channel, "name", None) or "channel"
 
                 context = ConversationContext(
                     user_id=ctx.author.id,
                     username=ctx.author.name,
                     display_name=ctx.author.display_name,
                     guild_name=ctx.guild.name if ctx.guild else None,
-                    channel_name=channel_name,  # pyright: ignore[reportUnknownArgumentType]
+                    channel_name=channel_name,
                 )
 
                 answer = await conversation_service.chat(key=ctx.author.id, message=message, context=context)

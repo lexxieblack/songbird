@@ -1,5 +1,3 @@
-# pyright: reportUnknownArgumentType=false, reportUnknownMemberType=false
-
 from typing import TYPE_CHECKING
 
 import discord

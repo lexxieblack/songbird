@@ -1,6 +1,3 @@
-# pyright: reportUnknownLambdaType=false, reportUnknownArgumentType=false
-# pyright: reportPrivateUsage=false
-
 """Blackwall honeypot listener: gating, punishments, cooldown, audit logging."""
 
 from collections.abc import AsyncGenerator, Awaitable, Callable

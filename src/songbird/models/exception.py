@@ -11,3 +11,7 @@ class SongbirdException(Exception):
     @property
     def data(self) -> dict[str, Any]:
         return self._data
+
+
+class WolframError(SongbirdException):
+    default_message = "Wolfram Alpha query failed"

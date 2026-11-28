@@ -23,8 +23,10 @@ async def _is_message_relevant(bot: SongbirdBot, message: Message) -> bool:
         return not await bot.services.management.check_user_banned(message.author.id)
 
     if is_guild and bot.user and bot.user in message.mentions:
-        if await bot.services.management.check_guild_banned(message.guild.id):  # type: ignore[union-attr]
-            await message.guild.leave()  # type: ignore
+        if message.guild is None:
+            return False
+        if await bot.services.management.check_guild_banned(message.guild.id):
+            await message.guild.leave()
             return False
         return not await bot.services.management.check_user_banned(message.author.id)
 
@@ -131,7 +133,7 @@ async def _handle_guild_message(bot: SongbirdBot, message: Message, user_message
             username=message.author.name,
             display_name=message.author.display_name,
             guild_name=message.guild.name if message.guild else None,
-            channel_name=guild_channel_name,  # pyright: ignore[reportUnknownArgumentType]
+            channel_name=guild_channel_name,
         )
 
         try:

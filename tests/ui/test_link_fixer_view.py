@@ -21,7 +21,7 @@ def _message(message_id: int = 1) -> Any:
 
 
 def _restore_button(view: RestoreLinkView) -> Any:
-    return view.children[0]  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+    return view.children[0]
 
 
 async def test_restore_refetches_and_unhides_original() -> None:
@@ -99,5 +99,5 @@ async def test_timeout_clears_items_and_releases_cache_entry() -> None:
 
     await view.on_timeout()
 
-    assert view.children == []  # pyright: ignore[reportUnknownMemberType]
+    assert view.children == []
     assert cached == set()

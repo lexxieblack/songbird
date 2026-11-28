@@ -1,5 +1,3 @@
-# pyright: reportUnknownLambdaType=false, reportUnknownArgumentType=false
-
 """`LLMCog` slash commands: deferral, ban checks, handlers and follow-ups."""
 
 from collections.abc import AsyncGenerator
