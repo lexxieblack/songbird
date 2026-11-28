@@ -3,6 +3,7 @@ import pytest
 import respx
 
 from songbird.config import Settings
+from songbird.models.exception import WolframError
 from songbird.services.wolfram import WolframService
 
 URL = "https://api.wolframalpha.com/v1/simple"
@@ -18,10 +19,10 @@ async def test_query_returns_image_bytes(service: WolframService, respx_mock: re
 
     assert await service.query("2+2") == b"GIF89a"
 
-    request = route.calls[0].request  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-    assert request.url.params["i"] == "2+2"  # pyright: ignore[reportUnknownMemberType]
-    assert request.url.params["appid"] == "test-wolfram-key"  # pyright: ignore[reportUnknownMemberType]
-    assert "background" not in request.url.params  # pyright: ignore[reportUnknownMemberType]
+    request = route.calls[0].request
+    assert request.url.params["i"] == "2+2"
+    assert request.url.params["appid"] == "test-wolfram-key"
+    assert "background" not in request.url.params
 
 
 @pytest.mark.parametrize(
@@ -35,26 +36,26 @@ async def test_query_returns_image_bytes(service: WolframService, respx_mock: re
 async def test_error_statuses_raise(service: WolframService, respx_mock: respx.MockRouter, status: int, message: str) -> None:
     respx_mock.get(URL).mock(return_value=httpx.Response(status))
 
-    with pytest.raises(Exception, match=message):
+    with pytest.raises(WolframError, match=message):
         await service.query("nonsense")
 
 
 async def test_empty_result_raises(service: WolframService, respx_mock: respx.MockRouter) -> None:
     respx_mock.get(URL).mock(return_value=httpx.Response(200, content=b""))
 
-    with pytest.raises(Exception, match="No result"):
+    with pytest.raises(WolframError, match="No result"):
         await service.query("nothing")
 
 
 async def test_timeout_raises_friendly_error(service: WolframService, respx_mock: respx.MockRouter) -> None:
     respx_mock.get(URL).mock(side_effect=httpx.TimeoutException("slow"))
 
-    with pytest.raises(Exception, match="timed out"):
+    with pytest.raises(WolframError, match="timed out"):
         await service.query("slow")
 
 
 async def test_network_error_raises_friendly_error(service: WolframService, respx_mock: respx.MockRouter) -> None:
     respx_mock.get(URL).mock(side_effect=httpx.ConnectError("no route"))
 
-    with pytest.raises(Exception, match="Network error"):
+    with pytest.raises(WolframError, match="Network error"):
         await service.query("offline")

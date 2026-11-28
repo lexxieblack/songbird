@@ -1,5 +1,3 @@
-# pyright: reportUnknownLambdaType=false, reportUnknownArgumentType=false
-
 """`LLMCog` slash commands: deferral, ban checks, handlers and follow-ups."""
 
 from collections.abc import AsyncGenerator
@@ -57,7 +55,7 @@ class FakeSummary:
         self.error: Exception | None = None
         self.texts: list[str] = []
 
-    async def summarize(self, text: str) -> str | None:
+    async def generate(self, text: str) -> str | None:
         if self.error is not None:
             raise self.error
         self.texts.append(text)
@@ -69,7 +67,7 @@ class FakeQuickchat:
         self.answer = answer
         self.messages: list[str] = []
 
-    async def quickchat(self, message: str) -> str:
+    async def generate(self, message: str) -> str:
         self.messages.append(message)
         return self.answer
 
@@ -80,10 +78,10 @@ class FakeConversation:
         self.error: Exception | None = None
         self.calls: list[dict[str, Any]] = []
 
-    async def chat(self, user_id: int, message: str, context: Any) -> str | None:
+    async def chat(self, key: int, message: str, context: Any) -> str | None:
         if self.error is not None:
             raise self.error
-        self.calls.append({"user_id": user_id, "message": message, "context": context})
+        self.calls.append({"user_id": key, "message": message, "context": context})
         return self.answer
 
 
@@ -290,7 +288,7 @@ async def test_export_sends_json_file(
         yield SimpleNamespace()
 
     monkeypatch.setattr(llm_cog_module, "get_session", session)
-    monkeypatch.setattr(llm_cog_module, "get_message_repo", lambda _session: FakeMessageRepo([message]))
+    monkeypatch.setattr(llm_cog_module, "MessageRepository", lambda _session: FakeMessageRepo([message]))
 
     await invoke(cog, "export", fake_ctx)
 
@@ -313,7 +311,7 @@ async def test_export_without_history_sends_error(
         yield SimpleNamespace()
 
     monkeypatch.setattr(llm_cog_module, "get_session", session)
-    monkeypatch.setattr(llm_cog_module, "get_message_repo", lambda _session: FakeMessageRepo([]))
+    monkeypatch.setattr(llm_cog_module, "MessageRepository", lambda _session: FakeMessageRepo([]))
 
     await invoke(cog, "export", fake_ctx)
 
@@ -336,7 +334,7 @@ async def test_export_uses_the_configured_cooldown(
         yield SimpleNamespace()
 
     monkeypatch.setattr(llm_cog_module, "get_session", session)
-    monkeypatch.setattr(llm_cog_module, "get_message_repo", lambda _session: FakeMessageRepo([]))
+    monkeypatch.setattr(llm_cog_module, "MessageRepository", lambda _session: FakeMessageRepo([]))
 
     await invoke(cog, "export", fake_ctx)
 

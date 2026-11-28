@@ -28,20 +28,5 @@ class TranslateHandler:
 
         return source_name, target_name, translated_text
 
-    async def translate(
-        self,
-        text: str,
-        target_lang: str = "english",
-        source_lang: str | None = "auto",
-    ) -> str:
-        source_lang = source_lang or "auto"
-        translated_text = await self.translation_service.translate(
-            text=text,
-            target_lang=target_lang,
-            source_lang=source_lang,
-        )
-
-        return translated_text
-
     def get_language_name(self, lang: str) -> str:
         return self.translation_service.get_language_name(lang)

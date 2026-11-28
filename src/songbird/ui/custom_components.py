@@ -1,5 +1,3 @@
-# pyright: reportUnknownMemberType=false
-
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -116,13 +114,13 @@ def generate_container(
     if subtitle:
         header.add_text(subtitle)
 
-    container.add_item(header)  # pyright: ignore[reportUnknownMemberType]
+    container.add_item(header)
 
     if components:
         container.add_separator(divider=True, spacing=SeparatorSpacingSize.large)
 
     for component in components:
-        container.add_item(component)  # pyright: ignore[reportUnknownMemberType]
+        container.add_item(component)
 
     return container
 
@@ -140,13 +138,13 @@ def generate_back_container(
     if subtitle:
         header.add_text(subtitle)
 
-    container.add_item(header)  # pyright: ignore[reportUnknownMemberType]
+    container.add_item(header)
 
     if components:
         container.add_separator(divider=True, spacing=SeparatorSpacingSize.large)
 
     for component in components:
-        container.add_item(component)  # pyright: ignore[reportUnknownMemberType]
+        container.add_item(component)
 
     return container
 
@@ -179,7 +177,7 @@ class ConfirmView(DesignerView):
         header: Section[Any] = Section(TextDisplay(prompt), accessory=DeleteButton())
         if subtitle:
             header.add_text(subtitle)
-        container.add_item(header)  # pyright: ignore[reportUnknownMemberType]
+        container.add_item(header)
         container.add_separator(divider=True, spacing=SeparatorSpacingSize.large)
         self.add_item(container)
 
@@ -187,7 +185,7 @@ class ConfirmView(DesignerView):
             ActionRow(
                 _ConfirmActionButton(confirm_label, ButtonStyle.danger, confirm_callback),
                 _ConfirmActionButton(cancel_label, ButtonStyle.secondary, cancel_callback or _default_cancel),
-            )  # pyright: ignore[reportUnknownArgumentType]
+            )
         )
 
 

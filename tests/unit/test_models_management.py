@@ -46,9 +46,9 @@ def test_audit_log_action_string_and_repr() -> None:
 
 
 def test_audit_log_action_enum_metadata() -> None:
-    assert AuditLogActionEnum.enums == ["blackwall_ban"]
+    assert AuditLogActionEnum.enums == ["blackwall_log", "blackwall_warn", "blackwall_kick", "blackwall_ban"]
     assert AuditLogActionEnum.name == "log_action"
-    assert AuditLogActionEnum.schema == "management"  # pyright: ignore[reportUnknownMemberType]
+    assert AuditLogActionEnum.schema == "management"
 
 
 def test_management_tables_live_in_the_management_schema() -> None:
@@ -143,7 +143,7 @@ def test_blackwall_punishment_string_and_repr(punishment: BlackwallPunishment, v
 def test_punishment_type_enum_metadata() -> None:
     assert PunishmentType.enums == ["log", "warn", "kick", "ban"]
     assert PunishmentType.name == "blackwall_punishment"
-    assert PunishmentType.schema == "management"  # pyright: ignore[reportUnknownMemberType]
+    assert PunishmentType.schema == "management"
 
 
 def test_blackwall_table_column_defaults() -> None:

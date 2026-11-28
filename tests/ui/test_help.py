@@ -1,5 +1,3 @@
-# pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
-
 """`/help`: registry-derived docs and Lawliet-style navigation."""
 
 from types import SimpleNamespace

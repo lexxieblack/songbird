@@ -129,7 +129,7 @@ async def test_generate_container_without_subtitle_or_components() -> None:
 
 async def test_generate_back_container_uses_back_button() -> None:
     back_view = generate_container("main", [])
-    container: Any = generate_back_container("## Details", cast(BaseView, back_view), [TextDisplay("body")], subtitle="sub")  # pyright: ignore[reportUnknownArgumentType]
+    container: Any = generate_back_container("## Details", cast(BaseView, back_view), [TextDisplay("body")], subtitle="sub")
 
     section = container.items[0]
     assert [item.content for item in section.items] == ["## Details", "sub"]

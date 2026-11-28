@@ -1,5 +1,3 @@
-# pyright: reportPrivateUsage=false
-
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -9,9 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from songbird.bot import SongbirdBot
 from songbird.config import Settings
 from songbird.models.chat.base import MessageRole
-from songbird.repositories.chat.guild_message import GuildMessageRepository
 from songbird.repositories.chat.message import MessageRepository
-from songbird.repositories.chat.user_info import UserInfoRepository
 from songbird.services.audit_log import AuditLogService
 from songbird.services.blackwall import BlackwallService
 from songbird.services.container import (
@@ -22,10 +18,7 @@ from songbird.services.container import (
     create_feedback_service,
     create_guild_conversation_service,
     create_private_conversation_service,
-    get_guild_message_repo,
-    get_message_repo,
     get_session,
-    get_user_info_repo,
 )
 from songbird.services.currency import CurrencyService
 from songbird.services.link_fixer import LinkFixerService
@@ -48,9 +41,9 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert container.session_factory is not None
 
         assert isinstance(container.blackwall, BlackwallService)
-        assert container.blackwall._container is container
+        assert container.blackwall.session_factory is container.session_factory
         assert isinstance(container.management, BanEnforcementService)
-        assert container.management._container is container
+        assert container.management.session_factory is container.session_factory
     finally:
         await close_container(container)
 
@@ -64,7 +57,6 @@ class _Engine:
 
 
 async def test_close_container_releases_clients(
-    monkeypatch: pytest.MonkeyPatch,
     settings: Settings,
     fake_genai_client: SimpleNamespace,  # noqa: ARG001
 ) -> None:
@@ -72,18 +64,13 @@ async def test_close_container_releases_clients(
     await container.engine.dispose()
     engine = _Engine()
     container.engine = cast(Any, engine)
-    closed: list[bool] = []
-    original_close = container.translation.close
-
-    async def close() -> None:
-        closed.append(True)
-        await original_close()
-
-    monkeypatch.setattr(container.translation, "close", close)
 
     await close_container(container)
 
-    assert closed == [True]
+    assert container.link_fixer._client.is_closed
+    assert container.translation.translator.client.is_closed
+    assert container.currency._client.is_closed
+    assert container.wolfram._client.is_closed
     assert engine.disposed is True
 
 
@@ -125,22 +112,6 @@ async def test_get_session_rolls_back_on_error(db_container: ServiceContainer, s
     assert await MessageRepository(session).get_newest_messages(5) == []
 
 
-@pytest.mark.db
-@pytest.mark.parametrize(
-    ("factory", "repository"),
-    [
-        (get_message_repo, MessageRepository),
-        (get_guild_message_repo, GuildMessageRepository),
-        (get_user_info_repo, UserInfoRepository),
-    ],
-)
-async def test_repository_factories_bind_the_session(session: AsyncSession, factory: Any, repository: type[object]) -> None:
-    repo: Any = factory(session)
-
-    assert repo.session is session
-    assert isinstance(repo, repository)
-
-
 async def test_request_scoped_service_factories(
     settings: Settings,
     fake_bot: SongbirdBot,
@@ -157,7 +128,7 @@ async def test_request_scoped_service_factories(
 
         guild = create_guild_conversation_service(dummy_session, container)
         assert guild.llm is container.llm
-        assert guild.guild_message_repo.session is dummy_session
+        assert guild.message_repo.session is dummy_session
         assert guild.settings is settings
 
         feedback = create_feedback_service(dummy_session, container, fake_bot)

@@ -73,7 +73,7 @@ async def test_translate_rejects_unknown_target(monkeypatch: pytest.MonkeyPatch,
 
 async def test_translate_failure_returns_error_message(monkeypatch: pytest.MonkeyPatch, service: TranslationService) -> None:
     class _Broken(_Translator):
-        async def translate(self, _text: str, _src: str, _dest: str) -> SimpleNamespace:  # pyright: ignore[reportIncompatibleMethodOverride]
+        async def translate(self, _text: str, _src: str, _dest: str) -> SimpleNamespace:
             raise RuntimeError("upstream down")
 
     _install(monkeypatch, service, _Broken())

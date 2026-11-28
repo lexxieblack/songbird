@@ -1,18 +1,22 @@
+from typing import Any
+
 from cachetools import TTLCache
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from structlog import BoundLogger
 
-from songbird.models.management.blackwall import Blackwall, BlackwallPunishment, CreateBlackwall
-from songbird.services.container import ServiceContainer, get_blackwall_repo, get_session
+from songbird.models.management.blackwall import Blackwall, CreateBlackwall
+from songbird.repositories.management.blackwall import BlackwallRepository
+from songbird.services.container import get_session
 from songbird.utils.logging import get_logger
 
 
 class BlackwallService:
     def __init__(
         self,
-        container: "ServiceContainer",
+        session_factory: async_sessionmaker[AsyncSession],
         logger: BoundLogger | None = None,
     ):
-        self._container = container
+        self.session_factory = session_factory
         self._cache: TTLCache[int, Blackwall | None] = TTLCache[int, Blackwall | None](maxsize=1024, ttl=30)
         self.logger = logger or get_logger(__name__)
 
@@ -30,8 +34,8 @@ class BlackwallService:
             whitelisted_roles=whitelisted_roles or [],
         )
 
-        async with get_session(self._container) as session:
-            repo = get_blackwall_repo(session)
+        async with get_session(self) as session:
+            repo = BlackwallRepository(session)
             blackwall = await repo.create(input)
 
         self._cache[guild_id] = blackwall
@@ -39,42 +43,18 @@ class BlackwallService:
 
     async def increment_blackwall(self, guild_id: int) -> Blackwall:
 
-        async with get_session(self._container) as session:
-            repo = get_blackwall_repo(session)
+        async with get_session(self) as session:
+            repo = BlackwallRepository(session)
             blackwall = await repo.increment(guild_id)
 
         self._cache[guild_id] = blackwall
 
         return blackwall
 
-    async def update_channel(self, guild_id: int, channel_id: int | None) -> Blackwall:
-        async with get_session(self._container) as session:
-            repo = get_blackwall_repo(session)
-            blackwall = await repo.update_channel(guild_id, channel_id)
-
-        self._cache[guild_id] = blackwall
-        return blackwall
-
-    async def update_log_channel(self, guild_id: int, channel_id: int | None) -> Blackwall:
-        async with get_session(self._container) as session:
-            repo = get_blackwall_repo(session)
-            blackwall = await repo.update_log_channel(guild_id, channel_id)
-
-        self._cache[guild_id] = blackwall
-        return blackwall
-
-    async def update_roles(self, guild_id: int, roles: list[int]) -> Blackwall:
-        async with get_session(self._container) as session:
-            repo = get_blackwall_repo(session)
-            blackwall = await repo.update_roles(guild_id, roles)
-
-        self._cache[guild_id] = blackwall
-        return blackwall
-
-    async def update_punishment(self, guild_id: int, punishment: BlackwallPunishment) -> Blackwall:
-        async with get_session(self._container) as session:
-            repo = get_blackwall_repo(session)
-            blackwall = await repo.update_punishment(guild_id, punishment)
+    async def update(self, guild_id: int, **fields: Any) -> Blackwall:
+        async with get_session(self) as session:
+            repo = BlackwallRepository(session)
+            blackwall = await repo.update(guild_id, **fields)
 
         self._cache[guild_id] = blackwall
         return blackwall
@@ -84,8 +64,8 @@ class BlackwallService:
         if guild_id in self._cache:
             return self._cache[guild_id]
 
-        async with get_session(self._container) as session:
-            repo = get_blackwall_repo(session)
+        async with get_session(self) as session:
+            repo = BlackwallRepository(session)
             blackwall = await repo.get(guild_id)
 
         self._cache[guild_id] = blackwall

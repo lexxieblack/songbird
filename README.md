@@ -111,7 +111,7 @@ uv sync
 cp .env.example .env   # then fill in the values below
 ```
 
-Songbird loads settings from `config.toml`, environment variables, and `.env` (in that order; TOML wins conflicts).
+Songbird loads settings from `config.toml`, constructor arguments, environment variables, `.env`, and Pydantic secrets files (if a secrets directory is configured), in that order — the first source with a value wins. For a normal `uv run` deployment that means `config.toml` overrides environment variables, which override `.env`. Nested values use a double underscore (`DB__URL`, `LLM__API_KEY`).
 
 | Variable | Description |
 |---|---|

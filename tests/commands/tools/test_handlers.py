@@ -1,4 +1,4 @@
-"""Tool command handlers: currency formatting, link fixing, translation and wolfram IO."""
+"""Tool command handlers: currency formatting, translation and wolfram IO."""
 
 from datetime import date
 from decimal import Decimal
@@ -7,10 +7,10 @@ from typing import Any, cast
 import pytest
 
 from songbird.commands.tools.currency import CurrencyHandler
-from songbird.commands.tools.fix import FixHandler
 from songbird.commands.tools.translate import TranslateHandler
 from songbird.commands.tools.wolfram import WolframHandler
 from songbird.models.currency import ConversionResult, Currency, CurrencyError
+from songbird.models.exception import WolframError
 
 
 class FakeCurrencyService:
@@ -33,25 +33,11 @@ class FakeCurrencyService:
         return self.currencies
 
 
-class FakeLinkFixer:
-    def __init__(self, result: list[str]) -> None:
-        self.result = result
-        self.links: list[str] = []
-
-    async def fix(self, text: str) -> list[str]:
-        self.links.append(text)
-        return self.result
-
-
 class FakeTranslation:
     def __init__(self) -> None:
         self.translated = "Hallo"
         self.detected = "de"
         self.calls: list[tuple[str, str, str]] = []
-
-    async def translate(self, text: str, target_lang: str, source_lang: str) -> str:
-        self.calls.append((text, target_lang, source_lang))
-        return self.translated
 
     async def translate_with_source(self, text: str, target_lang: str, source_lang: str) -> tuple[str, str]:
         self.calls.append((text, target_lang, source_lang))
@@ -156,16 +142,6 @@ def test_currency_format_amount_trims_and_keeps_precision() -> None:
     assert handler.format_result(_conversion(amount="1234567.891")).splitlines()[0] == "**1,234,567.89 USD = 9.1 EUR**"
 
 
-async def test_fix_handler_delegates_and_records() -> None:
-    service = FakeLinkFixer(["https://example.com/fixed"])
-    handler = FixHandler(cast(Any, service))
-
-    result = await handler.fix_link("https://example.com")
-
-    assert result == ["https://example.com/fixed"]
-    assert service.links == ["https://example.com"]
-
-
 async def test_translate_with_explicit_source_skips_detection() -> None:
     service = FakeTranslation()
     handler = TranslateHandler(cast(Any, service))
@@ -196,14 +172,6 @@ async def test_translate_defaults_to_auto_source_and_english_target() -> None:
     assert service.calls == [("hello", "english", "auto")]
 
 
-async def test_translate_plain_forwards() -> None:
-    service = FakeTranslation()
-    handler = TranslateHandler(cast(Any, service))
-
-    assert await handler.translate("hello", "de", None) == "Hallo"
-    assert service.calls == [("hello", "de", "auto")]
-
-
 async def test_wolfram_handler_returns_gif_file() -> None:
     service = FakeWolfram(b"gif-bytes")
     handler = WolframHandler(cast(Any, service))
@@ -217,7 +185,16 @@ async def test_wolfram_handler_returns_gif_file() -> None:
 
 async def test_wolfram_handler_swallows_service_errors() -> None:
     service = FakeWolfram(b"unused")
-    service.error = RuntimeError("down")
+    service.error = WolframError("down")
     handler = WolframHandler(cast(Any, service))
 
     assert await handler.query("2+2") is None
+
+
+async def test_wolfram_handler_propagates_unexpected_errors() -> None:
+    service = FakeWolfram(b"unused")
+    service.error = RuntimeError("bug")
+    handler = WolframHandler(cast(Any, service))
+
+    with pytest.raises(RuntimeError, match="bug"):
+        await handler.query("2+2")

@@ -20,7 +20,7 @@ class ActionButton(Button[Any]):
 
 class ButtonRow(ActionRow[Any]):
     def __init__(self, warning_url: str | None, channel_id: int | None) -> None:
-        super().__init__(  # pyright: ignore[reportUnknownMemberType]
+        super().__init__(
             ActionButton(
                 "Default Message",
                 ButtonStyle.primary,

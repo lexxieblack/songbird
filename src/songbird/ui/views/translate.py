@@ -11,6 +11,6 @@ class TranslateView(DesignerView):
             generate_container(
                 title=f"## {source_name} > {target_name}",
                 # TextDisplay stops at 4000 characters.
-                components=[TextDisplay(truncate_text(translated_text, 4000))],  # pyright: ignore[reportUnknownArgumentType]
+                components=[TextDisplay(truncate_text(translated_text, 4000))],
             )
         )

@@ -62,7 +62,7 @@ def _message(content: str) -> discord.Message:
 async def test_feedback_modal_sends_feedback(monkeypatch: pytest.MonkeyPatch) -> None:
     service = _FeedbackService()
     modal = _feedback_modal(monkeypatch, service)
-    modal.text.value = "great bot"  # pyright: ignore[reportPrivateUsage]
+    modal.text.value = "great bot"
     interaction = FakeInteraction(user_id=11)
 
     await modal.callback(as_interaction(interaction))
@@ -77,7 +77,7 @@ async def test_feedback_modal_opens_its_own_session(monkeypatch: pytest.MonkeyPa
     service = _FeedbackService()
     sessions: list[object] = []
     modal = _feedback_modal(monkeypatch, service, sessions=sessions)
-    modal.text.value = "hello"  # pyright: ignore[reportPrivateUsage]
+    modal.text.value = "hello"
 
     await modal.callback(as_interaction(FakeInteraction()))
 
@@ -137,8 +137,8 @@ async def test_feedback_modal_ignores_missing_user(monkeypatch: pytest.MonkeyPat
 
 async def test_file_modal_uses_requested_extension() -> None:
     modal = FileModal()
-    modal.text.value = "print('hi')"  # pyright: ignore[reportPrivateUsage]
-    modal.extension.value = " py "  # pyright: ignore[reportPrivateUsage]
+    modal.text.value = "print('hi')"
+    modal.extension.value = " py "
     interaction = FakeInteraction()
 
     await modal.callback(as_interaction(interaction))
@@ -151,8 +151,8 @@ async def test_file_modal_uses_requested_extension() -> None:
 
 async def test_file_modal_defaults_to_txt() -> None:
     modal = FileModal()
-    modal.text.value = "hello"  # pyright: ignore[reportPrivateUsage]
-    modal.extension.value = ""  # pyright: ignore[reportPrivateUsage]
+    modal.text.value = "hello"
+    modal.extension.value = ""
     interaction = FakeInteraction()
 
     await modal.callback(as_interaction(interaction))
@@ -187,7 +187,7 @@ def _patch_info_session(monkeypatch: pytest.MonkeyPatch, repo: _Repo) -> None:
         yield object()
 
     monkeypatch.setattr("songbird.ui.modals.info.get_session", fake_session)
-    monkeypatch.setattr("songbird.ui.modals.info.get_user_info_repo", lambda _session: repo)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr("songbird.ui.modals.info.UserInfoRepository", lambda _session: repo)
 
 
 async def test_user_info_modal_create_loads_existing(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
@@ -196,7 +196,7 @@ async def test_user_info_modal_create_loads_existing(monkeypatch: pytest.MonkeyP
 
     modal = await UserInfoModal.create(5, cast(ServiceContainer, settings))
 
-    assert modal.info_text.value == "likes tea"  # pyright: ignore[reportPrivateUsage]
+    assert modal.info_text.value == "likes tea"
     assert repo.created == []
 
 
@@ -206,7 +206,7 @@ async def test_user_info_modal_create_initialises_missing_record(monkeypatch: py
 
     modal = await UserInfoModal.create(5, cast(ServiceContainer, settings))
 
-    assert modal.info_text.value is None  # pyright: ignore[reportPrivateUsage]
+    assert modal.info_text.value is None
     assert repo.created == [(5, "")]
 
 
@@ -214,7 +214,7 @@ async def test_user_info_modal_callback_saves(monkeypatch: pytest.MonkeyPatch, s
     repo = _Repo()
     _patch_info_session(monkeypatch, repo)
     modal = UserInfoModal(cast(ServiceContainer, settings))
-    modal.info_text.value = "new info"  # pyright: ignore[reportPrivateUsage]
+    modal.info_text.value = "new info"
     interaction = FakeInteraction(user_id=3)
 
     await modal.callback(as_interaction(interaction))
@@ -244,9 +244,9 @@ async def test_translate_modal_passes_trimmed_values() -> None:
         return ("English", "Spanish", "Hola")
 
     modal = TranslateModal(translate)
-    modal.source_language.value = " English "  # pyright: ignore[reportPrivateUsage]
-    modal.target_language.value = " Spanish "  # pyright: ignore[reportPrivateUsage]
-    modal.text.value = " Hello "  # pyright: ignore[reportPrivateUsage]
+    modal.source_language.value = " English "
+    modal.target_language.value = " Spanish "
+    modal.text.value = " Hello "
     interaction = FakeInteraction()
 
     await modal.callback(as_interaction(interaction))
@@ -266,9 +266,9 @@ async def test_translate_modal_defaults_blank_fields() -> None:
         return ("English", "Spanish", "Hola")
 
     modal = TranslateModal(translate)
-    modal.source_language.value = None  # pyright: ignore[reportPrivateUsage]
-    modal.target_language.value = None  # pyright: ignore[reportPrivateUsage]
-    modal.text.value = " Hello "  # pyright: ignore[reportPrivateUsage]
+    modal.source_language.value = None
+    modal.target_language.value = None
+    modal.text.value = " Hello "
     interaction = FakeInteraction()
 
     await modal.callback(as_interaction(interaction))
@@ -284,7 +284,7 @@ async def test_translate_message_modal_uses_message_content() -> None:
         return ("English", "German", "Hallo")
 
     modal = TranslateMessageModal(_message("Hello"), translate)
-    modal.target_language.value = " German "  # pyright: ignore[reportPrivateUsage]
+    modal.target_language.value = " German "
     interaction = FakeInteraction()
 
     await modal.callback(as_interaction(interaction))
@@ -302,7 +302,7 @@ async def test_translate_message_modal_defaults_target_to_english() -> None:
         return ("German", "English", "Hello")
 
     modal = TranslateMessageModal(_message("Hallo"), translate)
-    modal.target_language.value = None  # pyright: ignore[reportPrivateUsage]
+    modal.target_language.value = None
     interaction = FakeInteraction()
 
     await modal.callback(as_interaction(interaction))

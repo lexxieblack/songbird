@@ -1,7 +1,7 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from discord import Bot
 from sqlalchemy.ext.asyncio import (
@@ -11,17 +11,13 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from songbird.repositories.chat.guild_message import GuildMessageRepository
-from songbird.repositories.chat.message import MessageRepository
+from songbird.repositories.chat.message import GuildMessageRepository, MessageRepository
 from songbird.repositories.chat.user_info import UserInfoRepository
 from songbird.repositories.feedback.thread import ThreadRepository
 from songbird.repositories.management.audit_log import AuditLogRepository
-from songbird.repositories.management.blackwall import BlackwallRepository
-from songbird.repositories.management.guild_ban import GuildBanRepository
-from songbird.repositories.management.user_ban import UserBanRepository
+from songbird.services.conversation import GuildConversationService
 from songbird.services.currency import CurrencyService
 from songbird.services.feedback import FeedbackService
-from songbird.services.guild_conversation import GuildConversationService
 from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
 from songbird.services.translation import TranslationService
@@ -32,8 +28,8 @@ if TYPE_CHECKING:
     from songbird.config import Settings
     from songbird.services.audit_log import AuditLogService
     from songbird.services.blackwall import BlackwallService
+    from songbird.services.conversation import PrivateConversationService
     from songbird.services.management import BanEnforcementService
-    from songbird.services.private_conversation import PrivateConversationService
 
 
 logger = get_logger(__name__)
@@ -49,8 +45,12 @@ class ServiceContainer:
     wolfram: WolframService
     currency: CurrencyService
     settings: "Settings"
-    blackwall: "BlackwallService | None" = None
-    management: "BanEnforcementService | None" = None
+    blackwall: "BlackwallService"
+    management: "BanEnforcementService"
+
+
+class SessionFactoryProvider(Protocol):
+    session_factory: async_sessionmaker[AsyncSession]
 
 
 async def create_container(settings: "Settings") -> ServiceContainer:
@@ -97,6 +97,13 @@ async def create_container(settings: "Settings") -> ServiceContainer:
     wolfram_service = WolframService(settings, logger=log.bind(service="wolfram"))
     currency_service = CurrencyService(logger=log.bind(service="currency"))
 
+    # Imported here to avoid a cycle: both modules import get_session from this one.
+    from songbird.services.blackwall import BlackwallService
+    from songbird.services.management import BanEnforcementService
+
+    blackwall_service = BlackwallService(session_factory)
+    management_service = BanEnforcementService(session_factory)
+
     log.info("services_created")
 
     container = ServiceContainer(
@@ -108,16 +115,9 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         wolfram=wolfram_service,
         currency=currency_service,
         settings=settings,
-        blackwall=None,  # set below
-        management=None,  # set below
+        blackwall=blackwall_service,
+        management=management_service,
     )
-
-    # Services that need a fully constructed container set post-construction.
-    from songbird.services.blackwall import BlackwallService
-    from songbird.services.management import BanEnforcementService
-
-    container.blackwall = BlackwallService(container)
-    container.management = BanEnforcementService(container)
 
     log.info("Service container ready")
 
@@ -136,17 +136,11 @@ async def close_container(container: ServiceContainer) -> None:
     log.info("Closing service container")
 
     # Close HTTP clients in services that have them
-    try:
-        await container.link_fixer.close()
-        log.debug("Link fixer service closed")
-    except Exception as e:
-        log.warning("Link fixer service close error", error=e)
-
-    try:
-        await container.translation.close()
-        log.debug("Translation service closed")
-    except Exception as e:
-        log.warning("Translation service close error", error=e)
+    for service in (container.link_fixer, container.translation, container.currency, container.wolfram):
+        try:
+            await service.close()
+        except Exception as e:
+            log.warning("Service close error", service=type(service).__name__, error=e)
 
     # Dispose of database engine
     try:
@@ -159,14 +153,14 @@ async def close_container(container: ServiceContainer) -> None:
 
 
 @asynccontextmanager
-async def get_session(container: ServiceContainer) -> AsyncGenerator[AsyncSession]:
+async def get_session(provider: SessionFactoryProvider) -> AsyncGenerator[AsyncSession]:
     """Context manager for obtaining a database session.
 
     Provides a database session that automatically commits on success and rolls back on exception.
     The session is closed when the context manager exits.
 
     Args:
-        container: The service container with the session factory.
+        provider: Anything exposing a ``session_factory`` (the container or a service that holds one).
 
     Yields:
         An AsyncSession for database operations.
@@ -176,7 +170,7 @@ async def get_session(container: ServiceContainer) -> AsyncGenerator[AsyncSessio
         >>>    repo = ConversationRepository(session)
         >>>    messages = await repo.get_user_messages(user_id)
     """
-    session = container.session_factory()
+    session = provider.session_factory()
     try:
         yield session
         await session.commit()
@@ -187,60 +181,21 @@ async def get_session(container: ServiceContainer) -> AsyncGenerator[AsyncSessio
         await session.close()
 
 
-def get_message_repo(session: AsyncSession) -> MessageRepository:
-    return MessageRepository(session)
-
-
-def get_guild_message_repo(session: AsyncSession) -> GuildMessageRepository:
-    return GuildMessageRepository(session)
-
-
-def get_user_info_repo(session: AsyncSession) -> UserInfoRepository:
-    return UserInfoRepository(session)
-
-
-def get_feedback_repo(session: AsyncSession) -> ThreadRepository:
-    return ThreadRepository(session)
-
-
-def get_user_ban_repo(session: AsyncSession) -> UserBanRepository:
-    return UserBanRepository(session)
-
-
-def get_guild_ban_repo(session: AsyncSession) -> GuildBanRepository:
-    return GuildBanRepository(session)
-
-
-def get_blackwall_repo(session: AsyncSession) -> BlackwallRepository:
-    return BlackwallRepository(session)
-
-
-def get_audit_log_repo(session: AsyncSession) -> AuditLogRepository:
-    return AuditLogRepository(session)
-
-
 def create_private_conversation_service(session: AsyncSession, container: ServiceContainer) -> "PrivateConversationService":
-    from songbird.services.private_conversation import PrivateConversationService
-
-    message_repo = get_message_repo(session)
-    user_info_repo = get_user_info_repo(session)
+    from songbird.services.conversation import PrivateConversationService
 
     return PrivateConversationService(
         llm=container.llm,
-        message_repo=message_repo,
-        user_info_repo=user_info_repo,
+        message_repo=MessageRepository(session),
+        user_info_repo=UserInfoRepository(session),
         settings=container.settings,
     )
 
 
 def create_guild_conversation_service(session: AsyncSession, container: ServiceContainer) -> "GuildConversationService":
-    from songbird.services.guild_conversation import GuildConversationService
-
-    guild_message_repo = get_guild_message_repo(session)
-
     return GuildConversationService(
         llm=container.llm,
-        guild_message_repo=guild_message_repo,
+        message_repo=GuildMessageRepository(session),
         settings=container.settings,
     )
 
@@ -248,14 +203,10 @@ def create_guild_conversation_service(session: AsyncSession, container: ServiceC
 def create_feedback_service(session: AsyncSession, container: ServiceContainer, bot: Bot) -> "FeedbackService":
     from songbird.services.feedback import FeedbackService
 
-    thread_repo = get_feedback_repo(session)
-
-    return FeedbackService(bot=bot, thread_repo=thread_repo, settings=container.settings)
+    return FeedbackService(bot=bot, thread_repo=ThreadRepository(session), settings=container.settings)
 
 
 def create_audit_log_service(session: AsyncSession) -> "AuditLogService":
     from songbird.services.audit_log import AuditLogService
 
-    audit_log_repo = get_audit_log_repo(session)
-
-    return AuditLogService(audit_log_repository=audit_log_repo)
+    return AuditLogService(audit_log_repository=AuditLogRepository(session))

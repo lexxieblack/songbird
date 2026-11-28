@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 import discord
@@ -11,6 +12,8 @@ from songbird.models.management.exceptions import (
     UserBanAlreadyExistsError,
     UserBanNotFoundError,
 )
+from songbird.models.management.guild_ban import GuildBan
+from songbird.models.management.user_ban import UserBan
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
@@ -21,13 +24,20 @@ logger = structlog.get_logger(__name__)
 _MAX_BAN_ROWS = 30
 
 
+def _parse_id(value: str) -> int | None:
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
 class ManagementCog(BaseCog):
     def __init__(self, bot: "SongbirdBot") -> None:
         super().__init__(bot)
 
         guild_id = bot.settings.bot.management_guild_id
         if guild_id:
-            for cmd in self.get_commands():  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+            for cmd in self.get_commands():
                 if isinstance(cmd, discord.ApplicationCommand):
                     cmd.guild_ids = [guild_id]
 
@@ -43,14 +53,13 @@ class ManagementCog(BaseCog):
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        try:
-            uid = int(user_id)
-        except ValueError:
+        uid = _parse_id(user_id)
+        if uid is None:
             await self.send_error(ctx, "Invalid user ID.")
             return
 
         try:
-            await self.services.management.ban_user(uid, reason)  # type: ignore[union-attr]
+            await self.services.management.ban_user(uid, reason)
         except UserBanAlreadyExistsError:
             await self.send_error(ctx, "User already banned.")
             return
@@ -69,19 +78,43 @@ class ManagementCog(BaseCog):
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        try:
-            uid = int(user_id)
-        except ValueError:
+        uid = _parse_id(user_id)
+        if uid is None:
             await self.send_error(ctx, "Invalid user ID.")
             return
 
         try:
-            await self.services.management.unban_user(uid)  # type: ignore[union-attr]
+            await self.services.management.unban_user(uid)
         except UserBanNotFoundError:
             await self.send_error(ctx, "User not found in ban list.")
             return
 
         await self.send_success(ctx, f"User **{uid}** unbanned.", ephemeral=True)
+
+    async def _send_ban_list(
+        self,
+        ctx: discord.ApplicationContext,
+        bans: Sequence[UserBan | GuildBan],
+        noun: str,
+    ) -> None:
+        if not bans:
+            await self.send_success(ctx, f"No {noun}s are currently banned.", ephemeral=True)
+            return
+
+        lines: list[str] = []
+        for ban in bans[:_MAX_BAN_ROWS]:
+            reason = f" — {ban.reason}" if ban.reason else ""
+            ts = ban.created_at.strftime("%Y-%m-%d %H:%M UTC")
+            lines.append(f"• **{getattr(ban, noun + '_id')}**{reason} (banned {ts})")
+        if len(bans) > _MAX_BAN_ROWS:
+            lines.append(f"... and {len(bans) - _MAX_BAN_ROWS} more")
+
+        embed = discord.Embed(
+            title=f"Banned {noun.title()}s",
+            description="\n".join(lines),
+            colour=discord.Color.red(),
+        )
+        await ctx.followup.send(embed=embed, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @discord.slash_command(name="list-user-bans", description="List all banned users")
     @commands.is_owner()
@@ -90,27 +123,7 @@ class ManagementCog(BaseCog):
         ctx: discord.ApplicationContext,
     ) -> None:
         await ctx.defer(ephemeral=True)
-
-        bans = await self.services.management.list_user_bans()  # type: ignore[union-attr]
-
-        if not bans:
-            await self.send_success(ctx, "No users are currently banned.", ephemeral=True)
-            return
-
-        lines: list[str] = []
-        for ban in bans[:_MAX_BAN_ROWS]:
-            reason = f" — {ban.reason}" if ban.reason else ""
-            ts = ban.created_at.strftime("%Y-%m-%d %H:%M UTC")
-            lines.append(f"• **{ban.user_id}**{reason} (banned {ts})")
-        if len(bans) > _MAX_BAN_ROWS:
-            lines.append(f"... and {len(bans) - _MAX_BAN_ROWS} more")
-
-        embed = discord.Embed(
-            title="Banned Users",
-            description="\n".join(lines),
-            colour=discord.Color.red(),
-        )
-        await ctx.followup.send(embed=embed, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        await self._send_ban_list(ctx, await self.services.management.list_user_bans(), "user")
 
     @discord.slash_command(name="ban-guild", description="Ban a guild from using the bot")
     @commands.is_owner()
@@ -122,14 +135,13 @@ class ManagementCog(BaseCog):
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        try:
-            gid = int(guild_id)
-        except ValueError:
+        gid = _parse_id(guild_id)
+        if gid is None:
             await self.send_error(ctx, "Invalid guild ID.")
             return
 
         try:
-            await self.services.management.ban_guild(gid, reason)  # type: ignore[union-attr]
+            await self.services.management.ban_guild(gid, reason)
         except GuildBanAlreadyExistsError:
             await self.send_error(ctx, "Guild already banned.")
             return
@@ -148,14 +160,13 @@ class ManagementCog(BaseCog):
     ) -> None:
         await ctx.defer(ephemeral=True)
 
-        try:
-            gid = int(guild_id)
-        except ValueError:
+        gid = _parse_id(guild_id)
+        if gid is None:
             await self.send_error(ctx, "Invalid guild ID.")
             return
 
         try:
-            await self.services.management.unban_guild(gid)  # type: ignore[union-attr]
+            await self.services.management.unban_guild(gid)
         except GuildBanNotFoundError:
             await self.send_error(ctx, "Guild not found in ban list.")
             return
@@ -169,27 +180,7 @@ class ManagementCog(BaseCog):
         ctx: discord.ApplicationContext,
     ) -> None:
         await ctx.defer(ephemeral=True)
-
-        bans = await self.services.management.list_guild_bans()  # type: ignore[union-attr]
-
-        if not bans:
-            await self.send_success(ctx, "No guilds are currently banned.", ephemeral=True)
-            return
-
-        lines: list[str] = []
-        for ban in bans[:_MAX_BAN_ROWS]:
-            reason = f" — {ban.reason}" if ban.reason else ""
-            ts = ban.created_at.strftime("%Y-%m-%d %H:%M UTC")
-            lines.append(f"• **{ban.guild_id}**{reason} (banned {ts})")
-        if len(bans) > _MAX_BAN_ROWS:
-            lines.append(f"... and {len(bans) - _MAX_BAN_ROWS} more")
-
-        embed = discord.Embed(
-            title="Banned Guilds",
-            description="\n".join(lines),
-            colour=discord.Color.red(),
-        )
-        await ctx.followup.send(embed=embed, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        await self._send_ban_list(ctx, await self.services.management.list_guild_bans(), "guild")
 
 
 def setup(bot: "SongbirdBot") -> None:

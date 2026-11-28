@@ -1,5 +1,3 @@
-# pyright: reportPrivateUsage=false
-
 """Blackwall cog: permission gate, service guards and config view rendering."""
 
 from datetime import UTC, datetime
@@ -47,10 +45,7 @@ def _service(config: Blackwall | None = None) -> Any:
     return SimpleNamespace(
         get_blackwall=AsyncMock(return_value=config),
         create_blackwall=AsyncMock(return_value=config or _config()),
-        update_channel=AsyncMock(return_value=config or _config()),
-        update_log_channel=AsyncMock(return_value=config or _config()),
-        update_roles=AsyncMock(return_value=config or _config()),
-        update_punishment=AsyncMock(return_value=config or _config()),
+        update=AsyncMock(return_value=config or _config()),
     )
 
 
@@ -171,10 +166,9 @@ async def test_remove_log_channel_clears_only_log_channel(
         followup=SimpleNamespace(send=AsyncMock()),
         edit_original_response=AsyncMock(),
     )
-    await captured[0][8](interaction)
+    await captured[0][1].on_remove_log_channel(interaction)
 
-    service.update_log_channel.assert_awaited_once_with(1, None)
-    service.update_channel.assert_not_awaited()
+    service.update.assert_awaited_once_with(1, log_channel_id=None)
     interaction.edit_original_response.assert_awaited_once()
 
 
@@ -204,7 +198,7 @@ async def test_edit_punishment_reads_current_config(
     await invoke(cog, "blackwall", fake_ctx)
 
     interaction = SimpleNamespace(response=SimpleNamespace(defer=AsyncMock(), edit_message=AsyncMock()))
-    await captured[0][10](interaction)
+    await captured[0][1].on_edit_punishment(interaction)
 
     view = interaction.response.edit_message.await_args.kwargs["view"]
     text = cast(Any, view).children[0].items[2].content

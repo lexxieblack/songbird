@@ -1,5 +1,3 @@
-# pyright: reportUnknownLambdaType=false, reportUnknownArgumentType=false
-
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock

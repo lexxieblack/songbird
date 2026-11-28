@@ -31,7 +31,7 @@ class AboutView(DesignerView):
                     TextDisplay(love_message),
                     Separator(),
                     BotLinkRow(bot),
-                ],  # pyright: ignore[reportUnknownArgumentType]
+                ],
                 color=SColor.SONGBIRD,
             )
         )
