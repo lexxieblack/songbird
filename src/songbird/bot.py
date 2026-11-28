@@ -12,6 +12,16 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 
+# Order matters: subclasses must come before their base classes.
+_ERROR_MESSAGES: dict[type[BaseException], str] = {
+    commands.NotOwner: "This command is only available to the bot owner.",
+    commands.NoPrivateMessage: "This command cannot be used in direct messages.",
+    commands.PrivateMessageOnly: "This command can only be used in direct messages.",
+    commands.CheckFailure: "You are not allowed to use this bot.",
+    discord.Forbidden: "The bot doesn't have permission to run this command.",
+}
+_GENERIC_ERROR = "An error occurred while processing your command. Please try again later."
+
 
 class SongbirdBot(discord.Bot):
     # py-cord assigns owner_id from an untyped dict, so annotate it for type checkers.
@@ -102,29 +112,11 @@ class SongbirdBot(discord.Bot):
             await context.respond(f"I don't have the required permissions. Missing: {missing}", ephemeral=True)
             return
 
-        if isinstance(original_error, commands.NotOwner):
-            await context.respond("This command is only available to the bot owner.", ephemeral=True)
-            return
-
-        if isinstance(original_error, commands.NoPrivateMessage):
-            await context.respond("This command cannot be used in direct messages.", ephemeral=True)
-            return
-
-        if isinstance(original_error, commands.PrivateMessageOnly):
-            await context.respond("This command can only be used in direct messages.", ephemeral=True)
-            return
-
-        if isinstance(original_error, commands.CheckFailure):
-            await context.respond("You are not allowed to use this bot.", ephemeral=True)
-            return
-
-        if isinstance(original_error, discord.Forbidden):
-            # if "Missing Access" in str(original_error) and "403 Forbidden" in str(original_error):
-            await context.respond("The bot doesn't have permission to run this command.", ephemeral=True)
-            return
-
-        # Generic error response for unhandled errors
-        await context.respond("An error occurred while processing your command. Please try again later.", ephemeral=True)
+        message = next(
+            (text for error_type, text in _ERROR_MESSAGES.items() if isinstance(original_error, error_type)),
+            _GENERIC_ERROR,
+        )
+        await context.respond(message, ephemeral=True)
 
     def load_cogs(self) -> None:
         # Import the default extensions list
