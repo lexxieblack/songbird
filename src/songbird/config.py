@@ -64,7 +64,7 @@ class LLMRetrySettings(BaseModel):
 
 
 class LLMSettings(BaseModel):
-    model: str = "gemini-2.5-flash"
+    model: str = "gemini-3.5-flash-lite"
     fallback_model: str = "gemma-4-31b-it"
     message_count: int = 30
     system_prompt_path: str = "prompts/default.xml"
