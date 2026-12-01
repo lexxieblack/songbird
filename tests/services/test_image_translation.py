@@ -23,9 +23,11 @@ class FakeTranslation:
         self.src = src
         self.per_box = per_box or {}
         self.calls: list[str] = []
+        self.sources: list[str] = []
 
-    async def translate_with_source(self, text: str, _target_lang: str, _source_lang: str) -> tuple[str, str]:
+    async def translate_with_source(self, text: str, _target_lang: str, source_lang: str) -> tuple[str, str]:
         self.calls.append(text)
+        self.sources.append(source_lang)
         if text in self.per_box:
             return self.per_box[text], self.src
         return self.batch, self.src
@@ -41,6 +43,7 @@ class FakeTranslation:
             "auto": "auto",
             "english": "English",
             "german": "German",
+            "swedish": "Swedish",
         }.get(language, language)
 
 
@@ -51,6 +54,10 @@ def service(monkeypatch: pytest.MonkeyPatch) -> tuple[ImageTranslationService, F
     monkeypatch.setattr("songbird.services.image_translation.images.load_image", lambda _data, _side: Image.new("RGB", (100, 80)))
     monkeypatch.setattr("songbird.services.image_translation.ocr.read_text", lambda _image, _langs, _binary: list(_BOXES))
     monkeypatch.setattr("songbird.services.image_translation.images.render", lambda _image, _boxes, _language: b"rendered")
+    monkeypatch.setattr(
+        "songbird.services.image_translation.ocr.resolve_languages",
+        lambda _configured, _source, _binary: "eng",
+    )
     return instance, translation
 
 
@@ -62,6 +69,7 @@ async def test_translate_sends_one_batched_request(
     result = await instance.translate(b"image-bytes", "german")
 
     assert translation.calls == ["Hello\nworld"]
+    assert translation.sources == ["auto"]
     assert result.image == b"rendered"
     assert result.source_name == "Japanese"
     assert result.target_name == "German"
@@ -75,6 +83,19 @@ async def test_translate_uses_the_detected_source_language(
     result = await instance.translate(b"image-bytes", "english", source_lang="auto")
 
     assert result.source_name == "Japanese"
+
+
+async def test_translate_uses_the_explicit_source_language(
+    service: tuple[ImageTranslationService, FakeTranslation],
+) -> None:
+    instance, translation = service
+    translation.src = "en"
+
+    result = await instance.translate(b"image-bytes", "english", source_lang="swedish")
+
+    assert translation.sources == ["swedish"]
+    assert result.source_name == "Swedish"
+    assert result.target_name == "English"
 
 
 async def test_translate_falls_back_to_per_box_when_the_line_count_mismatches(

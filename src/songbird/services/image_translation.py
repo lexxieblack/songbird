@@ -84,7 +84,7 @@ class ImageTranslationService:
         if not boxes:
             raise ImageTranslationError("I could not find any text in that image.")
 
-        detected = await self._translate_boxes(boxes, target_lang)
+        detected = await self._translate_boxes(boxes, target_lang, source_lang)
         target_code = self.translation.get_language_code(target_lang) or "en"
         rendered = await asyncio.to_thread(images.render, image, boxes, target_code)
 
@@ -96,19 +96,20 @@ class ImageTranslationService:
             ocr_languages=language_set,
             output_bytes=len(rendered),
         )
+        source = detected if (source_lang or "auto").lower() == "auto" else source_lang
         return ImageTranslationResult(
             image=rendered,
-            source_name=self.translation.get_language_name(detected or source_lang or "auto"),
+            source_name=self.translation.get_language_name(source or "auto"),
             target_name=self.translation.get_language_name(target_lang),
         )
 
-    async def _translate_boxes(self, boxes: list[ocr.TextBox], target_lang: str) -> str:
+    async def _translate_boxes(self, boxes: list[ocr.TextBox], target_lang: str, source_lang: str) -> str:
         """One request for the whole image; per box only when the line mapping comes back wrong."""
         joined = "\n".join(box.text.replace("\n", " ") for box in boxes)
         detected = ""
 
         for attempt in range(2):
-            result, detected = await self.translation.translate_with_source(joined, target_lang, "auto")
+            result, detected = await self.translation.translate_with_source(joined, target_lang, source_lang)
             if result.startswith("Error:"):
                 if attempt == 0:
                     await asyncio.sleep(1)
@@ -123,7 +124,7 @@ class ImageTranslationService:
 
         # The batch came back with a different number of lines; fall back to one call per box.
         for box in boxes:
-            box.translated, box_detected = await self.translation.translate_with_source(box.text, target_lang, "auto")
+            box.translated, box_detected = await self.translation.translate_with_source(box.text, target_lang, source_lang)
             detected = detected or box_detected
         if all(box.translated.startswith("Error:") for box in boxes):
             raise ImageTranslationError("Google Translate is not responding right now.")

@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 
 from discord import AllowedMentions, Attachment, HTTPException, InputTextStyle, Interaction, Message
-from discord.ui import DesignerModal, InputText, Label, TextDisplay
+from discord.ui import DesignerModal, InputText, Label
 
 from songbird.models.image_translation import ImageTranslationError, ImageTranslationResult
 from songbird.ui.views.translate import TranslateView, image_translation_reply
@@ -68,9 +68,12 @@ class TranslateMessageModal(DesignerModal):
 
         if has_image:
             super().__init__(
-                TextDisplay("Missing a language? Let us know with `/feedback`."),
                 Label("Target language", self.target_language),
-                Label("Source language (optional)", self.source_language),
+                Label(
+                    "Source language (optional)",
+                    self.source_language,
+                    description="Missing a language? Ask for it with /feedback.",
+                ),
                 title="Translate Image",
             )
         else:
