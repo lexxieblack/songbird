@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import discord
 import pytest
-from discord.ui import Label, TextDisplay
+from discord.ui import Label
 
 from songbird.config import Settings
 from songbird.models.chat.exceptions import UserInfoNotFoundError
@@ -414,8 +414,8 @@ async def test_image_modal_shows_the_feedback_hint() -> None:
         attachment=cast(discord.Attachment, SimpleNamespace(read=AsyncMock(return_value=b"png"))),
     )
 
-    hints = [item.content for item in modal.children if isinstance(item, TextDisplay)]
-    assert hints == ["Missing a language? Let us know with `/feedback`."]
+    labels = [item for item in modal.children if isinstance(item, Label)]
+    assert labels[-1].description == "Missing a language? Ask for it with /feedback."
     assert modal.title == "Translate Image"
 
 
