@@ -76,6 +76,7 @@ Configure the current channel as a honeypot for unauthorised bots. Non-whitelist
 | `/ping` | Bot latency check |
 | `/help` | Interactive help menu |
 | `/about` | Bot info with invite and source links |
+| `/support` | Tip jar for API and hosting costs |
 | `/feedback` | Send feedback |
 | `/blackwall` | Configure a honeypot channel (server admins) |
 | `/ban-user`, `/unban-user`, `/list-user-bans` | Bot-owner user moderation |
@@ -164,6 +165,17 @@ Tests that need PostgreSQL are marked `db`: they start a throwaway container via
 - **[httpx](https://pypi.org/project/httpx/)** — Async HTTP client
 - **[structlog](https://pypi.org/project/structlog/)** — Structured logging
 - **[pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)** — Configuration management
+
+---
+
+## Support
+
+Songbird is free to use. If you'd like to help cover the AI and hosting costs:
+
+[![Support Songbird on Ko-fi](assets/songbird_kofi_banner_small.png)](https://ko-fi.com/lexxieblack)
+
+- [Ko-fi](https://ko-fi.com/lexxieblack)
+- [GitHub Sponsors](https://github.com/sponsors/lexxieblack)
 
 ---
 

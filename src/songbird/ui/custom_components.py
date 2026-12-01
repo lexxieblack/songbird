@@ -20,6 +20,7 @@ from songbird.utils.permissions import can_interact
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
+    from songbird.config import SupportLink
 
 INVITE_LINK = "https://discord.com/oauth2/authorize?client_id="
 
@@ -45,6 +46,15 @@ class BotLinkRow(ActionRow[Any]):
 
         terms_link = bot.settings.bot.terms_of_service_url
         self.add_item(Button(label="Terms", url=terms_link, disabled=not terms_link))
+
+
+class SupportRow(ActionRow[Any]):
+    """Configured donation links, rendered only when there is at least one."""
+
+    def __init__(self, links: Sequence["SupportLink"]) -> None:
+        super().__init__()
+        for link in links[:5]:  # shortcut: Discord caps a row at 5 buttons; extra links are ignored
+            self.add_item(Button(label=link.label, url=link.url, style=ButtonStyle.url))
 
 
 class DeleteButton(Button[Any]):

@@ -10,6 +10,7 @@ from songbird.cogs.bot import BotCog
 from songbird.ui.modals.feedback import FeedbackModal
 from songbird.ui.views.about import AboutView
 from songbird.ui.views.help import HelpView
+from songbird.ui.views.support import SupportView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
 
@@ -48,6 +49,14 @@ async def test_about_responds_with_about_view(cog: BotCog, fake_ctx: discord.App
     await invoke(cog, "about", fake_ctx)
 
     assert isinstance(ctx.respond_calls[0]["view"], AboutView)
+
+
+async def test_support_responds_with_support_view(cog: BotCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "support", fake_ctx)
+
+    assert isinstance(ctx.respond_calls[0]["view"], SupportView)
 
 
 async def test_feedback_disabled_when_no_channel(cog: BotCog, fake_ctx: discord.ApplicationContext) -> None:
