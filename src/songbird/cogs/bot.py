@@ -7,6 +7,7 @@ from songbird.cogs.base import BaseCog
 from songbird.ui.modals.feedback import FeedbackModal
 from songbird.ui.views.about import AboutView
 from songbird.ui.views.help import HelpView, build_docs, group_by_category, resolve
+from songbird.ui.views.support import SupportView
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
@@ -53,6 +54,10 @@ class BotCog(BaseCog):
     async def about(self, ctx: discord.ApplicationContext) -> None:
         main_view = AboutView(self.bot)
         await ctx.respond(view=main_view, allowed_mentions=discord.AllowedMentions.none())
+
+    @discord.slash_command(name="support", description="Support Songbird with a tip")
+    async def support(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.respond(view=SupportView(self.bot), allowed_mentions=discord.AllowedMentions.none())
 
     @discord.slash_command(name="feedback", description="Send feedback to the bot owner")
     async def feedback(self, ctx: discord.ApplicationContext) -> None:

@@ -1,6 +1,6 @@
 from typing import Any
 
-from discord.ui import DesignerView, Section, Separator, TextDisplay, Thumbnail
+from discord.ui import Container, DesignerView, Section, Separator, TextDisplay, Thumbnail
 
 from songbird import __version__
 from songbird.bot import SongbirdBot
@@ -31,8 +31,6 @@ class AboutView(DesignerView):
             Separator(),
             BotLinkRow(bot),
         ]
-        if bot.settings.bot.support_links:
-            components.append(SupportRow(bot.settings.bot.support_links))
 
         self.add_item(
             generate_container(
@@ -41,3 +39,10 @@ class AboutView(DesignerView):
                 color=SColor.SONGBIRD,
             )
         )
+
+        if links := bot.settings.bot.support_links:
+            support: Container[Any] = Container(color=SColor.KOFI)
+            support.add_item(TextDisplay("**Keep her online**"))
+            support.add_item(TextDisplay("-# Songbird is free. Tips cover the Gemini API and hosting."))
+            support.add_item(SupportRow(links))
+            self.add_item(support)

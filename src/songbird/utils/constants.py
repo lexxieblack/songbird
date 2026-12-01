@@ -9,4 +9,5 @@ class Text:
 
 class SColor:
     SONGBIRD = Color(0xED1E79)
+    KOFI = Color(0xFF5E5B)
     BLACKWALL = Color(0xFF0033)

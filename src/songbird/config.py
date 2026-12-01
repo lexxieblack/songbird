@@ -31,6 +31,7 @@ class BotSettings(BaseModel):
     feedback_channel_id: int | None = None
     source_code_url: str | None = None
     help_banner_url: str | None = None
+    support_banner_url: str | None = None
     support_links: list[SupportLink] = []
     debug_guild_id: int | None = None
     management_guild_id: int | None = None

@@ -38,6 +38,7 @@ def test_defaults() -> None:
     assert settings.bot.owner_id is None
     assert settings.bot.debug_guild_id is None
     assert settings.bot.help_banner_url is None
+    assert settings.bot.support_banner_url is None
     assert settings.llm.model == "gemini-3.5-flash-lite"
     assert settings.llm.message_count == 30
     assert settings.llm.retry.max_attempts == 5

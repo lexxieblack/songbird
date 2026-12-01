@@ -4,12 +4,13 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from discord.ui import ActionRow
+from discord.ui import ActionRow, Container, MediaGallery
 
 from songbird import __version__
 from songbird.bot import SongbirdBot
 from songbird.config import Settings, SupportLink
 from songbird.ui.views.about import AboutView
+from songbird.ui.views.support import SupportView
 from songbird.ui.views.translate import TranslateView
 
 pytestmark = pytest.mark.discord
@@ -37,6 +38,7 @@ async def test_about_view_without_user_is_empty(settings: Settings) -> None:
 async def test_about_view_builds_container_and_links(settings: Settings) -> None:
     view = AboutView(_bot(settings))
 
+    assert len(view.children) == 1
     container = _container(view)
     assert len(container.items) == 7  # header, separator, section, pitch, love text, separator, button row
     assert any(__version__ in getattr(item, "content", "") for item in container.items)
@@ -67,7 +69,7 @@ async def test_about_view_enables_source_links(settings: Settings) -> None:
     assert cast(Any, button_row.children[2]).url == "https://github.com/example/songbird/issues"
 
 
-async def test_about_view_adds_support_buttons_when_configured(settings: Settings) -> None:
+async def test_about_view_adds_support_card_when_configured(settings: Settings) -> None:
     links = [
         SupportLink(label="Ko-fi", url="https://ko-fi.com/example"),
         SupportLink(label="GitHub Sponsors", url="https://github.com/sponsors/example"),
@@ -76,14 +78,34 @@ async def test_about_view_adds_support_buttons_when_configured(settings: Setting
 
     view = AboutView(_bot(configured))
 
-    container = _container(view)
-    assert len(container.items) == 8  # link row plus the support row
-    support_row = cast(ActionRow[Any], container.items[7])
+    assert len(view.children) == 2
+    support = cast(Container[Any], view.children[1])
+    support_row = cast(ActionRow[Any], support.items[2])
     assert [cast(Any, button).label for button in support_row.children] == ["Ko-fi", "GitHub Sponsors"]
     assert [cast(Any, button).url for button in support_row.children] == [
         "https://ko-fi.com/example",
         "https://github.com/sponsors/example",
     ]
+
+
+async def test_support_view_renders_banner_and_buttons(settings: Settings) -> None:
+    configured = settings.model_copy(
+        update={
+            "bot": settings.bot.model_copy(
+                update={
+                    "support_banner_url": "https://example.com/banner.png",
+                    "support_links": [SupportLink(label="Ko-fi", url="https://ko-fi.com/example")],
+                }
+            )
+        }
+    )
+
+    view = SupportView(_bot(configured))
+
+    container = _container(view)
+    assert any(isinstance(item, MediaGallery) for item in container.items)
+    support_row = cast(ActionRow[Any], container.items[-1])
+    assert cast(Any, support_row.children[0]).url == "https://ko-fi.com/example"
 
 
 async def test_translate_view_shows_heading_and_text() -> None:
