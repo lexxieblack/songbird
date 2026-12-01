@@ -18,6 +18,7 @@ def _settings(links: dict[str, Any]) -> Settings:
         "db": {"url": "postgresql+psycopg://test:test@localhost:5432/test"},
         "llm": {"api_key": "test-llm-key"},
         "wolfram": {"api_key": "test-wolfram-key"},
+        "translation": {"api_key": "test-translation-key"},
         "links": links,
     }
     return Settings(**values)

@@ -73,9 +73,9 @@ Songbird uses Google's **paid tier**. Google states that on the paid tier, promp
 
 When you use `/wolfram`, your query text is sent to Wolfram Alpha for processing. See [Wolfram's Privacy Policy](https://www.wolfram.com/legal/privacy/).
 
-### 3.3 Google Translate
+### 3.3 Google Cloud Translation
 
-When you use `/translate`, your text is sent to Google Translate. When you translate an image, the picture is read on Songbird's host by Tesseract and only the extracted text is sent to Google Translate; the image itself is not uploaded to Google. See [Google's Privacy Policy](https://policies.google.com/privacy).
+When you use `/translate`, your text is sent to Google Cloud Translation. When you translate an image, the picture is read on Songbird's host by Tesseract and only the extracted text is sent to Google Cloud Translation; the image itself is not uploaded to Google. See [Google's Privacy Policy](https://policies.google.com/privacy).
 
 ### 3.4 Link resolution
 

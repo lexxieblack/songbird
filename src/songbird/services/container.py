@@ -94,7 +94,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
 
     # Create service instances
     llm_service = LLMService(settings, logger=log.bind(service="llm"))
-    translation_service = TranslationService(logger=log.bind(service="translation"))
+    translation_service = TranslationService(settings.translation, logger=log.bind(service="translation"))
     image_translation_service = ImageTranslationService(
         translation_service,
         settings.translation,

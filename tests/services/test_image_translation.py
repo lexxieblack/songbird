@@ -1,5 +1,4 @@
 from typing import Any, cast
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -8,6 +7,7 @@ from PIL import Image
 
 from songbird.config import TranslationSettings
 from songbird.models.image_translation import ImageTranslationError
+from songbird.models.translation import TranslationError
 from songbird.services.image_translation import ImageTranslationService
 from songbird.utils.ocr import TextBox
 
@@ -18,28 +18,29 @@ _BOXES = [
 
 
 class FakeTranslation:
-    def __init__(self, batch: str = "Hallo\nWelt", src: str = "ja", per_box: dict[str, str] | None = None) -> None:
-        self.batch = batch
+    def __init__(self, translated: list[str] | None = None, src: str = "ja") -> None:
+        self.translated = translated or ["Hallo", "Welt"]
         self.src = src
-        self.per_box = per_box or {}
-        self.calls: list[str] = []
+        self.batches: list[list[str]] = []
         self.sources: list[str] = []
+        self.error: TranslationError | None = None
 
-    async def translate_with_source(self, text: str, _target_lang: str, source_lang: str) -> tuple[str, str]:
-        self.calls.append(text)
+    async def translate_batch(self, texts: list[str], _target_lang: str, source_lang: str) -> tuple[list[str], str]:
+        self.batches.append(texts)
         self.sources.append(source_lang)
-        if text in self.per_box:
-            return self.per_box[text], self.src
-        return self.batch, self.src
+        if self.error is not None:
+            raise self.error
+        return self.translated[: len(texts)], self.src
 
     def get_language_code(self, language: str) -> str | None:
-        return {"english": "en", "german": "de", "japanese": "ja"}.get(language)
+        return {"english": "en", "german": "de", "japanese": "ja", "swedish": "sv"}.get(language)
 
     def get_language_name(self, language: str) -> str:
         return {
             "en": "English",
             "de": "German",
             "ja": "Japanese",
+            "sv": "Swedish",
             "auto": "auto",
             "english": "English",
             "german": "German",
@@ -50,7 +51,7 @@ class FakeTranslation:
 @pytest.fixture
 def service(monkeypatch: pytest.MonkeyPatch) -> tuple[ImageTranslationService, FakeTranslation]:
     translation = FakeTranslation()
-    instance = ImageTranslationService(cast(Any, translation), TranslationSettings())
+    instance = ImageTranslationService(cast(Any, translation), TranslationSettings(api_key="test-key"))
     monkeypatch.setattr("songbird.services.image_translation.images.load_image", lambda _data, _side: Image.new("RGB", (100, 80)))
     monkeypatch.setattr("songbird.services.image_translation.ocr.read_text", lambda _image, _langs, _binary: list(_BOXES))
     monkeypatch.setattr("songbird.services.image_translation.images.render", lambda _image, _boxes, _language: b"rendered")
@@ -68,7 +69,7 @@ async def test_translate_sends_one_batched_request(
 
     result = await instance.translate(b"image-bytes", "german")
 
-    assert translation.calls == ["Hello\nworld"]
+    assert translation.batches == [["Hello", "world"]]
     assert translation.sources == ["auto"]
     assert result.image == b"rendered"
     assert result.source_name == "Japanese"
@@ -98,18 +99,6 @@ async def test_translate_uses_the_explicit_source_language(
     assert result.target_name == "English"
 
 
-async def test_translate_falls_back_to_per_box_when_the_line_count_mismatches(
-    service: tuple[ImageTranslationService, FakeTranslation],
-) -> None:
-    instance, translation = service
-    translation.batch = "one line"
-    translation.per_box = {"Hello": "Hallo", "world": "Welt"}
-
-    await instance.translate(b"image-bytes", "german")
-
-    assert translation.calls == ["Hello\nworld", "Hello", "world"]
-
-
 async def test_translate_rejects_an_unsupported_target(
     service: tuple[ImageTranslationService, FakeTranslation],
 ) -> None:
@@ -118,11 +107,14 @@ async def test_translate_rejects_an_unsupported_target(
     with pytest.raises(ImageTranslationError, match="not a language"):
         await instance.translate(b"image-bytes", "klingon")
 
-    assert translation.calls == []
+    assert translation.batches == []
 
 
 async def test_translate_rejects_an_oversized_image() -> None:
-    instance = ImageTranslationService(cast(Any, FakeTranslation()), TranslationSettings(max_image_bytes=10))
+    instance = ImageTranslationService(
+        cast(Any, FakeTranslation()),
+        TranslationSettings(api_key="test-key", max_image_bytes=10),
+    )
 
     with pytest.raises(ImageTranslationError, match="larger than"):
         await instance.translate(b"x" * 11, "german")
@@ -141,13 +133,22 @@ async def test_translate_reports_when_no_text_is_found(
 
 async def test_translate_reports_a_failing_translator(
     service: tuple[ImageTranslationService, FakeTranslation],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     instance, translation = service
-    translation.batch = "Error: failed to translate text"
-    monkeypatch.setattr("songbird.services.image_translation.asyncio.sleep", AsyncMock())
+    translation.error = TranslationError("upstream down")
 
     with pytest.raises(ImageTranslationError, match="not responding"):
+        await instance.translate(b"image-bytes", "german")
+
+
+async def test_translate_rejects_an_unchanged_result(
+    service: tuple[ImageTranslationService, FakeTranslation],
+) -> None:
+    instance, translation = service
+    translation.translated = ["Hello", "world"]
+    translation.src = "en"
+
+    with pytest.raises(ImageTranslationError, match="original text"):
         await instance.translate(b"image-bytes", "german")
 
 
@@ -164,7 +165,7 @@ async def test_translate_url_downloads_through_the_discord_proxy(
     result = await instance.translate_url(URL, "german")
 
     assert result.image == b"rendered"
-    assert translation.calls == ["Hello\nworld"]
+    assert translation.batches == [["Hello", "world"]]
 
 
 async def test_translate_url_rejects_a_foreign_host(
@@ -188,7 +189,10 @@ async def test_translate_url_rejects_non_image_content(
 
 
 async def test_translate_url_rejects_an_oversized_download(respx_mock: respx.MockRouter) -> None:
-    instance = ImageTranslationService(cast(Any, FakeTranslation()), TranslationSettings(max_image_bytes=5))
+    instance = ImageTranslationService(
+        cast(Any, FakeTranslation()),
+        TranslationSettings(api_key="test-key", max_image_bytes=5),
+    )
     respx_mock.get(URL).mock(return_value=httpx.Response(200, headers={"content-type": "image/png"}, content=b"0123456789"))
 
     with pytest.raises(ImageTranslationError, match="larger than"):

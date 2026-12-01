@@ -70,7 +70,7 @@ async def test_close_container_releases_clients(
     await close_container(container)
 
     assert container.link_fixer._client.is_closed
-    assert container.translation.translator.client.is_closed
+    assert container.translation._client.is_closed
     assert container.currency._client.is_closed
     assert container.wolfram._client.is_closed
     assert engine.disposed is True

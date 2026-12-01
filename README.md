@@ -33,7 +33,7 @@ Fix social media embeds automatically (when the domain is marked `chat` in the c
 The bot also fixes every link in a message, and the first reposted link carries a **Restore** button that puts the original embed back.
 
 ### Translation (`/translate`)
-Translate text between languages via Google Translate. Right-click a message → **Apps** → **Translate** to translate an image instead: attachments and linked images that Discord embeds are read with OCR and redrawn in place, so signs, screenshots, and menus come back readable. The form also asks for the source language, which narrows OCR and makes it more accurate; if a language pack is missing, ask for it with `/feedback`.
+Translate text between languages via Google Cloud Translation. Right-click a message → **Apps** → **Translate** to translate an image instead: attachments and linked images that Discord embeds are read with OCR and redrawn in place, so signs, screenshots, and menus come back readable. The form also asks for the source language, which narrows OCR and makes it more accurate; if a language pack is missing, ask for it with `/feedback`.
 
 ### Wolfram Alpha (`/wolfram`)
 Query Wolfram Alpha for computational knowledge, math, and factual answers — returns a GIF result.
@@ -119,6 +119,7 @@ Songbird loads settings from `config.toml`, constructor arguments, environment v
 | `DISCORD_TOKEN` | Your Discord bot token |
 | `DB__URL` | PostgreSQL connection string (e.g. `postgresql+psycopg://user:pass@localhost:5432/songbird`) |
 | `LLM__API_KEY` | Google Gemini API key |
+| `TRANSLATION__API_KEY` | Google Cloud Translation API key |
 | `WOLFRAM__API_KEY` | Wolfram Alpha API key |
 | `BOT__OWNER_ID` | Your Discord user ID |
 | `BOT__FEEDBACK_CHANNEL_ID` | Forum channel ID for feedback |

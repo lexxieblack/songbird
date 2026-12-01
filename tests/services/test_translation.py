@@ -1,36 +1,30 @@
 from collections.abc import AsyncIterator
-from types import SimpleNamespace
-from typing import Any, cast
-from unittest.mock import AsyncMock
+from urllib.parse import parse_qs
 
+import httpx
 import pytest
+import respx
 
+from songbird.config import TranslationSettings
+from songbird.models.translation import TranslationError
 from songbird.services.translation import TranslationService
 
-
-class _Translator:
-    def __init__(self, text: str = "translated", lang: str = "en", src: str = "en") -> None:
-        self.text = text
-        self.lang = lang
-        self.src = src
-        self.calls: list[tuple[str, str, str]] = []
-        self.client = SimpleNamespace(aclose=AsyncMock())
-
-    async def translate(self, text: str, src: str, dest: str) -> SimpleNamespace:
-        self.calls.append((text, src, dest))
-        return SimpleNamespace(text=self.text, src=self.src)
+ENDPOINT = "https://translation.googleapis.com/language/translate/v2"
 
 
 @pytest.fixture
 async def service() -> AsyncIterator[TranslationService]:
-    translation = TranslationService()
+    translation = TranslationService(TranslationSettings(api_key="test-key"))
     yield translation
     await translation.close()
 
 
-def _install(monkeypatch: pytest.MonkeyPatch, service: TranslationService, translator: _Translator) -> _Translator:
-    monkeypatch.setattr(service, "translator", cast(Any, translator))
-    return translator
+def _payload(*translations: dict[str, str]) -> dict[str, object]:
+    return {"data": {"translations": list(translations)}}
+
+
+def _form(request: httpx.Request) -> dict[str, list[str]]:
+    return parse_qs(request.content.decode())
 
 
 def test_language_code_lookup(service: TranslationService) -> None:
@@ -47,56 +41,116 @@ def test_language_name_lookup(service: TranslationService) -> None:
     assert service.get_language_name("Klingon") == "Klingon"
 
 
-async def test_translate_uses_codes_and_returns_text(monkeypatch: pytest.MonkeyPatch, service: TranslationService) -> None:
-    translator = _install(monkeypatch, service, _Translator("Hallo"))
+async def test_translate_posts_text_codes_and_key(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(
+        return_value=httpx.Response(200, json=_payload({"translatedText": "Hallo", "detectedSourceLanguage": "en"}))
+    )
 
     assert await service.translate("hello", "German", "English") == "Hallo"
-    assert translator.calls == [("hello", "en", "de")]
+
+    form = _form(route.calls[0].request)
+    assert form["q"] == ["hello"]
+    assert form["target"] == ["de"]
+    assert form["source"] == ["en"]
+    assert form["format"] == ["text"]
+    assert route.calls[0].request.url.params["key"] == "test-key"
 
 
-async def test_translate_unknown_source_falls_back_to_auto(monkeypatch: pytest.MonkeyPatch, service: TranslationService) -> None:
-    translator = _install(monkeypatch, service, _Translator())
+async def test_translate_unknown_source_falls_back_to_auto(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(
+        return_value=httpx.Response(200, json=_payload({"translatedText": "Hallo", "detectedSourceLanguage": "de"}))
+    )
 
-    await service.translate("hello", "German", "Notalanguage")
+    assert await service.translate_with_source("hello", "German", "Notalanguage") == ("Hallo", "de")
 
-    assert translator.calls == [("hello", "auto", "de")]
+    assert "source" not in _form(route.calls[0].request)
 
 
-async def test_translate_rejects_unknown_target(monkeypatch: pytest.MonkeyPatch, service: TranslationService) -> None:
-    translator = _install(monkeypatch, service, _Translator())
-
+async def test_translate_rejects_unknown_target(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
     result = await service.translate("hello", "Notalanguage", "English")
 
     assert result == "Error: target language not supported"
-    assert translator.calls == []
+    assert len(respx_mock.calls) == 0
 
 
-async def test_translate_failure_returns_error_message(monkeypatch: pytest.MonkeyPatch, service: TranslationService) -> None:
-    class _Broken(_Translator):
-        async def translate(self, _text: str, _src: str, _dest: str) -> SimpleNamespace:
-            raise RuntimeError("upstream down")
-
-    _install(monkeypatch, service, _Broken())
+async def test_translate_failure_returns_error_message(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    respx_mock.post(ENDPOINT).mock(return_value=httpx.Response(500, text="upstream down"))
 
     assert await service.translate("hello", "German", "English") == "Error: failed to translate text"
 
 
-async def test_translate_reports_the_source_language(monkeypatch: pytest.MonkeyPatch, service: TranslationService) -> None:
-    translator = _install(monkeypatch, service, _Translator("Hallo", src="de"))
+async def test_translate_unescapes_html_entities(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    respx_mock.post(ENDPOINT).mock(
+        return_value=httpx.Response(200, json=_payload({"translatedText": "It&#39;s fine", "detectedSourceLanguage": "en"}))
+    )
 
-    assert await service.translate_with_source("hello", "English", "auto") == ("Hallo", "de")
-    assert translator.calls == [("hello", "auto", "en")]
+    assert await service.translate("Es ist okay", "English", "German") == "It's fine"
 
 
-async def test_close_closes_client(monkeypatch: pytest.MonkeyPatch, service: TranslationService) -> None:
-    closed: list[bool] = []
+async def test_translate_batch_sends_one_request_in_order(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(
+        return_value=httpx.Response(
+            200,
+            json=_payload(
+                {"translatedText": "Hallo", "detectedSourceLanguage": "en"},
+                {"translatedText": "Welt", "detectedSourceLanguage": "en"},
+            ),
+        )
+    )
 
-    class _Client:
-        async def aclose(self) -> None:
-            closed.append(True)
+    translations, detected = await service.translate_batch(["Hello", "world"], "German")
 
-    monkeypatch.setattr(service.translator, "client", _Client())
+    assert translations == ["Hallo", "Welt"]
+    assert detected == "en"
+    form = _form(route.calls[0].request)
+    assert form["q"] == ["Hello", "world"]
+    assert "source" not in form
+
+
+async def test_translate_batch_passes_an_explicit_source(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    route = respx_mock.post(ENDPOINT).mock(
+        return_value=httpx.Response(200, json=_payload({"translatedText": "Hallo", "detectedSourceLanguage": "sv"}))
+    )
+
+    await service.translate_batch(["Hej"], "English", "swedish")
+
+    assert _form(route.calls[0].request)["source"] == ["sv"]
+
+
+async def test_translate_batch_raises_on_failure(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    respx_mock.post(ENDPOINT).mock(return_value=httpx.Response(403, text="quota exceeded"))
+
+    with pytest.raises(TranslationError, match="not responding"):
+        await service.translate_batch(["Hello"], "German")
+
+
+async def test_close_closes_client(service: TranslationService) -> None:
+    assert not service._client.is_closed
 
     await service.close()
 
-    assert closed == [True]
+    assert service._client.is_closed
