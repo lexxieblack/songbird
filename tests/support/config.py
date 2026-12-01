@@ -30,5 +30,6 @@ def settings() -> Settings:
         "db": {"url": "postgresql+psycopg://test:test@localhost:5432/test"},
         "llm": {"api_key": "test-llm-key"},
         "wolfram": {"api_key": "test-wolfram-key"},
+        "translation": {"api_key": "test-translation-key"},
     }
     return Settings(**values)

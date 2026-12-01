@@ -15,6 +15,7 @@ BASE: dict[str, object] = {
     "db": {"url": "postgresql+psycopg://init"},
     "llm": {"api_key": "init-llm"},
     "wolfram": {"api_key": "init-wolfram"},
+    "translation": {"api_key": "init-translation"},
     "links": {},
 }
 
@@ -66,6 +67,7 @@ def test_nested_env_vars_use_double_underscore(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("LLM__API_KEY", "env-llm")
     monkeypatch.setenv("LLM__RETRY__MAX_ATTEMPTS", "9")
     monkeypatch.setenv("WOLFRAM__API_KEY", "env-wolfram")
+    monkeypatch.setenv("TRANSLATION__API_KEY", "env-translation")
 
     settings = _build(blackwall={}, links={})
 
@@ -77,6 +79,7 @@ def test_nested_env_vars_use_double_underscore(monkeypatch: pytest.MonkeyPatch) 
     assert settings.llm.api_key == "env-llm"
     assert settings.llm.retry.max_attempts == 9
     assert settings.wolfram.api_key == "env-wolfram"
+    assert settings.translation.api_key == "env-translation"
 
 
 def test_nested_debug_guild_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,6 +131,8 @@ def test_toml_beats_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
                 'api_key = "toml-llm"',
                 "[wolfram]",
                 'api_key = "toml-wolfram"',
+                "[translation]",
+                'api_key = "toml-translation"',
                 "[links]",
             ]
         )
@@ -135,6 +140,7 @@ def test_toml_beats_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("BOT__OWNER_ID", "99")
     monkeypatch.setenv("LLM__API_KEY", "env-llm")
+    monkeypatch.setenv("TRANSLATION__API_KEY", "env-translation")
 
     settings = _build()
 
@@ -143,6 +149,7 @@ def test_toml_beats_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     assert settings.bot.owner_id == 7
     assert settings.bot.debug_guild_id == 11
     assert settings.llm.api_key == "toml-llm"
+    assert settings.translation.api_key == "toml-translation"
 
 
 def test_load_config_reads_config_toml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -159,6 +166,8 @@ def test_load_config_reads_config_toml(tmp_path: Path, monkeypatch: pytest.Monke
                 'api_key = "toml-llm"',
                 "[wolfram]",
                 'api_key = "toml-wolfram"',
+                "[translation]",
+                'api_key = "toml-translation"',
                 "[links]",
             ]
         )
@@ -169,6 +178,7 @@ def test_load_config_reads_config_toml(tmp_path: Path, monkeypatch: pytest.Monke
 
     assert settings.bot.owner_id == 8
     assert settings.llm.api_key == "toml-llm"
+    assert settings.translation.api_key == "toml-translation"
 
 
 def test_links_root_model_parses_domain_overrides() -> None:

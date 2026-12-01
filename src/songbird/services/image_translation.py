@@ -8,6 +8,7 @@ from structlog import BoundLogger
 
 from songbird.config import TranslationSettings
 from songbird.models.image_translation import ImageTranslationError, ImageTranslationResult
+from songbird.models.translation import TranslationError
 from songbird.services.translation import TranslationService
 from songbird.utils import image as images
 from songbird.utils import ocr
@@ -84,8 +85,18 @@ class ImageTranslationService:
         if not boxes:
             raise ImageTranslationError("I could not find any text in that image.")
 
-        detected = await self._translate_boxes(boxes, target_lang, source_lang)
+        try:
+            translated, detected = await self.translation.translate_batch([box.text for box in boxes], target_lang, source_lang)
+        except TranslationError as e:
+            raise ImageTranslationError("Google Translate is not responding right now.") from e
+
+        for box, text in zip(boxes, translated, strict=True):
+            box.translated = text.strip()
+
+        source_code = self.translation.get_language_code(source_lang) if (source_lang or "auto").lower() != "auto" else detected
         target_code = self.translation.get_language_code(target_lang) or "en"
+        if source_code and source_code != target_code and all(box.translated.strip() == box.text.strip() for box in boxes):
+            raise ImageTranslationError("Google Translate returned the original text. Please try again.")
         rendered = await asyncio.to_thread(images.render, image, boxes, target_code)
 
         self.logger.info(
@@ -102,30 +113,3 @@ class ImageTranslationService:
             source_name=self.translation.get_language_name(source or "auto"),
             target_name=self.translation.get_language_name(target_lang),
         )
-
-    async def _translate_boxes(self, boxes: list[ocr.TextBox], target_lang: str, source_lang: str) -> str:
-        """One request for the whole image; per box only when the line mapping comes back wrong."""
-        joined = "\n".join(box.text.replace("\n", " ") for box in boxes)
-        detected = ""
-
-        for attempt in range(2):
-            result, detected = await self.translation.translate_with_source(joined, target_lang, source_lang)
-            if result.startswith("Error:"):
-                if attempt == 0:
-                    await asyncio.sleep(1)
-                    continue
-                raise ImageTranslationError("Google Translate is not responding right now.")
-            lines = result.splitlines()
-            if len(lines) == len(boxes):
-                for box, line in zip(boxes, lines, strict=True):
-                    box.translated = line.strip()
-                return detected
-            break
-
-        # The batch came back with a different number of lines; fall back to one call per box.
-        for box in boxes:
-            box.translated, box_detected = await self.translation.translate_with_source(box.text, target_lang, source_lang)
-            detected = detected or box_detected
-        if all(box.translated.startswith("Error:") for box in boxes):
-            raise ImageTranslationError("Google Translate is not responding right now.")
-        return detected

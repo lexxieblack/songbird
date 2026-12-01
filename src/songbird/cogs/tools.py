@@ -41,7 +41,7 @@ class ToolsCog(BaseCog):
 
     @discord.slash_command(
         name="translate",
-        description="Translate text between languages using Google Translate",
+        description="Translate text between languages using Google Cloud Translation",
     )
     async def translate(
         self,

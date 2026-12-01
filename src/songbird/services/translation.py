@@ -1,14 +1,22 @@
-from googletrans import Translator
+import html
+from typing import cast
+
+import httpx
 from pycountry import languages
 from structlog import BoundLogger
 
+from songbird.config import TranslationSettings
+from songbird.models.translation import TranslationError
 from songbird.utils.logging import get_logger
+
+_ENDPOINT = "https://translation.googleapis.com/language/translate/v2"
 
 
 class TranslationService:
-    def __init__(self, logger: BoundLogger | None = None) -> None:
+    def __init__(self, settings: TranslationSettings, logger: BoundLogger | None = None) -> None:
+        self.settings = settings
         self.logger = logger or get_logger(__name__)
-        self.translator = Translator()
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(10.0))
 
     def get_language_code(self, language: str) -> str | None:
         try:
@@ -27,7 +35,7 @@ class TranslationService:
             return language
 
     async def close(self) -> None:
-        await self.translator.client.aclose()
+        await self._client.aclose()
 
     async def translate(
         self,
@@ -51,14 +59,76 @@ class TranslationService:
             return "Error: target language not supported", sl
 
         try:
-            result = await self.translator.translate(text, src=sl, dest=tl)
-            self.logger.info(
-                "Translation successful",
-                source_lang=source_lang,
-                target_lang=target_lang,
-                text_length=len(text),
-            )
-            return result.text, result.src
-        except Exception as e:
+            translations, detected = await self._request([text], tl, None if sl == "auto" else sl)
+        except TranslationError as e:
             self.logger.exception("Failed to translate text", error=e)
             return "Error: failed to translate text", sl
+
+        self.logger.info(
+            "Translation successful",
+            source_lang=source_lang,
+            target_lang=target_lang,
+            text_length=len(text),
+        )
+        return translations[0], detected or sl
+
+    async def translate_batch(
+        self,
+        texts: list[str],
+        target_lang: str,
+        source_lang: str = "auto",
+    ) -> tuple[list[str], str]:
+        """Translate several strings in one request; results come back in the same order."""
+        tl = self.get_language_code(target_lang)
+        if not tl:
+            raise TranslationError("That target language is not supported.")
+
+        sl: str | None = None
+        if (source_lang or "auto").lower() != "auto":
+            sl = self.get_language_code(source_lang)
+            if sl is None:
+                raise TranslationError(f"'{source_lang}' is not a language I can translate from.")
+
+        translations, detected = await self._request(texts, tl, sl)
+        self.logger.info(
+            "Translation successful",
+            source_lang=source_lang,
+            target_lang=target_lang,
+            text_length=sum(len(text) for text in texts),
+            blocks=len(texts),
+        )
+        return translations, detected or sl or "auto"
+
+    async def _request(self, texts: list[str], target: str, source: str | None) -> tuple[list[str], str]:
+        form: dict[str, str | list[str]] = {
+            "q": texts,
+            "target": target,
+            "format": "text",
+        }
+        if source is not None:
+            form["source"] = source
+
+        try:
+            response = await self._client.post(_ENDPOINT, params={"key": self.settings.api_key}, data=form)
+        except httpx.HTTPError as e:
+            raise TranslationError("Google Translate is not responding right now.") from e
+
+        if response.status_code != 200:
+            self.logger.error(
+                "Google Translate request failed",
+                status=response.status_code,
+                body=response.text[:200],
+            )
+            raise TranslationError("Google Translate is not responding right now.")
+
+        try:
+            payload = response.json()
+        except ValueError as e:
+            raise TranslationError("Google Translate returned an unexpected response.") from e
+
+        translations = cast("list[dict[str, str]]", payload.get("data", {}).get("translations", []))
+        if len(translations) != len(texts):
+            raise TranslationError("Google Translate returned an unexpected response.")
+
+        detected = translations[0].get("detectedSourceLanguage", "") if translations else ""
+        return [html.unescape(item["translatedText"]) for item in translations], detected

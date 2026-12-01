@@ -87,6 +87,7 @@ class WolframSettings(BaseModel):
 
 
 class TranslationSettings(BaseModel):
+    api_key: str
     image_cooldown_seconds: int = 30
     max_image_bytes: int = 8 * 1024 * 1024
     max_image_side: int = 2000
@@ -109,7 +110,7 @@ class Settings(BaseSettings):
     db: DatabaseSettings
     llm: LLMSettings
     wolfram: WolframSettings
-    translation: TranslationSettings = TranslationSettings()
+    translation: TranslationSettings
     links: LinksSettings
 
     model_config = SettingsConfigDict(
