@@ -24,7 +24,7 @@ class SupportView(DesignerView):
 
         components.append(
             TextDisplay(
-                "**Songbird is free to use.** Tips cover the Gemini API, the database and hosting — "
+                "**Songbird is free to use.** Tips cover the Gemini API, the database, and hosting — "
                 "nothing is locked behind a payment."
             )
         )
