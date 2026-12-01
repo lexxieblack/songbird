@@ -9,6 +9,10 @@ model = "gemini-3.5-flash-lite"
 fallback_model = "gemma-4-31b-it" # Model used when primary hits daily quota limit
 system_prompt_path = "prompts/system.xml"
 
+[translation]
+image_cooldown_seconds = 30
+ocr_languages = "eng+swe+deu+fra+spa+por+ita+nld+pol+rus+jpn+chi_sim+chi_tra+kor"
+
 [bot]
 source_code_url = "https://github.com/lexxieblack/songbird"
 help_banner_url = "https://raw.githubusercontent.com/lexxieblack/songbird/main/assets/songbird_command_index.png"

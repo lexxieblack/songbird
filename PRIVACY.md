@@ -75,7 +75,7 @@ When you use `/wolfram`, your query text is sent to Wolfram Alpha for processing
 
 ### 3.3 Google Translate
 
-When you use `/translate`, your text is sent to Google Translate. See [Google's Privacy Policy](https://policies.google.com/privacy).
+When you use `/translate`, your text is sent to Google Translate. When you translate an image, the picture is read on Songbird's host by Tesseract and only the extracted text is sent to Google Translate; the image itself is not uploaded to Google. See [Google's Privacy Policy](https://policies.google.com/privacy).
 
 ### 3.4 Link resolution
 

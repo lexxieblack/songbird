@@ -33,7 +33,7 @@ Fix social media embeds automatically (when the domain is marked `chat` in the c
 The bot also fixes every link in a message, and the first reposted link carries a **Restore** button that puts the original embed back.
 
 ### Translation (`/translate`)
-Translate text between languages via Google Translate. Supports a message context-menu command for quick translations.
+Translate text between languages via Google Translate. Right-click a message → **Apps** → **Translate** to translate an image instead: attachments and linked images that Discord embeds are read with OCR and redrawn in place, so signs, screenshots, and menus come back readable. The form also asks for the source language, which narrows OCR and makes it more accurate; if a language pack is missing, ask for it with `/feedback`.
 
 ### Wolfram Alpha (`/wolfram`)
 Query Wolfram Alpha for computational knowledge, math, and factual answers — returns a GIF result.
@@ -68,7 +68,7 @@ Configure the current channel as a honeypot for unauthorised bots. Non-whitelist
 | `/manage` | Reset/delete/edit your conversation data |
 | `/export` | Export conversation history as JSON |
 | `/translate` | Translate text between languages |
-| Translate (context menu) | Quick-translate any message |
+| Translate (context menu) | Translate a message, or an image in it |
 | `/wolfram` | Query Wolfram Alpha |
 | `/convert` | Convert between currencies (ECB rates) |
 | `/fix` | Fix social media links for better embeds |
@@ -125,6 +125,23 @@ Songbird loads settings from `config.toml`, constructor arguments, environment v
 | `BOT__MANAGEMENT_GUILD_ID` | Optional server ID where owner-only management commands are visible |
 | `BOT__DEBUG_GUILD_ID` | Optional server ID for development |
 
+### System dependencies
+
+Image translation needs [Tesseract](https://github.com/tesseract-ocr/tesseract) for OCR and a font that covers the target script; plain text translation needs neither.
+
+```bash
+# Raspberry Pi / Debian: OCR, the language packs listed in config.toml, and a CJK-capable font
+sudo apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-swe tesseract-ocr-deu \
+  tesseract-ocr-fra tesseract-ocr-spa tesseract-ocr-por tesseract-ocr-ita tesseract-ocr-nld \
+  tesseract-ocr-pol tesseract-ocr-rus tesseract-ocr-jpn tesseract-ocr-chi-sim tesseract-ocr-chi-tra \
+  tesseract-ocr-kor fonts-noto-cjk
+
+# macOS
+brew install tesseract tesseract-lang
+```
+
+`translation.ocr_languages` in `config.toml` lists the language packs tried when the source language is set to auto.
+
 ### Database Migrations
 
 Migrations live in `database/chat/`, `database/feedback/`, and `database/management/`. Apply them manually in numeric order across all directories:
@@ -159,6 +176,7 @@ Tests that need PostgreSQL are marked `db`: they start a throwaway container via
 ## Tech Stack
 
 - **[py-cord](https://github.com/pycord-development/pycord)** — Discord API library
+- **[Pillow](https://python-pillow.org/)** — image decoding and redrawing
 - **[Google Gemini](https://ai.google.dev/)** — LLM provider
 - **[SQLAlchemy](https://www.sqlalchemy.org/)** — Async ORM (2.0 style)
 - **[PostgreSQL](https://www.postgresql.org/)** — Database

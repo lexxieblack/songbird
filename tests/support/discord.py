@@ -58,6 +58,9 @@ def make_channel(**overrides: Any) -> discord.TextChannel:
 
 
 def make_message(**overrides: Any) -> discord.Message:
+    overrides.setdefault("attachments", [])
+    overrides.setdefault("content", "")
+    overrides.setdefault("embeds", [])
     return cast(discord.Message, MagicMock(spec=discord.Message, **overrides))
 
 
@@ -106,6 +109,7 @@ class FakeBot:
             management=SimpleNamespace(check_user_banned=_not_banned, check_guild_banned=_not_banned),
             llm=None,
             translation=None,
+            image_translation=None,
             link_fixer=None,
             wolfram=None,
             currency=None,

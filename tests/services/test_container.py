@@ -21,6 +21,7 @@ from songbird.services.container import (
     get_session,
 )
 from songbird.services.currency import CurrencyService
+from songbird.services.image_translation import ImageTranslationService
 from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
 from songbird.services.management import BanEnforcementService
@@ -34,6 +35,7 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert container.settings is settings
         assert isinstance(container.llm, LLMService)
         assert isinstance(container.translation, TranslationService)
+        assert isinstance(container.image_translation, ImageTranslationService)
         assert isinstance(container.link_fixer, LinkFixerService)
         assert isinstance(container.wolfram, WolframService)
         assert isinstance(container.currency, CurrencyService)

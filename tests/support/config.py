@@ -7,7 +7,7 @@ import pytest
 from songbird.config import Settings
 
 # Any variable with one of these prefixes in the developer's shell leaks into Settings().
-AMBIENT_PREFIXES = ("BOT__", "DB__", "LLM__", "WOLFRAM__", "DISCORD_TOKEN", "LINKS", "LOG_LEVEL")
+AMBIENT_PREFIXES = ("BOT__", "DB__", "LLM__", "WOLFRAM__", "TRANSLATION__", "DISCORD_TOKEN", "LINKS", "LOG_LEVEL")
 
 
 @pytest.fixture(autouse=True)

@@ -86,6 +86,14 @@ class WolframSettings(BaseModel):
     api_key: str
 
 
+class TranslationSettings(BaseModel):
+    image_cooldown_seconds: int = 30
+    max_image_bytes: int = 8 * 1024 * 1024
+    max_image_side: int = 2000
+    ocr_languages: str = "eng+swe+deu+fra+spa+por+ita+nld+pol+rus+jpn+chi_sim+chi_tra+kor"
+    tesseract_binary: str = "tesseract"
+
+
 class LinksSettings(RootModel[dict[str, _DomainMapping]]):
     pass
 
@@ -101,6 +109,7 @@ class Settings(BaseSettings):
     db: DatabaseSettings
     llm: LLMSettings
     wolfram: WolframSettings
+    translation: TranslationSettings = TranslationSettings()
     links: LinksSettings
 
     model_config = SettingsConfigDict(
