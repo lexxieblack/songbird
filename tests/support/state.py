@@ -8,8 +8,10 @@ def _reset_module_state() -> Iterator[None]:
     yield
     from songbird.listeners import blackwall, link_fixer
     from songbird.utils import prompts
+    from songbird.utils.fonts import pick_font
 
     prompts._prompt_cache.clear()
+    pick_font.cache_clear()
     link_fixer.CACHED_MESSAGES.clear()
     link_fixer.unload_fix()
     blackwall._warn_cooldown.clear()

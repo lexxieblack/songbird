@@ -18,6 +18,7 @@ from songbird.repositories.management.audit_log import AuditLogRepository
 from songbird.services.conversation import GuildConversationService
 from songbird.services.currency import CurrencyService
 from songbird.services.feedback import FeedbackService
+from songbird.services.image_translation import ImageTranslationService
 from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
 from songbird.services.translation import TranslationService
@@ -41,6 +42,7 @@ class ServiceContainer:
     session_factory: async_sessionmaker[AsyncSession]
     llm: LLMService
     translation: TranslationService
+    image_translation: ImageTranslationService
     link_fixer: LinkFixerService
     wolfram: WolframService
     currency: CurrencyService
@@ -93,6 +95,11 @@ async def create_container(settings: "Settings") -> ServiceContainer:
     # Create service instances
     llm_service = LLMService(settings, logger=log.bind(service="llm"))
     translation_service = TranslationService(logger=log.bind(service="translation"))
+    image_translation_service = ImageTranslationService(
+        translation_service,
+        settings.translation,
+        logger=log.bind(service="image_translation"),
+    )
     link_fixer_service = LinkFixerService(settings, logger=log.bind(service="link_fixer"))
     wolfram_service = WolframService(settings, logger=log.bind(service="wolfram"))
     currency_service = CurrencyService(logger=log.bind(service="currency"))
@@ -111,6 +118,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         session_factory=session_factory,
         llm=llm_service,
         translation=translation_service,
+        image_translation=image_translation_service,
         link_fixer=link_fixer_service,
         wolfram=wolfram_service,
         currency=currency_service,

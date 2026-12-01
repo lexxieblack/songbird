@@ -59,7 +59,10 @@ _NOTES: dict[str, str] = {
         "Use `/manage` to reset history or edit what the AI knows about you."
     ),
     "quickchat": "One-off answer, not saved to your conversation history.",
-    "translate": ("Leave `text` out to get a form instead. You can also right-click a message → **Apps** → **Translate**."),
+    "translate": (
+        "Leave `text` out to get a form instead. Right-click a message → **Apps** → **Translate** to "
+        "translate an image, including linked images. Missing a language? Ask for it with `/feedback`."
+    ),
     "file": "Opens a form: paste the content, optionally set a file extension.",
     "fix": "Strips trackers and rewrites links (X/Twitter, TikTok, Reddit and more) so they embed properly.",
     "blackwall": (
