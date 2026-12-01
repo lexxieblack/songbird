@@ -6,12 +6,13 @@ from decimal import Decimal
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
 from discord import File
 from discord.commands import AutocompleteContext
+from discord.ext import commands
 
 from songbird.bot import SongbirdBot
 from songbird.cogs.tools import ToolsCog
@@ -359,3 +360,81 @@ async def test_currency_autocomplete_swallows_errors(
     monkeypatch.setattr(cog, "currency_handler", handler)
 
     assert await cog.currency_autocomplete(cast(AutocompleteContext, SimpleNamespace(value="usd"))) == []
+
+
+def _attachment() -> discord.Attachment:
+    # MagicMock(spec=...) passes isinstance checks, so the cog sees a real Attachment.
+    return cast(
+        discord.Attachment,
+        MagicMock(spec=discord.Attachment, read=AsyncMock(return_value=b"png"), size=3, content_type="image/png"),
+    )
+
+
+async def test_image_translation_is_rate_limited(
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    message = make_message(attachments=[_attachment()])
+    ctx = _fake(fake_ctx)
+    cast(Any, ctx.author).id = 42
+
+    await invoke(cog, "translate_message", fake_ctx, message=message)
+    assert isinstance(ctx.sent_modals[0], TranslateMessageModal)
+
+    second = FakeCtx()
+    cast(Any, second.author).id = 42
+    with pytest.raises(commands.CommandOnCooldown):
+        await invoke(cog, "translate_message", cast(Any, second), message=message)
+
+
+async def test_translate_message_with_an_image_opens_the_image_modal(
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    attachment = _attachment()
+    message = make_message(attachments=[attachment])
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "translate_message", fake_ctx, message=message)
+
+    modal = ctx.sent_modals[0]
+    assert isinstance(modal, TranslateMessageModal)
+    assert modal.attachment is attachment
+    assert modal.image_url is None
+    assert modal.title == "Translate Image"
+
+
+async def test_translate_message_with_a_linked_image_uses_the_discord_proxy(
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    proxy = "https://media.discordapp.net/attachments/1/2/screenshot.png"
+    message = make_message(content=proxy, embeds=[SimpleNamespace(image=SimpleNamespace(proxy_url=proxy), thumbnail=None)])
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "translate_message", fake_ctx, message=message)
+
+    modal = ctx.sent_modals[0]
+    assert isinstance(modal, TranslateMessageModal)
+    assert modal.attachment is None
+    assert modal.image_url == proxy
+    assert modal.title == "Translate Image"
+
+
+async def test_translate_message_with_text_and_a_link_preview_keeps_the_text(
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    proxy = "https://media.discordapp.net/attachments/1/2/screenshot.png"
+    message = make_message(
+        content="look at this https://example.com/article",
+        embeds=[SimpleNamespace(image=SimpleNamespace(proxy_url=proxy), thumbnail=None)],
+    )
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "translate_message", fake_ctx, message=message)
+
+    modal = ctx.sent_modals[0]
+    assert isinstance(modal, TranslateMessageModal)
+    assert modal.image_url is None
+    assert modal.title == "Translate Text"

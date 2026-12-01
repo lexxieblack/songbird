@@ -1,8 +1,11 @@
+import re
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import discord
 from discord.commands import AutocompleteContext
+from discord.ext import commands
 
 from songbird.cogs.base import BaseCog
 from songbird.commands.tools.currency import CurrencyHandler
@@ -18,14 +21,21 @@ from songbird.utils.urls import domain_of
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
 
+_URL_ONLY = re.compile(r"https?://\S+")
+
 
 class ToolsCog(BaseCog):
     def __init__(self, bot: "SongbirdBot") -> None:
         super().__init__(bot)
 
-        self.translate_handler = TranslateHandler(self.services.translation)
+        self.translate_handler = TranslateHandler(self.services.translation, self.services.image_translation)
         self.wolfram_handler = WolframHandler(self.services.wolfram)
         self.currency_handler = CurrencyHandler(self.services.currency)
+
+        # Decorator cooldowns are fixed at import time, so image translation enforces its own window.
+        self._image_cooldown: commands.CooldownMapping = commands.CooldownMapping.from_cooldown(
+            1, self.settings.translation.image_cooldown_seconds, commands.BucketType.user
+        )
 
         self.logger.debug("Tool handlers initialized")
 
@@ -80,6 +90,13 @@ class ToolsCog(BaseCog):
             self.logger.exception("translate_error", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Translation failed.")
 
+    def _check_image_cooldown(self, author: discord.Member | discord.User) -> None:
+        # CooldownMapping is typed for Message, but BucketType.user only reads `.author`.
+        bucket = self._image_cooldown.get_bucket(SimpleNamespace(author=author))  # type: ignore[arg-type]
+        retry_after = bucket.update_rate_limit()
+        if retry_after:
+            raise commands.CommandOnCooldown(bucket, retry_after, commands.BucketType.user)
+
     @discord.message_command(
         name="Translate",
     )
@@ -88,8 +105,35 @@ class ToolsCog(BaseCog):
         ctx: discord.ApplicationContext,
         message: discord.Message,
     ) -> None:
-        modal = TranslateMessageModal(message, self.translate_handler.translate_with_meta)
+        attachment = next(
+            (item for item in message.attachments if (item.content_type or "").startswith("image/")),
+            None,
+        )
+        image_url = None if attachment is not None else self._linked_image_url(message)
+        if attachment is not None or image_url is not None:
+            self._check_image_cooldown(ctx.author)
+
+        modal = TranslateMessageModal(
+            message,
+            self.translate_handler.translate_with_meta,
+            self.translate_handler.translate_image_with_meta,
+            self.translate_handler.translate_image_url_with_meta,
+            attachment,
+            image_url,
+        )
         await ctx.send_modal(modal)
+
+    @staticmethod
+    def _linked_image_url(message: discord.Message) -> str | None:
+        """Use Discord's proxied embed image when the message is just an image link, never the raw host."""
+        content = message.content.strip()
+        if content and not _URL_ONLY.fullmatch(content):
+            return None
+        for embed in message.embeds:
+            for media in (embed.image, embed.thumbnail):
+                if media is not None and media.proxy_url:
+                    return media.proxy_url
+        return None
 
     @discord.slash_command(
         name="file",

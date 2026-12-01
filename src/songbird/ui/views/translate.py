@@ -1,7 +1,17 @@
+from io import BytesIO
+
+from discord import File
 from discord.ui import DesignerView, TextDisplay
 
+from songbird.models.image_translation import ImageTranslationResult
 from songbird.ui.custom_components import generate_container
 from songbird.utils.text import truncate_text
+
+
+def image_translation_reply(result: ImageTranslationResult) -> tuple[str, File]:
+    """Caption and attachment shared by the slash command and the message modal."""
+    suffix = "jpg" if result.image.startswith(b"\xff\xd8") else "png"
+    return f"**{result.source_name} > {result.target_name}**", File(fp=BytesIO(result.image), filename=f"translated.{suffix}")
 
 
 class TranslateView(DesignerView):

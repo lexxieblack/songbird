@@ -144,7 +144,7 @@ def test_currency_format_amount_trims_and_keeps_precision() -> None:
 
 async def test_translate_with_explicit_source_skips_detection() -> None:
     service = FakeTranslation()
-    handler = TranslateHandler(cast(Any, service))
+    handler = TranslateHandler(cast(Any, service), cast(Any, None))
 
     result = await handler.translate_with_meta("hello", "de", "en")
 
@@ -154,7 +154,7 @@ async def test_translate_with_explicit_source_skips_detection() -> None:
 
 async def test_translate_auto_uses_source_from_the_translation() -> None:
     service = FakeTranslation()
-    handler = TranslateHandler(cast(Any, service))
+    handler = TranslateHandler(cast(Any, service), cast(Any, None))
 
     result = await handler.translate_with_meta("hello", "de", None)
 
@@ -164,7 +164,7 @@ async def test_translate_auto_uses_source_from_the_translation() -> None:
 
 async def test_translate_defaults_to_auto_source_and_english_target() -> None:
     service = FakeTranslation()
-    handler = TranslateHandler(cast(Any, service))
+    handler = TranslateHandler(cast(Any, service), cast(Any, None))
 
     result = await handler.translate_with_meta("hello")
 

@@ -98,7 +98,7 @@ class LLMService:
             response = await asyncio.to_thread(
                 self._client.models.generate_content,
                 model=model,
-                contents=messages,
+                contents=messages or [],
                 config=self._build_config(system_prompt),
             )
             return response.text or ""

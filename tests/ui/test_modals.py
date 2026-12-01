@@ -4,13 +4,16 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import AsyncMock
 
 import discord
 import pytest
+from discord.ui import Label, TextDisplay
 
 from songbird.config import Settings
 from songbird.models.chat.exceptions import UserInfoNotFoundError
 from songbird.models.feedback.exceptions import NotForumChannel
+from songbird.models.image_translation import ImageTranslationError, ImageTranslationResult
 from songbird.services.container import ServiceContainer
 from songbird.services.feedback import FeedbackService
 from songbird.ui.modals.feedback import FeedbackModal
@@ -331,7 +334,10 @@ async def test_modals_expose_expected_inputs() -> None:
     modal = FileModal()
 
     assert modal.title == "Upload Text as a File"
-    assert [item.label for item in modal.children] == ["Text to send", "File extension (e.g., txt, md, py)"]
+    assert [item.label for item in modal.children if isinstance(item, Label)] == [
+        "Text to send",
+        "File extension (e.g., txt, md, py)",
+    ]
 
 
 async def test_translate_modal_title() -> None:
@@ -342,3 +348,94 @@ async def test_translate_modal_title() -> None:
 
     assert modal.title == "Translate Text"
     assert len(modal.children) == 3
+
+
+async def test_translate_message_modal_translates_an_image() -> None:
+    calls: list[tuple[bytes, str, str]] = []
+
+    async def translate(_text: str, _target: str) -> tuple[str, str, str]:
+        return ("English", "German", "Hallo")
+
+    async def translate_image(data: bytes, target: str, source: str) -> ImageTranslationResult:
+        calls.append((data, target, source))
+        return ImageTranslationResult(image=b"png", source_name="English", target_name="German")
+
+    attachment = SimpleNamespace(read=AsyncMock(return_value=b"png"))
+    modal = TranslateMessageModal(
+        _message(""),
+        translate,
+        image_callback=translate_image,
+        attachment=cast(discord.Attachment, attachment),
+    )
+    modal.target_language.value = "German"
+    modal.source_language.value = "Swedish"
+    interaction = FakeInteraction()
+
+    await modal.callback(as_interaction(interaction))
+
+    assert calls == [(b"png", "German", "Swedish")]
+    assert interaction.response.defer_calls == [{}]
+    sent = interaction.followup.messages[0]
+    assert sent["file"].filename == "translated.png"
+    assert sent["content"].startswith("**English > German**")
+
+
+async def test_translate_message_modal_translates_a_linked_image() -> None:
+    calls: list[tuple[str, str, str]] = []
+
+    async def translate(_text: str, _target: str) -> tuple[str, str, str]:
+        return ("English", "German", "Hallo")
+
+    async def translate_url(url: str, target: str, source: str) -> ImageTranslationResult:
+        calls.append((url, target, source))
+        return ImageTranslationResult(image=b"png", source_name="English", target_name="German")
+
+    modal = TranslateMessageModal(
+        _message(""),
+        translate,
+        image_url_callback=translate_url,
+        image_url="https://media.discordapp.net/attachments/1/2/x.png",
+    )
+    interaction = FakeInteraction()
+
+    await modal.callback(as_interaction(interaction))
+
+    assert calls == [("https://media.discordapp.net/attachments/1/2/x.png", "english", "auto")]
+    assert interaction.followup.messages[0]["file"].filename == "translated.png"
+
+
+async def test_image_modal_shows_the_feedback_hint() -> None:
+    async def translate(_text: str, _target: str) -> tuple[str, str, str]:
+        return ("English", "German", "Hallo")
+
+    modal = TranslateMessageModal(
+        _message(""),
+        translate,
+        attachment=cast(discord.Attachment, SimpleNamespace(read=AsyncMock(return_value=b"png"))),
+    )
+
+    hints = [item.content for item in modal.children if isinstance(item, TextDisplay)]
+    assert hints == ["Missing a language? Let us know with `/feedback`."]
+    assert modal.title == "Translate Image"
+
+
+async def test_translate_message_modal_reports_an_image_failure() -> None:
+    async def translate(_text: str, _target: str) -> tuple[str, str, str]:
+        return ("English", "German", "Hallo")
+
+    async def translate_image(_data: bytes, _target: str, _source: str) -> ImageTranslationResult:
+        raise ImageTranslationError("I could not find any text in that image.")
+
+    modal = TranslateMessageModal(
+        _message(""),
+        translate,
+        image_callback=translate_image,
+        attachment=cast(discord.Attachment, SimpleNamespace(read=AsyncMock(return_value=b"png"))),
+    )
+    interaction = FakeInteraction()
+
+    await modal.callback(as_interaction(interaction))
+
+    sent = interaction.followup.messages[0]
+    assert sent["content"] == "I could not find any text in that image."
+    assert sent["ephemeral"] is True
