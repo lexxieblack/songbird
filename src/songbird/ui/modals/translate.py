@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 
 from discord import AllowedMentions, Attachment, HTTPException, InputTextStyle, Interaction, Message
-from discord.ui import DesignerModal, InputText, Label, Modal, TextDisplay
+from discord.ui import DesignerModal, InputText, Label, TextDisplay
 
 from songbird.models.image_translation import ImageTranslationError, ImageTranslationResult
 from songbird.ui.views.translate import TranslateView, image_translation_reply
@@ -14,33 +14,24 @@ ImageCallback = Callable[[bytes, str, str], Awaitable[ImageTranslationResult]]
 ImageUrlCallback = Callable[[str, str, str], Awaitable[ImageTranslationResult]]
 
 
-class TranslateModal(Modal):
+class TranslateModal(DesignerModal):
     def __init__(self, translate_callback: TextCallback) -> None:
-        super().__init__(title="Translate Text")
         self.translate_callback = translate_callback
-        self.source_language = InputText(
-            label="Source Language (Optional)",
-            placeholder="auto",
-            value="auto",
-            required=False,
-        )
-        self.target_language = InputText(
-            label="Target Language",
-            placeholder="english",
-            value="english",
-            required=False,
-        )
+        self.source_language = InputText(placeholder="auto", required=False)
+        self.target_language = InputText(placeholder="english", required=False)
         self.text = InputText(
-            label="Text to Translate",
             placeholder="Hello world",
             style=InputTextStyle.paragraph,
             min_length=1,
             max_length=4000,
         )
 
-        self.add_item(self.text)
-        self.add_item(self.source_language)
-        self.add_item(self.target_language)
+        super().__init__(
+            Label("Text to Translate", self.text),
+            Label("Source Language (Optional)", self.source_language),
+            Label("Target Language", self.target_language),
+            title="Translate Text",
+        )
 
     async def callback(self, interaction: Interaction) -> None:
         await interaction.response.defer()
@@ -72,8 +63,8 @@ class TranslateMessageModal(DesignerModal):
         self.translate_callback = translate_callback
         self.image_callback = image_callback
         self.image_url_callback = image_url_callback
-        self.target_language = InputText(placeholder="english", value="english", required=False)
-        self.source_language = InputText(placeholder="auto", value="auto", required=False)
+        self.target_language = InputText(placeholder="english", required=False)
+        self.source_language = InputText(placeholder="auto", required=False)
 
         if has_image:
             super().__init__(

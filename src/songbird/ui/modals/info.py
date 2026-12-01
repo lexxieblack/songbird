@@ -1,5 +1,5 @@
 from discord import InputTextStyle, Interaction
-from discord.ui import InputText, Modal
+from discord.ui import DesignerModal, InputText, Label
 
 from songbird.models.chat.exceptions import UserInfoNotFoundError
 from songbird.repositories.chat.user_info import UserInfoRepository
@@ -9,13 +9,10 @@ from songbird.utils.logging import get_logger
 logger = get_logger(__name__)
 
 
-class UserInfoModal(Modal):
+class UserInfoModal(DesignerModal):
     def __init__(self, services: ServiceContainer, user_info: str | None = None) -> None:
-        super().__init__(title="Edit your information")
         self.services = services
-
         self.info_text = InputText(
-            label="Information to memorize",
             placeholder="Enter the text you want memorized...",
             style=InputTextStyle.paragraph,
             min_length=1,
@@ -23,7 +20,7 @@ class UserInfoModal(Modal):
             value=user_info,
         )
 
-        self.add_item(self.info_text)
+        super().__init__(Label("Information to memorize", self.info_text), title="Edit your information")
 
     @classmethod
     async def create(cls, user_id: int, services: ServiceContainer) -> "UserInfoModal":

@@ -1,5 +1,5 @@
 from discord import Bot, InputTextStyle, Interaction
-from discord.ui import InputText, Modal
+from discord.ui import DesignerModal, InputText, Label
 
 from songbird.models.feedback.exceptions import NotForumChannel, ThreadNotFoundError
 from songbird.services.container import ServiceContainer, create_feedback_service, get_session
@@ -8,20 +8,18 @@ from songbird.utils.logging import get_logger
 logger = get_logger(__name__)
 
 
-class FeedbackModal(Modal):
+class FeedbackModal(DesignerModal):
     def __init__(self, services: ServiceContainer, bot: Bot) -> None:
-        super().__init__(title="Submit Feedback")
         self.services = services
         self.bot = bot
         self.text = InputText(
-            label="Message to send",
             placeholder="Enter the message you want to send...",
             style=InputTextStyle.paragraph,
             min_length=1,
             max_length=4000,
         )
 
-        self.add_item(self.text)
+        super().__init__(Label("Message to send", self.text), title="Submit Feedback")
 
     async def callback(self, interaction: Interaction) -> None:
         text = self.text.value

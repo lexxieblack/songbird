@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import discord
 import pytest
-from discord.ui import TextDisplay
+from discord.ui import Label, TextDisplay
 
 from songbird.config import Settings
 from songbird.models.chat.exceptions import UserInfoNotFoundError
@@ -334,7 +334,10 @@ async def test_modals_expose_expected_inputs() -> None:
     modal = FileModal()
 
     assert modal.title == "Upload Text as a File"
-    assert [item.label for item in modal.children] == ["Text to send", "File extension (e.g., txt, md, py)"]
+    assert [item.label for item in modal.children if isinstance(item, Label)] == [
+        "Text to send",
+        "File extension (e.g., txt, md, py)",
+    ]
 
 
 async def test_translate_modal_title() -> None:
