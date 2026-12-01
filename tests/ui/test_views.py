@@ -8,7 +8,7 @@ from discord.ui import ActionRow
 
 from songbird import __version__
 from songbird.bot import SongbirdBot
-from songbird.config import Settings
+from songbird.config import Settings, SupportLink
 from songbird.ui.views.about import AboutView
 from songbird.ui.views.translate import TranslateView
 
@@ -65,6 +65,25 @@ async def test_about_view_enables_source_links(settings: Settings) -> None:
     assert [cast(Any, button).disabled for button in button_row.children] == [False, False, False, False, False]
     assert cast(Any, button_row.children[1]).url == "https://github.com/example/songbird"
     assert cast(Any, button_row.children[2]).url == "https://github.com/example/songbird/issues"
+
+
+async def test_about_view_adds_support_buttons_when_configured(settings: Settings) -> None:
+    links = [
+        SupportLink(label="Ko-fi", url="https://ko-fi.com/example"),
+        SupportLink(label="GitHub Sponsors", url="https://github.com/sponsors/example"),
+    ]
+    configured = settings.model_copy(update={"bot": settings.bot.model_copy(update={"support_links": links})})
+
+    view = AboutView(_bot(configured))
+
+    container = _container(view)
+    assert len(container.items) == 8  # link row plus the support row
+    support_row = cast(ActionRow[Any], container.items[7])
+    assert [cast(Any, button).label for button in support_row.children] == ["Ko-fi", "GitHub Sponsors"]
+    assert [cast(Any, button).url for button in support_row.children] == [
+        "https://ko-fi.com/example",
+        "https://github.com/sponsors/example",
+    ]
 
 
 async def test_translate_view_shows_heading_and_text() -> None:

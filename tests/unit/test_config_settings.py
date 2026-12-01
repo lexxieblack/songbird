@@ -209,6 +209,17 @@ def test_links_pagination_defaults() -> None:
     assert mapping.swap is None
 
 
+def test_support_links_parse() -> None:
+    settings = _settings(bot={"support_links": [{"label": "Ko-fi", "url": "https://ko-fi.com/example"}]})
+
+    assert settings.bot.support_links[0].label == "Ko-fi"
+    assert settings.bot.support_links[0].url == "https://ko-fi.com/example"
+
+
+def test_support_links_default_empty() -> None:
+    assert _settings().bot.support_links == []
+
+
 def test_privacy_and_terms_urls() -> None:
     settings = _settings(bot={"source_code_url": "https://github.com/example/songbird"})
 

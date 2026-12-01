@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last updated:** 2026-11-23
+**Last updated:** 2026-12-01
 **Bot:** Songbird
 **Contact:** Open an issue at https://github.com/lexxieblack/songbird/issues or message the bot owner on Discord.
 
@@ -131,18 +131,24 @@ Nothing in these terms restricts your rights under applicable open source licens
 
 ---
 
-## 12. Changes to these terms
+## 12. Donations
+
+Songbird is free to use. Donations are voluntary gifts toward API and hosting costs. They are not payment for the service, do not unlock features, and are non-refundable.
+
+---
+
+## 13. Changes to these terms
 
 We may update these terms at any time. Continued use after changes constitutes acceptance. The "Last updated" date at the top reflects the latest revision.
 
 ---
 
-## 13. Governing law
+## 14. Governing law
 
 These terms are governed by the laws of the jurisdiction in which the bot operator resides. If any provision is found unenforceable, the remaining provisions remain in full effect.
 
 ---
 
-## 14. Contact
+## 15. Contact
 
 For questions about these terms, open an issue at https://github.com/lexxieblack/songbird/issues or DM the bot owner on Discord.

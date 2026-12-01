@@ -16,7 +16,7 @@ from discord.ui import ActionRow, BaseView, DesignerView, MediaGallery, Section,
 from pydantic import BaseModel
 
 from songbird.models.help import CategoryDef
-from songbird.ui.custom_components import BotLinkRow, ForwardButton, generate_back_container, generate_container
+from songbird.ui.custom_components import BotLinkRow, ForwardButton, SupportRow, generate_back_container, generate_container
 from songbird.utils.permissions import can_interact
 
 if TYPE_CHECKING:
@@ -263,7 +263,10 @@ class HelpView(DesignerView):
                 MediaGallery(MediaGalleryItem(url=banner_url)),  # type: ignore[no-untyped-call]
                 Separator(divider=False, spacing=discord.SeparatorSpacingSize.small),
             ]
-        components += [BotLinkRow(bot), Separator(), *sections]
+        components += [BotLinkRow(bot)]
+        if bot.settings.bot.support_links:
+            components.append(SupportRow(bot.settings.bot.support_links))
+        components += [Separator(), *sections]
         self.add_item(
             generate_container(
                 title="## Help",

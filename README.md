@@ -167,6 +167,14 @@ Tests that need PostgreSQL are marked `db`: they start a throwaway container via
 
 ---
 
+## Support
+
+Songbird is free to use. If you'd like to help cover the AI and hosting costs:
+
+- [Ko-fi](https://ko-fi.com/lexxieblack)
+
+---
+
 ## Links
 
 - [Invite Songbird](https://discord.com/oauth2/authorize?client_id=1407440417758122165)
