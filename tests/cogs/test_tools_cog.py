@@ -18,6 +18,7 @@ from songbird.bot import SongbirdBot
 from songbird.cogs.tools import ToolsCog
 from songbird.commands.tools.currency import CurrencyHandler
 from songbird.models.currency import ConversionResult, Currency, CurrencyError
+from songbird.models.exception import GifError
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
 from songbird.ui.views.translate import TranslateView
@@ -95,6 +96,25 @@ class FakeFix:
             raise self.error
         self.links.append(link)
         return self.result
+
+
+class FakeGif:
+    def __init__(self) -> None:
+        self.error: Exception | None = None
+        self.links: list[tuple[str, int, int, int]] = []
+        self.files: list[tuple[bytes, int, int, int]] = []
+
+    async def from_link(self, link: str, start: int, duration: int, max_bytes: int) -> bytes:
+        if self.error is not None:
+            raise self.error
+        self.links.append((link, start, duration, max_bytes))
+        return b"GIF89a"
+
+    async def from_bytes(self, data: bytes, start: int, duration: int, max_bytes: int) -> bytes:
+        if self.error is not None:
+            raise self.error
+        self.files.append((data, start, duration, max_bytes))
+        return b"GIF89a"
 
 
 class FakeCurrencyService:
@@ -438,3 +458,128 @@ async def test_translate_message_with_text_and_a_link_preview_keeps_the_text(
     assert isinstance(modal, TranslateMessageModal)
     assert modal.image_url is None
     assert modal.title == "Translate Text"
+
+
+def _video_attachment(
+    content_type: str = "video/mp4",
+    filename: str = "clip.mp4",
+    size: int = 4,
+) -> discord.Attachment:
+    return cast(
+        discord.Attachment,
+        MagicMock(
+            spec=discord.Attachment,
+            content_type=content_type,
+            filename=filename,
+            size=size,
+            read=AsyncMock(return_value=b"video"),
+        ),
+    )
+
+
+def _with_filesize_limit(ctx: FakeCtx, limit: int = 25 * 1024 * 1024) -> None:
+    cast(Any, ctx.guild).filesize_limit = limit
+
+
+async def test_gif_requires_exactly_one_source(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "gif", fake_ctx, link=None, video=None, start=0, duration=None)
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Give me either a link or an uploaded video, not both."
+
+    await invoke(
+        cog,
+        "gif",
+        fake_ctx,
+        link="https://x.com/user/status/1",
+        video=_video_attachment(),
+        start=0,
+        duration=None,
+    )
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Give me either a link or an uploaded video, not both."
+    assert ctx.defer_calls == []
+
+
+async def test_gif_rejects_a_duration_over_the_limit(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "gif", fake_ctx, link="https://x.com/user/status/1", video=None, start=0, duration=31)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "A GIF can be at most 30 seconds."
+    assert ctx.defer_calls == []
+
+
+async def test_gif_sends_a_link_as_an_inline_gif(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeGif()
+    monkeypatch.setattr(cog.services, "gif", service)
+    ctx = _fake(fake_ctx)
+    _with_filesize_limit(ctx)
+
+    await invoke(cog, "gif", fake_ctx, link="https://x.com/user/status/1", video=None, start=2, duration=None)
+
+    assert ctx.defer_calls == [{}]
+    assert service.links == [("https://x.com/user/status/1", 2, 15, cog.settings.gif.max_output_bytes)]
+    method, kwargs = ctx.followup.calls[0]
+    assert method == "send"
+    assert kwargs["file"].filename == "songbird.gif"
+    assert kwargs["embed"].image.url == "attachment://songbird.gif"
+    assert kwargs["allowed_mentions"].everyone is False
+
+
+async def test_gif_converts_an_uploaded_attachment(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeGif()
+    monkeypatch.setattr(cog.services, "gif", service)
+    ctx = _fake(fake_ctx)
+    _with_filesize_limit(ctx)
+
+    await invoke(cog, "gif", fake_ctx, link=None, video=_video_attachment(), start=0, duration=5)
+
+    assert service.files == [(b"video", 0, 5, cog.settings.gif.max_output_bytes)]
+    assert ctx.followup.calls[0][1]["file"].filename == "songbird.gif"
+
+
+async def test_gif_rejects_a_non_video_attachment(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(
+        cog,
+        "gif",
+        fake_ctx,
+        link=None,
+        video=_video_attachment(content_type="image/png", filename="screenshot.png"),
+        start=0,
+        duration=None,
+    )
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "That attachment isn't a video."
+    assert ctx.defer_calls == []
+
+
+async def test_gif_reports_a_conversion_error(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeGif()
+    service.error = GifError("That video is larger than the limit.")
+    monkeypatch.setattr(cog.services, "gif", service)
+    ctx = _fake(fake_ctx)
+    _with_filesize_limit(ctx)
+
+    await invoke(cog, "gif", fake_ctx, link="https://x.com/user/status/1", video=None, start=0, duration=None)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "That video is larger than the limit."
+    assert ctx.followup.calls == []

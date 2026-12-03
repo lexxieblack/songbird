@@ -18,6 +18,7 @@ from songbird.repositories.management.audit_log import AuditLogRepository
 from songbird.services.conversation import GuildConversationService
 from songbird.services.currency import CurrencyService
 from songbird.services.feedback import FeedbackService
+from songbird.services.gif import GifService
 from songbird.services.image_translation import ImageTranslationService
 from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
@@ -46,6 +47,7 @@ class ServiceContainer:
     link_fixer: LinkFixerService
     wolfram: WolframService
     currency: CurrencyService
+    gif: GifService
     settings: "Settings"
     blackwall: "BlackwallService"
     management: "BanEnforcementService"
@@ -103,6 +105,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
     link_fixer_service = LinkFixerService(settings, logger=log.bind(service="link_fixer"))
     wolfram_service = WolframService(settings, logger=log.bind(service="wolfram"))
     currency_service = CurrencyService(logger=log.bind(service="currency"))
+    gif_service = GifService(settings.gif, logger=log.bind(service="gif"))
 
     # Imported here to avoid a cycle: both modules import get_session from this one.
     from songbird.services.blackwall import BlackwallService
@@ -122,6 +125,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         link_fixer=link_fixer_service,
         wolfram=wolfram_service,
         currency=currency_service,
+        gif=gif_service,
         settings=settings,
         blackwall=blackwall_service,
         management=management_service,

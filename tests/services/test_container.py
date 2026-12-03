@@ -21,6 +21,7 @@ from songbird.services.container import (
     get_session,
 )
 from songbird.services.currency import CurrencyService
+from songbird.services.gif import GifService
 from songbird.services.image_translation import ImageTranslationService
 from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
@@ -39,6 +40,7 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert isinstance(container.link_fixer, LinkFixerService)
         assert isinstance(container.wolfram, WolframService)
         assert isinstance(container.currency, CurrencyService)
+        assert isinstance(container.gif, GifService)
         assert container.engine.url.drivername == "postgresql+psycopg"
         assert container.session_factory is not None
 

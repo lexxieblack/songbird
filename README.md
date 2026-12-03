@@ -32,6 +32,13 @@ Fix social media embeds automatically (when the domain is marked `chat` in the c
 
 The bot also fixes every link in a message, and the first reposted link carries a **Restore** button that puts the original embed back.
 
+### GIF Conversion (`/gif`)
+Turn a short video into a GIF from a link (X, Bluesky, TikTok, Instagram, YouTube, or Reddit) or an uploaded video, with optional start time and length:
+- `/gif link:https://x.com/... start:2 duration:5`
+- `/gif` with a video attachment instead of a link
+
+Conversion runs on the bot's host with the ffmpeg binary bundled by `imageio-ffmpeg`, so there is nothing to install. GIFs are scaled and re-encoded down a quality ladder until they fit Discord's upload limit, and the result is posted inline. Long videos need an explicit `start`; only the requested window is downloaded. Supported sites come from `gif.sources` in `config.toml`.
+
 ### Translation (`/translate`)
 Translate text between languages via Google Cloud Translation. Right-click a message → **Apps** → **Translate** to translate an image instead: attachments and linked images that Discord embeds are read with OCR and redrawn in place, so signs, screenshots, and menus come back readable. The form also asks for the source language, which narrows OCR and makes it more accurate; if a language pack is missing, ask for it with `/feedback`.
 
@@ -72,6 +79,7 @@ Configure the current channel as a honeypot for unauthorised bots. Non-whitelist
 | `/wolfram` | Query Wolfram Alpha |
 | `/convert` | Convert between currencies (ECB rates) |
 | `/fix` | Fix social media links for better embeds |
+| `/gif` | Turn a short video link or upload into a GIF |
 | `/file` | Send text as a file attachment |
 | `/ping` | Bot latency check |
 | `/help` | Interactive help menu |
@@ -143,6 +151,8 @@ brew install tesseract tesseract-lang
 
 `translation.ocr_languages` in `config.toml` lists the language packs tried when the source language is set to auto.
 
+GIF conversion needs no system packages: `imageio-ffmpeg` ships an ffmpeg binary for Linux arm64 and macOS arm64. Instagram and age-gated videos may need a `cookies.txt`; point `gif.cookies_file` in `config.toml` at one.
+
 ### Database Migrations
 
 Migrations live in `database/chat/`, `database/feedback/`, and `database/management/`. Apply them manually in numeric order across all directories:
@@ -182,6 +192,8 @@ Tests that need PostgreSQL are marked `db`: they start a throwaway container via
 - **[SQLAlchemy](https://www.sqlalchemy.org/)** — Async ORM (2.0 style)
 - **[PostgreSQL](https://www.postgresql.org/)** — Database
 - **[httpx](https://pypi.org/project/httpx/)** — Async HTTP client
+- **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** — Video extraction
+- **[imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg)** — Bundled ffmpeg for GIF conversion
 - **[structlog](https://pypi.org/project/structlog/)** — Structured logging
 - **[pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)** — Configuration management
 

@@ -43,6 +43,6 @@ class AboutView(DesignerView):
         if links := bot.settings.bot.support_links:
             support: Container[Any] = Container(color=SColor.KOFI)
             support.add_item(TextDisplay("**Keep her online**"))
-            support.add_item(TextDisplay("-# Songbird is free. Tips cover the Gemini API and hosting."))
+            support.add_item(TextDisplay("-# Songbird is free. Tips cover the API and hosting costs."))
             support.add_item(SupportRow(links))
             self.add_item(support)

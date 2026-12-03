@@ -15,3 +15,7 @@ class SongbirdException(Exception):
 
 class WolframError(SongbirdException):
     default_message = "Wolfram Alpha query failed"
+
+
+class GifError(SongbirdException):
+    default_message = "GIF conversion failed"

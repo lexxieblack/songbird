@@ -81,7 +81,11 @@ When you use `/translate`, your text is sent to Google Cloud Translation. When y
 
 When you use `/fix` or the auto link-fixer processes a message, requests may be sent to the URL's host and to the configured embed provider (for example `api.vxtwitter.com`) to resolve redirects and count gallery images. No identifying information beyond standard HTTP headers is sent.
 
-### 3.5 Currency conversion
+### 3.5 GIF conversion
+
+When you use `/gif`, the linked video (or your uploaded attachment) is downloaded to Songbird's host, converted with ffmpeg, and posted back as a GIF. The source video and the GIF are transient: they live in a temporary directory that is deleted as soon as the reply is sent, and are never stored in the database. Requests go to the video's host; Instagram and age-gated videos may use a cookies file configured by the bot operator. No user data beyond the link itself is sent.
+
+### 3.6 Currency conversion
 
 When you use `/convert`, only the currency pair is sent to [Frankfurter](https://frankfurter.dev) for European Central Bank reference rates. No user data is sent.
 

@@ -113,6 +113,7 @@ class FakeBot:
             link_fixer=None,
             wolfram=None,
             currency=None,
+            gif=None,
             blackwall=None,
         )
         self.user = SimpleNamespace(

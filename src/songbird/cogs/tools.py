@@ -1,5 +1,6 @@
 import re
-from types import SimpleNamespace
+from io import BytesIO
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -12,9 +13,11 @@ from songbird.commands.tools.currency import CurrencyHandler
 from songbird.commands.tools.translate import TranslateHandler
 from songbird.commands.tools.wolfram import WolframHandler
 from songbird.models.currency import CurrencyError
+from songbird.models.exception import GifError
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
 from songbird.ui.views.translate import TranslateView
+from songbird.utils.cooldown import check_cooldown
 from songbird.utils.text import link as format_link
 from songbird.utils.urls import domain_of
 
@@ -35,6 +38,9 @@ class ToolsCog(BaseCog):
         # Decorator cooldowns are fixed at import time, so image translation enforces its own window.
         self._image_cooldown: commands.CooldownMapping = commands.CooldownMapping.from_cooldown(
             1, self.settings.translation.image_cooldown_seconds, commands.BucketType.user
+        )
+        self._gif_cooldown: commands.CooldownMapping = commands.CooldownMapping.from_cooldown(
+            1, self.settings.gif.cooldown_seconds, commands.BucketType.user
         )
 
         self.logger.debug("Tool handlers initialized")
@@ -90,13 +96,6 @@ class ToolsCog(BaseCog):
             self.logger.exception("translate_error", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Translation failed.")
 
-    def _check_image_cooldown(self, author: discord.Member | discord.User) -> None:
-        # CooldownMapping is typed for Message, but BucketType.user only reads `.author`.
-        bucket = self._image_cooldown.get_bucket(SimpleNamespace(author=author))  # type: ignore[arg-type]
-        retry_after = bucket.update_rate_limit()
-        if retry_after:
-            raise commands.CommandOnCooldown(bucket, retry_after, commands.BucketType.user)
-
     @discord.message_command(
         name="Translate",
     )
@@ -111,7 +110,7 @@ class ToolsCog(BaseCog):
         )
         image_url = None if attachment is not None else self._linked_image_url(message)
         if attachment is not None or image_url is not None:
-            self._check_image_cooldown(ctx.author)
+            await check_cooldown(self._image_cooldown, ctx.author, self.bot)
 
         modal = TranslateMessageModal(
             message,
@@ -257,6 +256,90 @@ class ToolsCog(BaseCog):
         except Exception as e:
             self.logger.exception("Fix error", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Link fixing failed.")
+
+    @discord.slash_command(
+        name="gif",
+        description="Turn a short video into a GIF",
+    )
+    async def gif(
+        self,
+        ctx: discord.ApplicationContext,
+        link: str | None = discord.Option(  # type: ignore[assignment]
+            str, description="Video link (X, Bluesky, TikTok, Instagram, YouTube, or Reddit)", required=False, default=None
+        ),
+        video: discord.Attachment | None = discord.Option(  # type: ignore[assignment]
+            discord.Attachment, description="Or upload a video", required=False, default=None
+        ),
+        start: int = discord.Option(  # type: ignore[assignment]
+            int, description="Seconds into the video to start", required=False, default=0, min_value=0
+        ),
+        duration: int | None = discord.Option(  # type: ignore[assignment]
+            int, description="GIF length in seconds", required=False, default=None, min_value=1
+        ),
+    ) -> None:
+        link = (link or "").strip()
+        if bool(link) == (video is not None):
+            await self.send_error(ctx, "Give me either a link or an uploaded video, not both.")
+            return
+
+        duration = duration or self.settings.gif.default_duration_seconds
+        if duration > self.settings.gif.max_duration_seconds:
+            await self.send_error(ctx, f"A GIF can be at most {self.settings.gif.max_duration_seconds} seconds.")
+            return
+
+        if video is not None:
+            suffix = Path(video.filename or "").suffix.lower()
+            if not (video.content_type or "").startswith("video/") and suffix not in {".mp4", ".mov", ".webm", ".mkv", ".m4v"}:
+                await self.send_error(ctx, "That attachment isn't a video.")
+                return
+            if video.size > self.settings.gif.max_source_bytes:
+                await self.send_error(ctx, "That video is larger than the limit.")
+                return
+
+        await check_cooldown(self._gif_cooldown, ctx.author, self.bot)
+        await ctx.defer()
+
+        self.logger.info(
+            "GIF command",
+            user_id=ctx.author.id,
+            username=ctx.author.name,
+            has_link=bool(link),
+            start=start,
+            duration=duration,
+        )
+
+        max_bytes = min(
+            ctx.guild.filesize_limit if ctx.guild else self.settings.gif.max_output_bytes,
+            self.settings.gif.max_output_bytes,
+        )
+
+        try:
+            if video is not None:
+                data = await video.read()
+                result = await self.services.gif.from_bytes(data, start, duration, max_bytes)
+            else:
+                result = await self.services.gif.from_link(link, start, duration, max_bytes)
+        except GifError as e:
+            self.logger.info("GIF rejected", user_id=ctx.author.id, username=ctx.author.name, reason=str(e))
+            await self.send_error(ctx, str(e))
+            return
+        except Exception as e:
+            self.logger.exception("GIF conversion failed", user_id=ctx.author.id, username=ctx.author.name, error=e)
+            await self.send_error(ctx, "GIF conversion failed.")
+            return
+
+        file = discord.File(fp=BytesIO(result), filename="songbird.gif")
+        embed = discord.Embed().set_image(url="attachment://songbird.gif")
+        await ctx.followup.send(file=file, embed=embed, allowed_mentions=discord.AllowedMentions.none())
+
+        self.logger.info(
+            "GIF sent",
+            user_id=ctx.author.id,
+            username=ctx.author.name,
+            start=start,
+            duration=duration,
+            bytes=len(result),
+        )
 
     @discord.slash_command(
         name="ping",

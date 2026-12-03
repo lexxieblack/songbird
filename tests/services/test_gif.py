@@ -1,0 +1,192 @@
+import shutil
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Literal
+
+import pytest
+
+from songbird.config import GifSettings, Settings
+from songbird.models.exception import GifError
+from songbird.services import gif as gif_module
+from songbird.services.gif import GifService
+
+
+@pytest.fixture
+def service(settings: Settings) -> GifService:
+    return GifService(settings.gif)
+
+
+def _fake_ytdlp(monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> dict[str, Any]:
+    captured: dict[str, Any] = {}
+
+    class FakeYDL:
+        def __init__(self, params: dict[str, Any]) -> None:
+            captured["params"] = params
+
+        def __enter__(self) -> "FakeYDL":
+            return self
+
+        def __exit__(self, *_exc: object) -> Literal[False]:
+            return False
+
+        def extract_info(self, url: str, download: bool = True) -> dict[str, str]:  # noqa: ARG002
+            captured["url"] = url
+            if error is not None:
+                raise error
+            Path(captured["params"]["outtmpl"].replace("%(ext)s", "mp4")).write_bytes(b"video")
+            return {"id": "1"}
+
+    monkeypatch.setattr(
+        gif_module,
+        "yt_dlp",
+        SimpleNamespace(YoutubeDL=FakeYDL),
+    )
+    monkeypatch.setattr(gif_module, "DownloadError", RuntimeError)
+    return captured
+
+
+async def test_from_link_rejects_an_unsupported_domain(
+    service: GifService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gif_module, "domain_of", lambda _url: "example.com")
+
+    with pytest.raises(GifError, match="supported sites"):
+        await service.from_link("https://example.com/video", 0, 5, 10_000)
+
+
+async def test_from_link_rejects_a_non_http_link(service: GifService) -> None:
+    with pytest.raises(GifError, match="valid http"):
+        await service.from_link("not a link", 0, 5, 10_000)
+
+
+async def test_from_link_asks_ytdlp_for_only_the_window(
+    service: GifService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gif_module, "domain_of", lambda _url: "x.com")
+    captured = _fake_ytdlp(monkeypatch)
+    calls: list[tuple[int, int]] = []
+
+    async def fake_convert(source: Path, tmp: Path, *, seek: int, duration: int, max_bytes: int) -> bytes:  # noqa: ARG001
+        calls.append((seek, duration))
+        return b"GIF89a"
+
+    monkeypatch.setattr(service, "_convert", fake_convert)
+
+    assert await service.from_link("https://x.com/user/status/1", 3, 7, 10_000) == b"GIF89a"
+
+    params = captured["params"]
+    assert params["download_ranges"]({}, None) == [{"start_time": 3, "end_time": 10}]
+    assert params["format"] == "bv*[ext=mp4]/bv*/b[ext=mp4]/b"
+    assert params["ffmpeg_location"] == service.ffmpeg_path
+    assert params["max_filesize"] == service.settings.max_source_bytes
+    assert "cookiefile" not in params
+    assert calls == [(0, 7)]
+
+
+async def test_from_link_passes_the_cookie_file_when_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = GifService(GifSettings(cookies_file="cookies.txt"))
+    monkeypatch.setattr(gif_module, "domain_of", lambda _url: "instagram.com")
+    captured = _fake_ytdlp(monkeypatch)
+
+    async def fake_convert(*_args: object, **_kwargs: object) -> bytes:
+        return b"GIF89a"
+
+    monkeypatch.setattr(service, "_convert", fake_convert)
+    await service.from_link("https://instagram.com/p/1", 0, 5, 10_000)
+
+    assert captured["params"]["cookiefile"] == "cookies.txt"
+
+
+async def test_from_link_maps_a_download_error(
+    service: GifService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gif_module, "domain_of", lambda _url: "tiktok.com")
+    _fake_ytdlp(monkeypatch, error=RuntimeError("max-filesize"))
+
+    with pytest.raises(GifError, match="larger than the limit"):
+        await service.from_link("https://tiktok.com/@a/video/1", 0, 5, 10_000)
+
+
+async def test_from_bytes_rejects_empty_and_oversized_input(service: GifService) -> None:
+    with pytest.raises(GifError, match="empty"):
+        await service.from_bytes(b"", 0, 5, 10_000)
+
+    with pytest.raises(GifError, match="larger than the limit"):
+        await service.from_bytes(b"x" * (service.settings.max_source_bytes + 1), 0, 5, 10_000)
+
+
+def test_ladder_shrinks_side_and_fps(service: GifService) -> None:
+    assert service._ladder() == [(480, 15), (360, 12), (240, 8)]
+
+
+def test_bundled_ffmpeg_is_exposed_on_path_as_ffmpeg(service: GifService) -> None:
+    found = shutil.which("ffmpeg")
+
+    assert found is not None
+    assert Path(found).resolve() == Path(service.ffmpeg_path).resolve()
+
+
+async def test_convert_walks_down_until_the_gif_fits(
+    service: GifService,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    sizes = [30_000, 20_000, 5_000]
+    rungs: list[tuple[int, int]] = []
+
+    async def fake_ffmpeg(source: Path, output: Path, *, seek: int, duration: int, side: int, fps: int) -> None:  # noqa: ARG001
+        rungs.append((side, fps))
+        output.write_bytes(b"g" * sizes[len(rungs) - 1])
+
+    monkeypatch.setattr(service, "_run_ffmpeg", fake_ffmpeg)
+    source = tmp_path / "source"
+    source.write_bytes(b"video")
+
+    assert await service._convert(source, tmp_path, seek=0, duration=5, max_bytes=10_000) == b"g" * 5_000
+    assert rungs == [(480, 15), (360, 12), (240, 8)]
+
+
+async def test_convert_fails_when_every_rung_is_too_big(
+    service: GifService,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    async def fake_ffmpeg(source: Path, output: Path, **_kwargs: object) -> None:  # noqa: ARG001
+        output.write_bytes(b"g" * 50_000)
+
+    monkeypatch.setattr(service, "_run_ffmpeg", fake_ffmpeg)
+    source = tmp_path / "source"
+    source.write_bytes(b"video")
+
+    with pytest.raises(GifError, match="won't fit"):
+        await service._convert(source, tmp_path, seek=0, duration=5, max_bytes=10_000)
+
+
+async def test_real_ffmpeg_encodes_a_gif(service: GifService, tmp_path: Path) -> None:
+    source = tmp_path / "source.mp4"
+    subprocess.run(
+        [
+            service.ffmpeg_path,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=32x32:rate=10:duration=2",
+            "-pix_fmt",
+            "yuv420p",
+            str(source),
+        ],
+        check=True,
+    )
+
+    data = await service.from_bytes(source.read_bytes(), 1, 1, 5_000_000)
+
+    assert data.startswith(b"GIF8")
