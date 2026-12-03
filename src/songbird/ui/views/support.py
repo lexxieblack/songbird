@@ -24,8 +24,7 @@ class SupportView(DesignerView):
 
         components.append(
             TextDisplay(
-                "**Songbird is free to use.** Tips cover the Gemini API, the database, and hosting — "
-                "nothing is locked behind a payment."
+                "**Songbird is free to use.** Tips cover the API, the database, and hosting. Nothing is locked behind a payment."
             )
         )
         if settings.support_links:
