@@ -23,6 +23,17 @@ _ERROR_MESSAGES: dict[type[BaseException], str] = {
 _GENERIC_ERROR = "An error occurred while processing your command. Please try again later."
 
 
+def _expected_message(error: BaseException) -> str | None:
+    """A user-facing message for normal rejections, or None for real failures."""
+    if isinstance(error, commands.CommandOnCooldown):
+        return f"This command is on cooldown. Please try again in {round(error.retry_after, 1)} seconds."
+    if isinstance(error, commands.MissingPermissions):
+        return f"You don't have permission to use this command. Missing: {', '.join(error.missing_permissions)}"
+    if isinstance(error, commands.BotMissingPermissions):
+        return f"I don't have the required permissions. Missing: {', '.join(error.missing_permissions)}"
+    return next((message for error_type, message in _ERROR_MESSAGES.items() if isinstance(error, error_type)), None)
+
+
 class SongbirdBot(discord.Bot):
     # py-cord assigns owner_id from an untyped dict, so annotate it for type checkers.
     owner_id: int | None
@@ -84,39 +95,23 @@ class SongbirdBot(discord.Bot):
         # Get the original error if wrapped
         original_error = getattr(exception, "original", exception)
 
-        # Log the error with context
-        self.logger.error(
-            "command_error",
-            command=context.command.name if context.command else "unknown",
-            user_id=context.author.id,
-            username=context.author.name,
-            guild_id=context.guild.id if context.guild else None,
-            error=str(original_error),
-            error_type=type(original_error).__name__,
-            exc_info=original_error,
-        )
+        fields: dict[str, object] = {
+            "command": context.command.name if context.command else "unknown",
+            "user_id": context.author.id,
+            "username": context.author.name,
+            "guild_id": context.guild.id if context.guild else None,
+            "error": str(original_error),
+            "error_type": type(original_error).__name__,
+        }
 
-        # Handle specific error types
-        if isinstance(original_error, commands.CommandOnCooldown):
-            retry_after = round(original_error.retry_after, 1)
-            await context.respond(f"This command is on cooldown. Please try again in {retry_after} seconds.", ephemeral=True)
+        # Cooldowns and permission rejections are expected; logging them as failures buries real errors.
+        if (message := _expected_message(original_error)) is not None:
+            self.logger.info("command_rejected", **fields)
+            await context.respond(message, ephemeral=True)
             return
 
-        if isinstance(original_error, commands.MissingPermissions):
-            missing = ", ".join(original_error.missing_permissions)
-            await context.respond(f"You don't have permission to use this command. Missing: {missing}", ephemeral=True)
-            return
-
-        if isinstance(original_error, commands.BotMissingPermissions):
-            missing = ", ".join(original_error.missing_permissions)
-            await context.respond(f"I don't have the required permissions. Missing: {missing}", ephemeral=True)
-            return
-
-        message = next(
-            (text for error_type, text in _ERROR_MESSAGES.items() if isinstance(original_error, error_type)),
-            _GENERIC_ERROR,
-        )
-        await context.respond(message, ephemeral=True)
+        self.logger.error("command_error", **fields, exc_info=original_error)
+        await context.respond(_GENERIC_ERROR, ephemeral=True)
 
     def load_cogs(self) -> None:
         # Import the default extensions list

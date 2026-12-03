@@ -14,6 +14,7 @@ from songbird.services.container import (
     get_session,
 )
 from songbird.ui.views.manage import ManageView
+from songbird.utils.cooldown import check_cooldown
 from songbird.utils.discord import create_file_text
 from songbird.utils.text import truncate_text
 
@@ -149,10 +150,7 @@ class LLMCog(BaseCog):
         description="Export your private conversation history as JSON",
     )
     async def export(self, ctx: discord.ApplicationContext) -> None:
-        # CooldownMapping is typed for Message, but BucketType.user only reads `.author`.
-        bucket = self._export_cooldown.get_bucket(ctx)  # type: ignore[arg-type]
-        if (retry_after := bucket.update_rate_limit()) is not None:
-            raise commands.CommandOnCooldown(bucket, retry_after, commands.BucketType.user)
+        check_cooldown(self._export_cooldown, ctx.author)
 
         await ctx.defer(ephemeral=True)
 

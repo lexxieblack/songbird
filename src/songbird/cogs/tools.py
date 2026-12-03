@@ -1,7 +1,6 @@
 import re
 from io import BytesIO
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -18,6 +17,7 @@ from songbird.models.exception import GifError
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
 from songbird.ui.views.translate import TranslateView
+from songbird.utils.cooldown import check_cooldown
 from songbird.utils.text import link as format_link
 from songbird.utils.urls import domain_of
 
@@ -96,13 +96,6 @@ class ToolsCog(BaseCog):
             self.logger.exception("translate_error", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Translation failed.")
 
-    def _check_cooldown(self, mapping: commands.CooldownMapping, author: discord.Member | discord.User) -> None:
-        # CooldownMapping is typed for Message, but BucketType.user only reads `.author`.
-        bucket = mapping.get_bucket(SimpleNamespace(author=author))  # type: ignore[arg-type]
-        retry_after = bucket.update_rate_limit()
-        if retry_after:
-            raise commands.CommandOnCooldown(bucket, retry_after, commands.BucketType.user)
-
     @discord.message_command(
         name="Translate",
     )
@@ -117,7 +110,7 @@ class ToolsCog(BaseCog):
         )
         image_url = None if attachment is not None else self._linked_image_url(message)
         if attachment is not None or image_url is not None:
-            self._check_cooldown(self._image_cooldown, ctx.author)
+            check_cooldown(self._image_cooldown, ctx.author)
 
         modal = TranslateMessageModal(
             message,
@@ -303,7 +296,7 @@ class ToolsCog(BaseCog):
                 await self.send_error(ctx, "That video is larger than the limit.")
                 return
 
-        self._check_cooldown(self._gif_cooldown, ctx.author)
+        check_cooldown(self._gif_cooldown, ctx.author)
         await ctx.defer()
 
         self.logger.info(

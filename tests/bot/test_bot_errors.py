@@ -35,6 +35,39 @@ def _assert_ephemeral(ctx: _Ctx, message: str) -> None:
     assert ctx.responses[0]["ephemeral"] is True
 
 
+class _RecordingLogger:
+    def __init__(self) -> None:
+        self.events: list[tuple[str, str]] = []
+
+    def info(self, event: str, **_kwargs: Any) -> None:
+        self.events.append(("info", event))
+
+    def error(self, event: str, **_kwargs: Any) -> None:
+        self.events.append(("error", event))
+
+
+async def test_cooldown_is_logged_as_an_info_not_an_error(bot: SongbirdBot) -> None:
+    ctx, fake = _context()
+    logger = _RecordingLogger()
+    cast(Any, bot).logger = logger
+
+    await bot.on_application_command_error(ctx, commands.CommandOnCooldown(MagicMock(), 5.26, MagicMock()))
+
+    assert logger.events == [("info", "command_rejected")]
+    _assert_ephemeral(fake, "This command is on cooldown. Please try again in 5.3 seconds.")
+
+
+async def test_unexpected_errors_are_still_logged_as_errors(bot: SongbirdBot) -> None:
+    ctx, fake = _context()
+    logger = _RecordingLogger()
+    cast(Any, bot).logger = logger
+
+    await bot.on_application_command_error(ctx, discord.DiscordException("boom"))
+
+    assert logger.events == [("error", "command_error")]
+    _assert_ephemeral(fake, "An error occurred while processing your command. Please try again later.")
+
+
 async def test_cooldown_is_rounded(bot: SongbirdBot) -> None:
     ctx, fake = _context()
     error = commands.CommandOnCooldown(MagicMock(), 5.26, MagicMock())
