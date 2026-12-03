@@ -95,6 +95,28 @@ class TranslationSettings(BaseModel):
     tesseract_binary: str = "tesseract"
 
 
+class GifSettings(BaseModel):
+    sources: list[str] = [
+        "twitter.com",
+        "x.com",
+        "bsky.app",
+        "tiktok.com",
+        "instagram.com",
+        "youtube.com",
+        "youtu.be",
+        "reddit.com",
+    ]
+    max_source_bytes: int = 100 * 1024 * 1024
+    max_output_bytes: int = 10 * 1024 * 1024
+    max_duration_seconds: int = 30
+    default_duration_seconds: int = 15
+    max_side: int = 480
+    fps: int = 15
+    cooldown_seconds: int = 30
+    ffmpeg_timeout_seconds: int = 120
+    cookies_file: str | None = None
+
+
 class LinksSettings(RootModel[dict[str, _DomainMapping]]):
     pass
 
@@ -111,6 +133,7 @@ class Settings(BaseSettings):
     llm: LLMSettings
     wolfram: WolframSettings
     translation: TranslationSettings
+    gif: GifSettings
     links: LinksSettings
 
     model_config = SettingsConfigDict(

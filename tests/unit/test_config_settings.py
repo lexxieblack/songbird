@@ -16,6 +16,7 @@ BASE: dict[str, object] = {
     "llm": {"api_key": "init-llm"},
     "wolfram": {"api_key": "init-wolfram"},
     "translation": {"api_key": "init-translation"},
+    "gif": {},
     "links": {},
 }
 
@@ -69,7 +70,7 @@ def test_nested_env_vars_use_double_underscore(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("WOLFRAM__API_KEY", "env-wolfram")
     monkeypatch.setenv("TRANSLATION__API_KEY", "env-translation")
 
-    settings = _build(blackwall={}, links={})
+    settings = _build(blackwall={}, gif={}, links={})
 
     assert settings.discord_token == "env-token"
     assert settings.log_level == "DEBUG"
@@ -133,6 +134,7 @@ def test_toml_beats_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
                 'api_key = "toml-wolfram"',
                 "[translation]",
                 'api_key = "toml-translation"',
+                "[gif]",
                 "[links]",
             ]
         )
@@ -168,6 +170,7 @@ def test_load_config_reads_config_toml(tmp_path: Path, monkeypatch: pytest.Monke
                 'api_key = "toml-wolfram"',
                 "[translation]",
                 'api_key = "toml-translation"',
+                "[gif]",
                 "[links]",
             ]
         )

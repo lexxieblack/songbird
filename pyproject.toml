@@ -8,16 +8,18 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.1.9",
     "pycountry>=26.2.16",
     "pydantic>=2.14.4",
-    "pydantic-settings[toml]>=2.16.3",
+    "pydantic-settings[toml]>=2.16.4",
     "structlog>=26.1.0",
     "httpx>=0.29.0",
     "uuid7>=0.1.0",
-    "google-genai>=3.4.0",
+    "google-genai>=3.7.0",
     "tldextract>=5.4.0",
     "psycopg>=3.3.9",
     "psycopg-binary>=3.3.9",
-    "cachetools>=8.0.4",
+    "cachetools>=8.0.5",
     "pillow>=13.0.0",
+    "yt-dlp>=2026.11.23",
+    "imageio-ffmpeg>=0.8.2",
 ]
 
 [dependency-groups]
@@ -92,6 +94,7 @@ ignore_missing_imports = true
 include = ["src", "tests"]
 typeCheckingMode = "strict"
 reportMissingTypeStubs = "none"
+reportPrivateUsage = "none"
 reportUnknownArgumentType = "none"
 reportUnknownLambdaType = "none"
 reportUnknownMemberType = "none"
