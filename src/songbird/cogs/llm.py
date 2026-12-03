@@ -150,7 +150,7 @@ class LLMCog(BaseCog):
         description="Export your private conversation history as JSON",
     )
     async def export(self, ctx: discord.ApplicationContext) -> None:
-        check_cooldown(self._export_cooldown, ctx.author)
+        await check_cooldown(self._export_cooldown, ctx.author, self.bot)
 
         await ctx.defer(ephemeral=True)
 

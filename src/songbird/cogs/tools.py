@@ -110,7 +110,7 @@ class ToolsCog(BaseCog):
         )
         image_url = None if attachment is not None else self._linked_image_url(message)
         if attachment is not None or image_url is not None:
-            check_cooldown(self._image_cooldown, ctx.author)
+            await check_cooldown(self._image_cooldown, ctx.author, self.bot)
 
         modal = TranslateMessageModal(
             message,
@@ -296,7 +296,7 @@ class ToolsCog(BaseCog):
                 await self.send_error(ctx, "That video is larger than the limit.")
                 return
 
-        check_cooldown(self._gif_cooldown, ctx.author)
+        await check_cooldown(self._gif_cooldown, ctx.author, self.bot)
         await ctx.defer()
 
         self.logger.info(
