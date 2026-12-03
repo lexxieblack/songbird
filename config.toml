@@ -25,6 +25,7 @@ support_links = [
 [links]
 "twitter.com" = { swap = "vxtwitter.com", clean = true, chat = true, pagination = { format = "{url}/p{page}", per_page = 10 } }
 "x.com" = { swap = "vxtwitter.com", clean = true, chat = true, pagination = { format = "{url}/p{page}", per_page = 10 } }
+"bsky.app" = { swap = "fxbsky.app", clean = true, chat = true }
 "instagram.com" = { swap = "oginstagram.com", clean = true, chat = true }
 "reddit.com" = { swap = "vxreddit.com", clean = true, chat = true }
 "tiktok.com" = { swap = "d.tiktokez.com", follow = true, clean = true, chat = true }
