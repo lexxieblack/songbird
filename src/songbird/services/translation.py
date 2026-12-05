@@ -56,13 +56,9 @@ class TranslationService:
         tl = self.get_language_code(target_lang)
         if not tl:
             self.logger.warning("Translation target language not supported", target_lang=target_lang)
-            return "Error: target language not supported", sl
+            raise TranslationError("That target language is not supported.")
 
-        try:
-            translations, detected = await self._request([text], tl, None if sl == "auto" else sl)
-        except TranslationError as e:
-            self.logger.exception("Failed to translate text", error=e)
-            return "Error: failed to translate text", sl
+        translations, detected = await self._request([text], tl, None if sl == "auto" else sl)
 
         self.logger.info(
             "Translation successful",

@@ -34,6 +34,10 @@ class ImageTranslationService:
         self.translation = translation
         self.settings = settings
         self.logger = logger or get_logger(__name__)
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(10.0), follow_redirects=False)
+
+    async def close(self) -> None:
+        await self._client.aclose()
 
     async def translate_url(self, url: str, target_lang: str, source_lang: str = "auto") -> ImageTranslationResult:
         """Translate an image behind Discord's embed proxy, never a user-supplied host."""
@@ -45,10 +49,7 @@ class ImageTranslationService:
             raise ImageTranslationError("That link is not an image I can read.")
 
         try:
-            async with (
-                httpx.AsyncClient(timeout=httpx.Timeout(10.0), follow_redirects=False) as client,
-                client.stream("GET", url) as response,
-            ):
+            async with self._client.stream("GET", url) as response:
                 if response.status_code != 200:
                     raise ImageTranslationError("I could not download that image.")
                 content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()

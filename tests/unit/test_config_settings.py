@@ -47,8 +47,16 @@ def test_defaults() -> None:
     assert settings.llm.retry.initial_delay == 1.0
     assert settings.llm.retry.max_delay == 60.0
     assert settings.llm.export_cooldown_seconds == 7200
+    assert settings.db.retention_count == 200
+    assert settings.db.pool_size == 5
+    assert settings.db.max_overflow == 10
     assert settings.blackwall.image_url is None
     assert len(settings.links.root) == 0
+
+
+def test_retention_count_must_be_even() -> None:
+    with pytest.raises(ValidationError):
+        _settings(db={"url": "postgresql+psycopg://init", "retention_count": 201})
 
 
 def test_required_fields_are_enforced() -> None:

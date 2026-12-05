@@ -1,22 +1,16 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
-from songbird.models._base_db_model import BaseDBModel
-from songbird.models.chat.base import MessageRole
-from songbird.models.chat.guild_message import GuildMessage
-from songbird.models.chat.message import Message
+from songbird.db.models.base import BaseDBModel
 from songbird.models.conversation import ConversationContext
 from songbird.models.currency import ConversionResult, Currency, CurrencyError, RateResult
 from songbird.models.exception import SongbirdException
 from songbird.models.help import CategoryDef
-from songbird.models.llm import LLMRequest
-
-NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+from songbird.models.llm import LLMContextMessage, LLMRequest
 
 
 class _Point(BaseDBModel):
@@ -98,16 +92,8 @@ def test_llm_request_defaults_optional_fields() -> None:
     assert request.context_messages is None
 
 
-def test_llm_request_accepts_private_messages() -> None:
-    message = Message(id=uuid4(), user_id=1, role=MessageRole.USER, content="hi", created_at=NOW)
-
-    request = LLMRequest(user_prompt="hello", context_messages=[message])
-
-    assert request.context_messages == [message]
-
-
-def test_llm_request_accepts_guild_messages() -> None:
-    message = GuildMessage(id=uuid4(), guild_id=1, role=MessageRole.MODEL, content="hi", created_at=NOW)
+def test_llm_request_accepts_context_messages() -> None:
+    message = LLMContextMessage(role="user", content="hi")
 
     request = LLMRequest(user_prompt="hello", context_messages=[message])
 

@@ -2,30 +2,22 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from songbird.bot import SongbirdBot
 from songbird.config import Settings
-from songbird.models.chat.base import MessageRole
-from songbird.repositories.chat.message import MessageRepository
-from songbird.services.audit_log import AuditLogService
+from songbird.db.models.chat.message import CreateMessage, MessageRole
+from songbird.db.session import Database
 from songbird.services.blackwall import BlackwallService
-from songbird.services.container import (
-    ServiceContainer,
-    close_container,
-    create_audit_log_service,
-    create_container,
-    create_feedback_service,
-    create_guild_conversation_service,
-    create_private_conversation_service,
-    get_session,
-)
+from songbird.services.chat import ChatService
+from songbird.services.container import close_container, create_container
 from songbird.services.currency import CurrencyService
+from songbird.services.feedback import FeedbackService
 from songbird.services.gif import GifService
+from songbird.services.guilds import GuildService
 from songbird.services.image_translation import ImageTranslationService
 from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
-from songbird.services.management import BanEnforcementService
+from songbird.services.management import ManagementService
+from songbird.services.profiles import ProfileService
 from songbird.services.translation import TranslationService
 from songbird.services.wolfram import WolframService
 
@@ -34,6 +26,7 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
     container = await create_container(settings)
     try:
         assert container.settings is settings
+        assert isinstance(container.db, Database)
         assert isinstance(container.llm, LLMService)
         assert isinstance(container.translation, TranslationService)
         assert isinstance(container.image_translation, ImageTranslationService)
@@ -41,13 +34,15 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert isinstance(container.wolfram, WolframService)
         assert isinstance(container.currency, CurrencyService)
         assert isinstance(container.gif, GifService)
-        assert container.engine.url.drivername == "postgresql+psycopg"
-        assert container.session_factory is not None
-
+        assert isinstance(container.chat, ChatService)
+        assert isinstance(container.guilds, GuildService)
+        assert isinstance(container.profiles, ProfileService)
+        assert isinstance(container.management, ManagementService)
         assert isinstance(container.blackwall, BlackwallService)
-        assert container.blackwall.session_factory is container.session_factory
-        assert isinstance(container.management, BanEnforcementService)
-        assert container.management.session_factory is container.session_factory
+        assert isinstance(container.feedback, FeedbackService)
+        assert container.chat.db is container.db
+        assert container.management.db is container.db
+        assert container.blackwall.db is container.db
     finally:
         await close_container(container)
 
@@ -60,21 +55,30 @@ class _Engine:
         self.disposed = True
 
 
-async def test_close_container_releases_clients(
-    settings: Settings,
-    fake_genai_client: SimpleNamespace,  # noqa: ARG001
-) -> None:
+class _Client:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+async def test_close_container_releases_clients(settings: Settings, fake_genai_client: SimpleNamespace) -> None:  # noqa: ARG001
     container = await create_container(settings)
-    await container.engine.dispose()
+    await container.db.engine.dispose()
     engine = _Engine()
-    container.engine = cast(Any, engine)
+    container.db.engine = cast(Any, engine)
+    llm_client = _Client()
+    container.llm._client = cast(Any, llm_client)
 
     await close_container(container)
 
     assert container.link_fixer._client.is_closed
     assert container.translation._client.is_closed
+    assert container.image_translation._client.is_closed
     assert container.currency._client.is_closed
     assert container.wolfram._client.is_closed
+    assert llm_client.closed is True
     assert engine.disposed is True
 
 
@@ -84,9 +88,9 @@ async def test_close_container_swallows_cleanup_errors(
     fake_genai_client: SimpleNamespace,  # noqa: ARG001
 ) -> None:
     container = await create_container(settings)
-    await container.engine.dispose()
+    await container.db.engine.dispose()
     engine = _Engine()
-    container.engine = cast(Any, engine)
+    container.db.engine = cast(Any, engine)
 
     async def broken() -> None:
         raise RuntimeError("cleanup failed")
@@ -99,49 +103,24 @@ async def test_close_container_swallows_cleanup_errors(
 
 
 @pytest.mark.db
-async def test_get_session_commits(db_container: ServiceContainer, session: AsyncSession) -> None:
-    async with get_session(db_container) as active:
-        await MessageRepository(active).create_message(5, MessageRole.USER, "kept")
+async def test_database_session_commits_and_rolls_back(db: Database) -> None:
+    async with db.session() as repos:
+        await repos.users.ensure(5)
+        conversation = await repos.conversations.get_or_create_dm(5)
+        await repos.messages.create(
+            CreateMessage(conversation_id=conversation.id, role=MessageRole.USER, content="kept", author_id=5)
+        )
 
-    assert [message.content for message in await MessageRepository(session).get_newest_messages(5)] == ["kept"]
+    async with db.session() as repos:
+        found = await repos.conversations.find_dm(5)
+        assert found is not None
+        conversation = found
+        assert [message.content for message in await repos.messages.get_all(conversation.id)] == ["kept"]
 
-
-@pytest.mark.db
-async def test_get_session_rolls_back_on_error(db_container: ServiceContainer, session: AsyncSession) -> None:
     with pytest.raises(RuntimeError, match="boom"):
-        async with get_session(db_container) as active:
-            await MessageRepository(active).create_message(5, MessageRole.USER, "discarded")
+        async with db.session() as repos:
+            await repos.messages.create(CreateMessage(conversation_id=conversation.id, role=MessageRole.MODEL, content="discarded"))
             raise RuntimeError("boom")
 
-    assert await MessageRepository(session).get_newest_messages(5) == []
-
-
-async def test_request_scoped_service_factories(
-    settings: Settings,
-    fake_bot: SongbirdBot,
-    fake_genai_client: SimpleNamespace,  # noqa: ARG001
-) -> None:
-    container = await create_container(settings)
-    dummy_session = cast(AsyncSession, object())
-    try:
-        private = create_private_conversation_service(dummy_session, container)
-        assert private.llm is container.llm
-        assert private.message_repo.session is dummy_session
-        assert private.user_info_repo.session is dummy_session
-        assert private.settings is settings
-
-        guild = create_guild_conversation_service(dummy_session, container)
-        assert guild.llm is container.llm
-        assert guild.message_repo.session is dummy_session
-        assert guild.settings is settings
-
-        feedback = create_feedback_service(dummy_session, container, fake_bot)
-        assert feedback.bot is fake_bot
-        assert feedback.thread_repo.session is dummy_session
-        assert feedback.thread_channel_id == settings.bot.feedback_channel_id
-
-        audit = create_audit_log_service(dummy_session)
-        assert isinstance(audit, AuditLogService)
-        assert audit.repository.session is dummy_session
-    finally:
-        await close_container(container)
+    async with db.session() as repos:
+        assert [message.content for message in await repos.messages.get_all(conversation.id)] == ["kept"]

@@ -11,14 +11,9 @@ from discord.ext import commands
 
 from songbird.bot import SongbirdBot
 from songbird.cogs.management import ManagementCog
-from songbird.models.management.exceptions import (
-    GuildBanAlreadyExistsError,
-    GuildBanNotFoundError,
-    UserBanAlreadyExistsError,
-    UserBanNotFoundError,
-)
-from songbird.models.management.guild_ban import GuildBan
-from songbird.models.management.user_ban import UserBan
+from songbird.db.models.management.exceptions import GuildBanAlreadyExistsError, UserBanAlreadyExistsError
+from songbird.db.models.management.guild_ban import GuildBan
+from songbird.db.models.management.user_ban import UserBan
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
 
@@ -33,13 +28,11 @@ def _fake(ctx: discord.ApplicationContext) -> FakeCtx:
 
 def _management(**overrides: Any) -> Any:
     methods: dict[str, Any] = {
-        "check_user_banned": AsyncMock(return_value=False),
-        "check_guild_banned": AsyncMock(return_value=False),
         "ban_user": AsyncMock(),
-        "unban_user": AsyncMock(),
+        "unban_user": AsyncMock(return_value=True),
         "list_user_bans": AsyncMock(return_value=[]),
         "ban_guild": AsyncMock(),
-        "unban_guild": AsyncMock(),
+        "unban_guild": AsyncMock(return_value=True),
         "list_guild_bans": AsyncMock(return_value=[]),
     }
     methods.update(overrides)
@@ -76,7 +69,7 @@ async def test_ban_user_reports_success_with_reason(
 
     await invoke(cog, "ban_user", fake_ctx, user_id="123", reason="spam")
 
-    service.ban_user.assert_awaited_once_with(123, "spam")
+    service.ban_user.assert_awaited_once_with(actor_id=ctx.author.id, user_id=123, reason="spam")
     assert ctx.defer_calls == [{"ephemeral": True}]
     assert ctx.last_embed is not None
     assert ctx.last_embed.title == "Success"
@@ -104,7 +97,7 @@ async def test_unban_user_reports_missing(
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
-    service = _management(unban_user=AsyncMock(side_effect=UserBanNotFoundError()))
+    service = _management(unban_user=AsyncMock(return_value=False))
     _install(fake_bot, service)
     ctx = _fake(fake_ctx)
 
@@ -125,7 +118,7 @@ async def test_unban_user_reports_success(
 
     await invoke(cog, "unban_user", fake_ctx, user_id="123")
 
-    service.unban_user.assert_awaited_once_with(123)
+    service.unban_user.assert_awaited_once_with(actor_id=ctx.author.id, user_id=123)
     assert ctx.last_embed is not None
     assert ctx.last_embed.description == "User **123** unbanned."
 
@@ -206,7 +199,7 @@ async def test_unban_guild_reports_missing(
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
-    service = _management(unban_guild=AsyncMock(side_effect=GuildBanNotFoundError()))
+    service = _management(unban_guild=AsyncMock(return_value=False))
     _install(fake_bot, service)
     ctx = _fake(fake_ctx)
 
@@ -227,7 +220,7 @@ async def test_unban_guild_reports_success(
 
     await invoke(cog, "unban_guild", fake_ctx, guild_id="456")
 
-    service.unban_guild.assert_awaited_once_with(456)
+    service.unban_guild.assert_awaited_once_with(actor_id=ctx.author.id, guild_id=456)
     assert ctx.last_embed is not None
     assert ctx.last_embed.description == "Guild **456** unbanned."
 

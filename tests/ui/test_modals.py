@@ -1,21 +1,16 @@
 """Modal callbacks: feedback, file upload, user info and translation."""
 
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import discord
 import pytest
 from discord.ui import Label
 
-from songbird.config import Settings
-from songbird.models.chat.exceptions import UserInfoNotFoundError
-from songbird.models.feedback.exceptions import NotForumChannel
+from songbird.db.models.feedback.exceptions import NotForumChannel
 from songbird.models.image_translation import ImageTranslationError, ImageTranslationResult
 from songbird.services.container import ServiceContainer
-from songbird.services.feedback import FeedbackService
 from songbird.ui.modals.feedback import FeedbackModal
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.info import UserInfoModal
@@ -32,39 +27,25 @@ class _FeedbackService:
         self.error = error
         self.delivered = delivered
 
-    async def send_feedback(self, user_id: int, username: str, text: str) -> bool:
-        self.calls.append((user_id, username, text))
+    async def send(self, _bot: object, *, user_id: int, user_name: str, message: str) -> bool:
+        self.calls.append((user_id, user_name, message))
         if self.error is not None:
             raise self.error
         return self.delivered
 
 
-def _feedback_modal(
-    monkeypatch: pytest.MonkeyPatch, fake: _FeedbackService, *, sessions: list[object] | None = None
-) -> FeedbackModal:
-    @asynccontextmanager
-    async def fake_session(_services: object) -> AsyncGenerator[object]:
-        session = object()
-        if sessions is not None:
-            sessions.append(session)
-        yield session
-
-    def fake_create(_session: object, _services: object, _bot: object) -> FeedbackService:
-        return cast(FeedbackService, fake)
-
-    monkeypatch.setattr("songbird.ui.modals.feedback.get_session", fake_session)
-    monkeypatch.setattr("songbird.ui.modals.feedback.create_feedback_service", fake_create)
-
-    return FeedbackModal(cast(ServiceContainer, object()), cast(discord.Bot, object()))
+def _feedback_modal(fake: _FeedbackService) -> FeedbackModal:
+    services = cast(ServiceContainer, SimpleNamespace(feedback=fake))
+    return FeedbackModal(services, cast(discord.Bot, object()))
 
 
 def _message(content: str) -> discord.Message:
     return cast(discord.Message, type("_Message", (), {"content": content})())
 
 
-async def test_feedback_modal_sends_feedback(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_feedback_modal_sends_feedback() -> None:
     service = _FeedbackService()
-    modal = _feedback_modal(monkeypatch, service)
+    modal = _feedback_modal(service)
     modal.text.value = "great bot"
     interaction = FakeInteraction(user_id=11)
 
@@ -75,21 +56,9 @@ async def test_feedback_modal_sends_feedback(monkeypatch: pytest.MonkeyPatch) ->
     assert interaction.followup.messages == [{"args": ("Feedback sent successfully!",), "ephemeral": True}]
 
 
-async def test_feedback_modal_opens_its_own_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Regression: the modal used the command's session, which was already closed by submit time.
-    service = _FeedbackService()
-    sessions: list[object] = []
-    modal = _feedback_modal(monkeypatch, service, sessions=sessions)
-    modal.text.value = "hello"
-
-    await modal.callback(as_interaction(FakeInteraction()))
-
-    assert len(sessions) == 1
-
-
-async def test_feedback_modal_reports_missing_forum(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_feedback_modal_reports_missing_forum() -> None:
     service = _FeedbackService(NotForumChannel())
-    modal = _feedback_modal(monkeypatch, service)
+    modal = _feedback_modal(service)
     modal.text.value = "hello"
     interaction = FakeInteraction()
 
@@ -98,9 +67,9 @@ async def test_feedback_modal_reports_missing_forum(monkeypatch: pytest.MonkeyPa
     assert interaction.followup.messages == [{"args": ("Error: feedback channel not set up properly",), "ephemeral": True}]
 
 
-async def test_feedback_modal_reports_undelivered_feedback(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_feedback_modal_reports_undelivered_feedback() -> None:
     service = _FeedbackService(delivered=False)
-    modal = _feedback_modal(monkeypatch, service)
+    modal = _feedback_modal(service)
     modal.text.value = "hello"
     interaction = FakeInteraction()
 
@@ -111,9 +80,9 @@ async def test_feedback_modal_reports_undelivered_feedback(monkeypatch: pytest.M
     ]
 
 
-async def test_feedback_modal_ignores_empty_text(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_feedback_modal_ignores_empty_text() -> None:
     service = _FeedbackService()
-    modal = _feedback_modal(monkeypatch, service)
+    modal = _feedback_modal(service)
     modal.text.value = ""
     interaction = FakeInteraction()
 
@@ -124,9 +93,9 @@ async def test_feedback_modal_ignores_empty_text(monkeypatch: pytest.MonkeyPatch
     assert interaction.followup.messages == []
 
 
-async def test_feedback_modal_ignores_missing_user(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_feedback_modal_ignores_missing_user() -> None:
     service = _FeedbackService()
-    modal = _feedback_modal(monkeypatch, service)
+    modal = _feedback_modal(service)
     modal.text.value = "hello"
     interaction = FakeInteraction()
     interaction.user = None  # type: ignore[assignment]
@@ -165,77 +134,61 @@ async def test_file_modal_defaults_to_txt() -> None:
     assert file.filename == "file.txt"
 
 
-class _Repo:
-    def __init__(self, info: str | None = None, missing: bool = False) -> None:
-        self.info = info
-        self.missing = missing
-        self.created: list[tuple[int, str]] = []
-        self.updated: list[tuple[int, str]] = []
+class _ProfileService:
+    def __init__(self, memory: str | None = None) -> None:
+        self.memory = memory
+        self.saved: list[tuple[int, str]] = []
 
-    async def get_user_info(self, _user_id: int) -> object:
-        if self.missing:
-            raise UserInfoNotFoundError()
-        return type("_Info", (), {"user_info": self.info})()
+    async def find(self, _user_id: int) -> Any:
+        return SimpleNamespace(memory=self.memory) if self.memory is not None else None
 
-    async def create_user_info(self, user_id: int, info: str) -> None:
-        self.created.append((user_id, info))
-
-    async def update_user_info(self, user_id: int, info: str) -> None:
-        self.updated.append((user_id, info))
+    async def save(self, user_id: int, memory: str) -> None:
+        self.saved.append((user_id, memory))
 
 
-def _patch_info_session(monkeypatch: pytest.MonkeyPatch, repo: _Repo) -> None:
-    @asynccontextmanager
-    async def fake_session(_services: object) -> AsyncGenerator[object]:
-        yield object()
-
-    monkeypatch.setattr("songbird.ui.modals.info.get_session", fake_session)
-    monkeypatch.setattr("songbird.ui.modals.info.UserInfoRepository", lambda _session: repo)
+def _info_services(profile: _ProfileService) -> ServiceContainer:
+    return cast(ServiceContainer, SimpleNamespace(profiles=profile))
 
 
-async def test_user_info_modal_create_loads_existing(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
-    repo = _Repo(info="likes tea")
-    _patch_info_session(monkeypatch, repo)
+async def test_user_info_modal_create_loads_existing() -> None:
+    profile = _ProfileService(memory="likes tea")
 
-    modal = await UserInfoModal.create(5, cast(ServiceContainer, settings))
+    modal = await UserInfoModal.create(5, _info_services(profile))
 
     assert modal.info_text.value == "likes tea"
-    assert repo.created == []
+    assert profile.saved == []
 
 
-async def test_user_info_modal_create_initialises_missing_record(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
-    repo = _Repo(missing=True)
-    _patch_info_session(monkeypatch, repo)
+async def test_user_info_modal_create_without_record() -> None:
+    profile = _ProfileService()
 
-    modal = await UserInfoModal.create(5, cast(ServiceContainer, settings))
+    modal = await UserInfoModal.create(5, _info_services(profile))
 
     assert modal.info_text.value is None
-    assert repo.created == [(5, "")]
+    assert profile.saved == []
 
 
-async def test_user_info_modal_callback_saves(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
-    repo = _Repo()
-    _patch_info_session(monkeypatch, repo)
-    modal = UserInfoModal(cast(ServiceContainer, settings))
+async def test_user_info_modal_callback_saves() -> None:
+    profile = _ProfileService()
+    modal = UserInfoModal(_info_services(profile))
     modal.info_text.value = "new info"
     interaction = FakeInteraction(user_id=3)
 
     await modal.callback(as_interaction(interaction))
 
-    assert repo.updated == [(3, "new info")]
+    assert profile.saved == [(3, "new info")]
     assert interaction.response.messages == [{"args": ("Information saved successfully!",), "ephemeral": True}]
 
 
-async def test_user_info_modal_callback_requires_user(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
-    repo = _Repo()
-    _patch_info_session(monkeypatch, repo)
-    modal = UserInfoModal(cast(ServiceContainer, settings))
+async def test_user_info_modal_callback_requires_user() -> None:
+    profile = _ProfileService()
+    modal = UserInfoModal(_info_services(profile))
     interaction = FakeInteraction()
     interaction.user = None  # type: ignore[assignment]
 
     await modal.callback(as_interaction(interaction))
 
-    assert repo.updated == []
+    assert profile.saved == []
     assert interaction.response.messages == [{"args": ("Error: user not found",), "ephemeral": True}]
 
 

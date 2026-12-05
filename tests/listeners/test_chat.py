@@ -27,12 +27,10 @@ def _listener(bot: SongbirdBot) -> Listener:
     return cast(Listener, vars(bot)["listeners"][0])
 
 
-def _install_handler(monkeypatch: pytest.MonkeyPatch, response: str | None = "reply") -> SimpleNamespace:
-    conversation = SimpleNamespace(chat=AsyncMock(return_value=response))
-    monkeypatch.setattr(chat, "get_session", _session)
-    monkeypatch.setattr(chat, "create_private_conversation_service", lambda *_, **__: conversation)
-    monkeypatch.setattr(chat, "create_guild_conversation_service", lambda *_, **__: conversation)
-    return conversation
+def _install_handler(bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch, response: str | None = "reply") -> SimpleNamespace:
+    service = SimpleNamespace(reply=AsyncMock(return_value=response))
+    monkeypatch.setattr(bot.services, "chat", service)
+    return service
 
 
 def _management(
@@ -42,8 +40,8 @@ def _management(
         bot.services,
         "management",
         SimpleNamespace(
-            check_user_banned=AsyncMock(return_value=user_banned),
-            check_guild_banned=AsyncMock(return_value=guild_banned),
+            is_user_banned=AsyncMock(return_value=user_banned),
+            is_guild_banned=AsyncMock(return_value=guild_banned),
         ),
     )
 
@@ -77,40 +75,40 @@ def _guild_message(content: str = "hello", *, mentions: list[Any] | None = None)
 
 
 async def test_bot_message_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch)
+    handler = _install_handler(fake_bot, monkeypatch)
     message, send = _dm_message()
     message.author.bot = True
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
 
-    handler.chat.assert_not_awaited()
+    handler.reply.assert_not_awaited()
     send.assert_not_awaited()
 
 
 async def test_empty_content_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch)
+    handler = _install_handler(fake_bot, monkeypatch)
     message, send = _dm_message(content="")
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
 
-    handler.chat.assert_not_awaited()
+    handler.reply.assert_not_awaited()
     send.assert_not_awaited()
 
 
 async def test_dm_from_allowed_user_gets_private_chat(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch, response="a reply")
+    handler = _install_handler(fake_bot, monkeypatch, response="a reply")
     _management(fake_bot, monkeypatch)
     message, send = _dm_message("hi there")
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
 
-    handler.chat.assert_awaited_once()
-    assert handler.chat.await_args is not None
-    kwargs = handler.chat.await_args.kwargs
-    assert kwargs["key"] == 7
+    handler.reply.assert_awaited_once()
+    assert handler.reply.await_args is not None
+    kwargs = handler.reply.await_args.kwargs
+    assert kwargs["context"].user_id == 7
     assert kwargs["message"] == "hi there"
     assert kwargs["context"].username == "bob"
     assert kwargs["context"].channel_name == "DM with bob"
@@ -121,54 +119,54 @@ async def test_dm_from_allowed_user_gets_private_chat(fake_bot: SongbirdBot, mon
 
 
 async def test_banned_user_dm_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch)
+    handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch, user_banned=True)
     message, send = _dm_message()
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
 
-    handler.chat.assert_not_awaited()
+    handler.reply.assert_not_awaited()
     send.assert_not_awaited()
 
 
 async def test_banned_user_mention_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch)
+    handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch, user_banned=True)
     message, _, send = _guild_message("hello", mentions=[fake_bot.user])
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
 
-    handler.chat.assert_not_awaited()
+    handler.reply.assert_not_awaited()
     send.assert_not_awaited()
 
 
 async def test_guild_message_without_mention_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch)
+    handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch)
     message, guild, send = _guild_message()
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
 
-    handler.chat.assert_not_awaited()
+    handler.reply.assert_not_awaited()
     guild.leave.assert_not_called()
     send.assert_not_awaited()
 
 
 async def test_guild_message_mentioning_bot_gets_guild_chat(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch, response="a reply")
+    handler = _install_handler(fake_bot, monkeypatch, response="a reply")
     _management(fake_bot, monkeypatch)
     message, _, send = _guild_message("hello", mentions=[fake_bot.user])
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
 
-    handler.chat.assert_awaited_once()
-    assert handler.chat.await_args is not None
-    kwargs = handler.chat.await_args.kwargs
-    assert kwargs["key"] == 3
+    handler.reply.assert_awaited_once()
+    assert handler.reply.await_args is not None
+    kwargs = handler.reply.await_args.kwargs
+    assert kwargs["context"].guild_id == 3
     assert kwargs["context"].channel_name == "general"
     assert kwargs["context"].guild_name == "Test Guild"
     assert send.await_args is not None
@@ -176,7 +174,7 @@ async def test_guild_message_mentioning_bot_gets_guild_chat(fake_bot: SongbirdBo
 
 
 async def test_mention_is_replaced_with_bot_display_name(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch)
+    handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch)
     user = fake_bot.user
     assert user is not None
@@ -185,12 +183,12 @@ async def test_mention_is_replaced_with_bot_display_name(fake_bot: SongbirdBot, 
 
     await _listener(fake_bot)(message)
 
-    assert handler.chat.await_args is not None
-    assert handler.chat.await_args.kwargs["message"] == "Songbird hello"
+    assert handler.reply.await_args is not None
+    assert handler.reply.await_args.kwargs["message"] == "Songbird hello"
 
 
 async def test_banned_guild_is_left_on_mention(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch)
+    handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch, guild_banned=True)
     message, guild, send = _guild_message("hello", mentions=[fake_bot.user])
     chat.load_chat(fake_bot)
@@ -198,12 +196,12 @@ async def test_banned_guild_is_left_on_mention(fake_bot: SongbirdBot, monkeypatc
     await _listener(fake_bot)(message)
 
     guild.leave.assert_awaited_once()
-    handler.chat.assert_not_awaited()
+    handler.reply.assert_not_awaited()
     send.assert_not_awaited()
 
 
 async def test_no_response_sends_fallback(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_handler(monkeypatch, response=None)
+    _install_handler(fake_bot, monkeypatch, response=None)
     _management(fake_bot, monkeypatch)
     message, send = _dm_message()
     chat.load_chat(fake_bot)
@@ -217,8 +215,8 @@ async def test_no_response_sends_fallback(fake_bot: SongbirdBot, monkeypatch: py
 
 
 async def test_handler_exception_falls_back_to_error_message(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch)
-    handler.chat.side_effect = RuntimeError("llm down")
+    handler = _install_handler(fake_bot, monkeypatch)
+    handler.reply.side_effect = RuntimeError("llm down")
     _management(fake_bot, monkeypatch)
     message, send = _dm_message()
     chat.load_chat(fake_bot)
@@ -231,8 +229,8 @@ async def test_handler_exception_falls_back_to_error_message(fake_bot: SongbirdB
 
 
 async def test_guild_handler_exception_falls_back_to_error_message(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    handler = _install_handler(monkeypatch)
-    handler.chat.side_effect = RuntimeError("llm down")
+    handler = _install_handler(fake_bot, monkeypatch)
+    handler.reply.side_effect = RuntimeError("llm down")
     _management(fake_bot, monkeypatch)
     message, _, send = _guild_message("hello", mentions=[fake_bot.user])
     chat.load_chat(fake_bot)

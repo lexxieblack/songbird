@@ -109,14 +109,14 @@ When you use `/convert`, only the currency pair is sent to [Frankfurter](https:/
 
 ## 5. Data retention
 
-- **Conversation messages:** Stored indefinitely until you delete them
-- **User info:** Stored indefinitely until overwritten
-- **Ban records (user/guild):** Stored indefinitely until the bot owner removes them (see section 6.5)
-- **Blackwall config and ban audit events:** Stored indefinitely until the server admin removes the blackwall channel or the bot owner cleans up the records
-- **Feedback threads:** Retained in Discord indefinitely
-- **Logs:** Retained according to the hosting environment's log rotation
+- **Conversation messages:** Each conversation keeps only its newest 200 messages by default; older messages are trimmed after each exchange. The cap is configurable via `DB__RETENTION_COUNT`.
+- **User info:** Stored indefinitely until overwritten or your user data is erased.
+- **Ban records (user/guild):** Stored indefinitely until the bot owner removes them (see section 6.5).
+- **Management and blackwall audit events:** Ban/unban and blackwall punishment events are stored indefinitely until the bot owner cleans up the records.
+- **Feedback threads:** Retained in Discord indefinitely.
+- **Logs:** Retained according to the hosting environment's log rotation.
 
-We do not automatically delete old conversation data. You control your data (see section 6).
+Conversation history is bounded by the retention cap, not by a time limit. You control your data (see section 6).
 
 ---
 
@@ -124,9 +124,9 @@ We do not automatically delete old conversation data. You control your data (see
 
 ### 6.1 Export your data
 
-Use `/export` to download your DM conversation history as a JSON file. This includes every message you and the bot have exchanged in DMs, ordered by timestamp.
+Use `/export` to download your DM conversation history as a JSON file. This includes every message you and the bot have exchanged in DMs that is still within the retention cap, ordered by timestamp.
 
-**What's included:** All messages from `chat.message` for your user ID (role, content, timestamp).
+**What's included:** Your DM conversation messages from the `conversation` and `message` tables (role, content, timestamp), up to the configured retention limit.
 **What's not included:** Guild/server conversations (these are associated with the guild, not your user ID), user info biographical data.
 
 ### 6.2 Delete your data
@@ -149,9 +149,9 @@ If you do not want your data processed by the LLM, do not use the chat features.
 
 Ban records (user ID or guild ID plus optional reason) are stored for moderation enforcement. These records are **not user-deletable** — they are managed exclusively by the bot owner. If you believe you have been incorrectly banned, open an issue at https://github.com/lexxieblack/songbird/issues.
 
-When a ban is issued, **all conversation history and biographical info** associated with that user or guild is permanently deleted from the database. Only the ban record itself (ID, reason, timestamp) is retained. If the ban is later lifted, no prior data is restored.
+When a ban is issued, the user's profile, DM conversation, feedback pointer, and every message they authored in DMs and guilds are permanently deleted from the database. When a guild is banned, its conversation history is deleted while the guild registry and settings remain. Only the ban record itself (ID, reason, timestamp) is retained. If the ban is later lifted, no prior data is restored.
 
-Blackwall bans are issued automatically when a member posts in a server-configured blackwall channel and are recorded in the bot's audit log. These log entries (target user ID, server ID, channel ID, timestamp) are **not user-deletable** and are managed by the bot owner (the server admin controls the blackwall channel itself via `/blackwall`).
+User and guild bans, and blackwall punishments, are recorded in the bot's audit log. These log entries (actor ID, target user or guild ID, server ID, channel ID, action, timestamp, and reason where applicable) are **not user-deletable** and are managed by the bot owner (the server admin controls the blackwall channel itself via `/blackwall`).
 
 ---
 

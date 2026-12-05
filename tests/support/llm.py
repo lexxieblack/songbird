@@ -37,6 +37,6 @@ def fake_genai_client(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     def make_client(**_kwargs: object) -> SimpleNamespace:
         return client
 
-    client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content), close=lambda: None)
     monkeypatch.setattr("songbird.services.llm.Client", make_client)
     return client

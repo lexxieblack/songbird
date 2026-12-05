@@ -76,19 +76,20 @@ async def test_translate_rejects_unknown_target(
     service: TranslationService,
     respx_mock: respx.MockRouter,
 ) -> None:
-    result = await service.translate("hello", "Notalanguage", "English")
+    with pytest.raises(TranslationError, match="not supported"):
+        await service.translate("hello", "Notalanguage", "English")
 
-    assert result == "Error: target language not supported"
     assert len(respx_mock.calls) == 0
 
 
-async def test_translate_failure_returns_error_message(
+async def test_translate_failure_raises(
     service: TranslationService,
     respx_mock: respx.MockRouter,
 ) -> None:
     respx_mock.post(ENDPOINT).mock(return_value=httpx.Response(500, text="upstream down"))
 
-    assert await service.translate("hello", "German", "English") == "Error: failed to translate text"
+    with pytest.raises(TranslationError, match="not responding"):
+        await service.translate("hello", "German", "English")
 
 
 async def test_translate_unescapes_html_entities(

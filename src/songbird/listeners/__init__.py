@@ -1,6 +1,7 @@
 from songbird.bot import SongbirdBot
 from songbird.listeners.blackwall import load_blackwall_listener
 from songbird.listeners.chat import load_chat
+from songbird.listeners.guilds import load_guild_listener
 from songbird.listeners.link_fixer import load_fix, unload_fix
 from songbird.listeners.management import load_guild_ban_listener
 
@@ -8,6 +9,7 @@ from songbird.listeners.management import load_guild_ban_listener
 def load_listeners(bot: SongbirdBot) -> None:
     load_chat(bot)
     load_fix(bot)
+    load_guild_listener(bot)
     load_guild_ban_listener(bot)
     load_blackwall_listener(bot)
 

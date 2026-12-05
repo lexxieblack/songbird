@@ -39,3 +39,8 @@ class GuildBanRepository:
         stmt = select(guild_ban_table).order_by(guild_ban_table.c.created_at.desc(), guild_ban_table.c.guild_id.desc())
         result = await self.session.execute(stmt)
         return [GuildBan.model_validate(row) for row in result.mappings()]
+
+    async def list_guild_ids(self) -> set[int]:
+        stmt = select(guild_ban_table.c.guild_id)
+        result = await self.session.execute(stmt)
+        return set(result.scalars())

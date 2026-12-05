@@ -3,11 +3,7 @@ from typing import Any
 from discord import Color, Interaction
 from discord.ui import Button, DesignerView, Section, TextDisplay
 
-from songbird.services.container import (
-    ServiceContainer,
-    create_private_conversation_service,
-    get_session,
-)
+from songbird.services.container import ServiceContainer
 from songbird.ui.custom_components import ConfirmView, ForwardButton, generate_container
 from songbird.ui.modals.info import UserInfoModal
 from songbird.utils import emojis
@@ -65,9 +61,7 @@ def _make_reset_confirm_view(manage_view: ManageView) -> ConfirmView:
         if user is None:
             return
         try:
-            async with get_session(services) as session:
-                conversation_service = create_private_conversation_service(session, services)
-                deleted_count = await conversation_service.delete_all_messages(user.id)
+            deleted_count = await services.chat.clear(user_id=user.id)
         except Exception:
             await interaction.followup.send("Failed to delete conversation history.", ephemeral=True)
             return
@@ -96,9 +90,7 @@ def _make_delete_last_confirm_view(manage_view: ManageView) -> ConfirmView:
         if user is None:
             return
         try:
-            async with get_session(services) as session:
-                conversation_service = create_private_conversation_service(session, services)
-                await conversation_service.delete_last_message(user.id)
+            await services.chat.delete_last(user_id=user.id)
         except Exception:
             await interaction.followup.send("Failed to delete last message.", ephemeral=True)
             return

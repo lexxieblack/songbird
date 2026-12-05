@@ -17,7 +17,7 @@ from discord.ui import (
 )
 
 from songbird.config import Settings
-from songbird.models.management.blackwall import BlackwallPunishment
+from songbird.db.models.management.blackwall import BlackwallPunishment
 from songbird.ui.custom_components import generate_container
 from songbird.ui.views.blackwall.buttons import ActionButton, ButtonRow
 

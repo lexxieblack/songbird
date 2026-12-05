@@ -14,7 +14,6 @@ from google.genai.types import (
 )
 from structlog import BoundLogger
 
-from songbird.models.chat.base import MessageRole
 from songbird.models.llm import LLMRequest
 from songbird.utils.logging import get_logger
 
@@ -48,6 +47,9 @@ class LLMService:
             ),
         )
         self.logger = logger or get_logger(__name__)
+
+    async def close(self) -> None:
+        self._client.close()
 
     async def call(self, request: LLMRequest) -> str:
         messages = self._build_messages(request)
@@ -120,14 +122,14 @@ class LLMService:
             for message in request.context_messages:
                 messages.append(
                     Content(
-                        role=message.role.value,
+                        role=message.role,
                         parts=[Part(text=message.content)],
                     )
                 )
 
         messages.append(
             Content(
-                role=MessageRole.USER.value,
+                role="user",
                 parts=[Part(text=request.user_prompt)],
             )
         )

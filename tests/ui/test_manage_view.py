@@ -1,7 +1,5 @@
 """ManageView: panel structure, confirmation flows and the user-info button."""
 
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -21,22 +19,13 @@ def _container(view: object) -> Any:
     return cast(Any, view).children[0]
 
 
-def _services() -> ServiceContainer:
-    return cast(ServiceContainer, SimpleNamespace())
+def _services(chat: Any | None = None) -> ServiceContainer:
+    return cast(ServiceContainer, SimpleNamespace(chat=chat or SimpleNamespace()))
 
 
 def _confirm_button(view: Any) -> Any:
     row = cast(ActionRow[Any], view.children[1])
     return row.children[0]
-
-
-def _patch_session(monkeypatch: pytest.MonkeyPatch, conversation: Any) -> None:
-    @asynccontextmanager
-    async def fake_session(_services: ServiceContainer) -> AsyncGenerator[object]:
-        yield object()
-
-    monkeypatch.setattr(manage, "get_session", fake_session)
-    monkeypatch.setattr(manage, "create_private_conversation_service", lambda _session, _services: conversation)
 
 
 async def test_manage_view_lists_three_actions() -> None:
@@ -51,15 +40,14 @@ async def test_manage_view_lists_three_actions() -> None:
     ]
 
 
-async def test_reset_conversation_success(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_reset_conversation_success() -> None:
     deleted: list[int] = []
 
-    async def delete_all_messages(user_id: int) -> int:
+    async def clear(*, user_id: int) -> int:
         deleted.append(user_id)
         return 4
 
-    _patch_session(monkeypatch, SimpleNamespace(delete_all_messages=delete_all_messages))
-    view = manage._make_reset_confirm_view(ManageView(_services()))
+    view = manage._make_reset_confirm_view(ManageView(_services(SimpleNamespace(clear=clear))))
     interaction = FakeInteraction(user_id=8)
 
     await _confirm_button(view).callback(as_interaction(interaction))
@@ -69,12 +57,11 @@ async def test_reset_conversation_success(monkeypatch: pytest.MonkeyPatch) -> No
     assert interaction.edit_original[0]["view"].children[0].items[0].items[0].content == "## Conversation Reset"
 
 
-async def test_reset_conversation_failure_reports_to_user(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def delete_all_messages(_user_id: int) -> int:
+async def test_reset_conversation_failure_reports_to_user() -> None:
+    async def clear(*, user_id: int) -> int:  # noqa: ARG001
         raise RuntimeError("db down")
 
-    _patch_session(monkeypatch, SimpleNamespace(delete_all_messages=delete_all_messages))
-    view = manage._make_reset_confirm_view(ManageView(_services()))
+    view = manage._make_reset_confirm_view(ManageView(_services(SimpleNamespace(clear=clear))))
     interaction = FakeInteraction()
 
     await _confirm_button(view).callback(as_interaction(interaction))
@@ -83,14 +70,14 @@ async def test_reset_conversation_failure_reports_to_user(monkeypatch: pytest.Mo
     assert interaction.edit_original == []
 
 
-async def test_delete_last_message_success(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_delete_last_message_success() -> None:
     deleted: list[int] = []
 
-    async def delete_last_message(user_id: int) -> None:
+    async def delete_last(*, user_id: int) -> bool:
         deleted.append(user_id)
+        return True
 
-    _patch_session(monkeypatch, SimpleNamespace(delete_last_message=delete_last_message))
-    view = manage._make_delete_last_confirm_view(ManageView(_services()))
+    view = manage._make_delete_last_confirm_view(ManageView(_services(SimpleNamespace(delete_last=delete_last))))
     interaction = FakeInteraction(user_id=3)
 
     await _confirm_button(view).callback(as_interaction(interaction))
@@ -99,12 +86,11 @@ async def test_delete_last_message_success(monkeypatch: pytest.MonkeyPatch) -> N
     assert interaction.edit_original[0]["view"].children[0].items[0].items[0].content == "## Message Deleted"
 
 
-async def test_delete_last_message_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def delete_last_message(_user_id: int) -> None:
+async def test_delete_last_message_failure() -> None:
+    async def delete_last(*, user_id: int) -> bool:  # noqa: ARG001
         raise RuntimeError("db down")
 
-    _patch_session(monkeypatch, SimpleNamespace(delete_last_message=delete_last_message))
-    view = manage._make_delete_last_confirm_view(ManageView(_services()))
+    view = manage._make_delete_last_confirm_view(ManageView(_services(SimpleNamespace(delete_last=delete_last))))
     interaction = FakeInteraction()
 
     await _confirm_button(view).callback(as_interaction(interaction))

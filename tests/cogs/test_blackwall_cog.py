@@ -10,7 +10,7 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.cogs.blackwall import BlackwallCog
-from songbird.models.management.blackwall import Blackwall, BlackwallPunishment
+from songbird.db.models.management.blackwall import Blackwall, BlackwallPunishment, UpdateBlackwall
 from songbird.ui.views.blackwall.__main__ import BlackwallView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx, make_channel, make_guild, make_member
@@ -32,7 +32,6 @@ def _config(**overrides: Any) -> Blackwall:
         "channel_id": 10,
         "log_channel_id": None,
         "whitelisted_roles": [],
-        "banned_count": 0,
         "punishment": BlackwallPunishment.BAN,
         "created_at": datetime(2024, 1, 1, tzinfo=UTC),
         "updated_at": datetime(2024, 1, 1, tzinfo=UTC),
@@ -43,9 +42,10 @@ def _config(**overrides: Any) -> Blackwall:
 
 def _service(config: Blackwall | None = None) -> Any:
     return SimpleNamespace(
-        get_blackwall=AsyncMock(return_value=config),
-        create_blackwall=AsyncMock(return_value=config or _config()),
+        find=AsyncMock(return_value=config),
+        create=AsyncMock(return_value=config or _config()),
         update=AsyncMock(return_value=config or _config()),
+        count_punishments=AsyncMock(return_value=0),
     )
 
 
@@ -119,8 +119,8 @@ async def test_existing_config_renders_view(
 
     await invoke(cog, "blackwall", fake_ctx)
 
-    service.get_blackwall.assert_awaited_once_with(1)
-    service.create_blackwall.assert_not_awaited()
+    service.find.assert_awaited_once_with(1)
+    service.create.assert_not_awaited()
     assert ctx.defer_calls == [{}]
     assert isinstance(ctx.respond_calls[0]["view"], BlackwallView)
 
@@ -136,7 +136,7 @@ async def test_missing_config_is_created(
 
     await invoke(cog, "blackwall", fake_ctx)
 
-    service.create_blackwall.assert_awaited_once_with(1)
+    service.create.assert_awaited_once_with(1)
     assert isinstance(ctx.respond_calls[0]["view"], BlackwallView)
 
 
@@ -166,9 +166,9 @@ async def test_remove_log_channel_clears_only_log_channel(
         followup=SimpleNamespace(send=AsyncMock()),
         edit_original_response=AsyncMock(),
     )
-    await captured[0][1].on_remove_log_channel(interaction)
+    await captured[0][2].on_remove_log_channel(interaction)
 
-    service.update.assert_awaited_once_with(1, log_channel_id=None)
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(log_channel_id=None))
     interaction.edit_original_response.assert_awaited_once()
 
 
@@ -183,7 +183,7 @@ async def test_edit_punishment_reads_current_config(
     stale = _config(punishment=BlackwallPunishment.BAN)
     fresh = _config(punishment=BlackwallPunishment.WARN)
     service = _service(stale)
-    service.get_blackwall = AsyncMock(side_effect=[stale, fresh])
+    service.find = AsyncMock(side_effect=[stale, fresh])
     _services(fake_bot).blackwall = service
     _admin_ctx(fake_ctx)
 
@@ -198,7 +198,7 @@ async def test_edit_punishment_reads_current_config(
     await invoke(cog, "blackwall", fake_ctx)
 
     interaction = SimpleNamespace(response=SimpleNamespace(defer=AsyncMock(), edit_message=AsyncMock()))
-    await captured[0][1].on_edit_punishment(interaction)
+    await captured[0][2].on_edit_punishment(interaction)
 
     view = interaction.response.edit_message.await_args.kwargs["view"]
     text = cast(Any, view).children[0].items[2].content
@@ -211,7 +211,7 @@ async def test_config_lookup_failure_sends_error(
     fake_ctx: discord.ApplicationContext,
 ) -> None:
     service = _service()
-    service.get_blackwall = AsyncMock(side_effect=RuntimeError("db down"))
+    service.find = AsyncMock(side_effect=RuntimeError("db down"))
     _services(fake_bot).blackwall = service
     ctx = _admin_ctx(fake_ctx)
 

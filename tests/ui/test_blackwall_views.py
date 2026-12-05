@@ -9,7 +9,7 @@ import discord
 import pytest
 
 from songbird.config import Settings
-from songbird.models.management.blackwall import BlackwallPunishment
+from songbird.db.models.management.blackwall import BlackwallPunishment
 from songbird.ui.views.blackwall import buttons
 from songbird.ui.views.blackwall.__main__ import BlackwallView
 from songbird.ui.views.blackwall.default_warning import BlackwallDefaultWarningView

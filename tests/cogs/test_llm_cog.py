@@ -1,7 +1,5 @@
 """`LLMCog` slash commands: deferral, ban checks, handlers and follow-ups."""
 
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
@@ -12,12 +10,8 @@ import pytest
 from discord.ext import commands
 
 from songbird.bot import SongbirdBot
-from songbird.cogs import llm as llm_cog_module
 from songbird.cogs.llm import LLMCog
-from songbird.models.chat.base import MessageRole
-from songbird.models.chat.message import Message
 from songbird.ui.views.manage import ManageView
-from songbird.utils.id_factory import make_id
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
 
@@ -26,10 +20,6 @@ pytestmark = pytest.mark.discord
 
 def _fake(ctx: discord.ApplicationContext) -> FakeCtx:
     return cast(FakeCtx, ctx)
-
-
-def _services(bot: SongbirdBot) -> Any:
-    return cast(Any, bot.services)
 
 
 def _set_author_names(ctx: FakeCtx, *, user_id: int | None = None) -> None:
@@ -72,25 +62,21 @@ class FakeQuickchat:
         return self.answer
 
 
-class FakeConversation:
-    def __init__(self, answer: str | None) -> None:
+class FakeChatService:
+    def __init__(self, answer: str | None = None, history: list[Any] | None = None) -> None:
         self.answer = answer
         self.error: Exception | None = None
         self.calls: list[dict[str, Any]] = []
+        self.messages = history or []
 
-    async def chat(self, key: int, message: str, context: Any) -> str | None:
+    async def reply(self, *, context: Any, message: str) -> str | None:
         if self.error is not None:
             raise self.error
-        self.calls.append({"user_id": key, "message": message, "context": context})
+        self.calls.append({"context": context, "message": message})
         return self.answer
 
-
-class FakeMessageRepo:
-    def __init__(self, messages: list[Message]) -> None:
-        self.messages = messages
-
-    async def get_newest_messages(self, _user_id: int, _limit: int) -> list[Message]:
-        return list(reversed(self.messages))
+    async def history(self, *, user_id: int) -> list[Any]:  # noqa: ARG002
+        return list(self.messages)
 
 
 @pytest.fixture
@@ -194,20 +180,14 @@ async def test_chat_passes_guild_and_channel_context(
     ctx = _fake(fake_ctx)
     _set_author_names(ctx, user_id=7)
     send = _capture_send(ctx)
-    conversation = FakeConversation("hi there")
-
-    @asynccontextmanager
-    async def session(_services: object) -> AsyncGenerator[SimpleNamespace]:
-        yield SimpleNamespace()
-
-    monkeypatch.setattr(llm_cog_module, "get_session", session)
-    monkeypatch.setattr(llm_cog_module, "create_private_conversation_service", lambda *_args: conversation)
+    conversation = FakeChatService("hi there")
+    monkeypatch.setattr(cog.bot.services, "chat", conversation)
 
     await invoke(cog, "chat", fake_ctx, message="hello")
 
     assert ctx.defer_calls == [{}]
     call = conversation.calls[0]
-    assert call["user_id"] == 7
+    assert call["context"].user_id == 7
     assert call["message"] == "hello"
     assert call["context"].username == "lexxie"
     assert call["context"].display_name == "Lexxie"
@@ -222,16 +202,10 @@ async def test_chat_without_answer_deletes_followup(
     cog: LLMCog,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
-    conversation = FakeConversation(None)
+    conversation = FakeChatService(None)
     ctx = _fake(fake_ctx)
     _set_author_names(ctx)
-
-    @asynccontextmanager
-    async def session(_services: object) -> AsyncGenerator[SimpleNamespace]:
-        yield SimpleNamespace()
-
-    monkeypatch.setattr(llm_cog_module, "get_session", session)
-    monkeypatch.setattr(llm_cog_module, "create_private_conversation_service", lambda *_args: conversation)
+    monkeypatch.setattr(cog.bot.services, "chat", conversation)
 
     await invoke(cog, "chat", fake_ctx, message="hello")
 
@@ -243,17 +217,11 @@ async def test_chat_failure_sends_error(
     cog: LLMCog,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
-    conversation = FakeConversation("unused")
+    conversation = FakeChatService("unused")
     conversation.error = RuntimeError("boom")
     ctx = _fake(fake_ctx)
     _set_author_names(ctx)
-
-    @asynccontextmanager
-    async def session(_services: object) -> AsyncGenerator[SimpleNamespace]:
-        yield SimpleNamespace()
-
-    monkeypatch.setattr(llm_cog_module, "get_session", session)
-    monkeypatch.setattr(llm_cog_module, "create_private_conversation_service", lambda *_args: conversation)
+    monkeypatch.setattr(cog.bot.services, "chat", conversation)
 
     await invoke(cog, "chat", fake_ctx, message="hello")
 
@@ -275,20 +243,13 @@ async def test_export_sends_json_file(
     fake_ctx: discord.ApplicationContext,
 ) -> None:
     ctx = _fake(fake_ctx)
-    message = Message(
-        id=make_id(),
-        user_id=1,
-        role=MessageRole.USER,
+    message = SimpleNamespace(
+        role=SimpleNamespace(value="user"),
         content="hello",
         created_at=datetime(2024, 1, 2, 3, 4, tzinfo=UTC),
     )
-
-    @asynccontextmanager
-    async def session(_services: object) -> AsyncGenerator[SimpleNamespace]:
-        yield SimpleNamespace()
-
-    monkeypatch.setattr(llm_cog_module, "get_session", session)
-    monkeypatch.setattr(llm_cog_module, "MessageRepository", lambda _session: FakeMessageRepo([message]))
+    conversation = FakeChatService(history=[message])
+    monkeypatch.setattr(cog.bot.services, "chat", conversation)
 
     await invoke(cog, "export", fake_ctx)
 
@@ -305,13 +266,7 @@ async def test_export_without_history_sends_error(
     fake_ctx: discord.ApplicationContext,
 ) -> None:
     ctx = _fake(fake_ctx)
-
-    @asynccontextmanager
-    async def session(_services: object) -> AsyncGenerator[SimpleNamespace]:
-        yield SimpleNamespace()
-
-    monkeypatch.setattr(llm_cog_module, "get_session", session)
-    monkeypatch.setattr(llm_cog_module, "MessageRepository", lambda _session: FakeMessageRepo([]))
+    monkeypatch.setattr(cog.bot.services, "chat", FakeChatService(history=[]))
 
     await invoke(cog, "export", fake_ctx)
 
@@ -328,13 +283,7 @@ async def test_export_uses_the_configured_cooldown(
     fake_bot.settings.llm.export_cooldown_seconds = 60
     cog = LLMCog(fake_bot)
     _fake(fake_ctx)
-
-    @asynccontextmanager
-    async def session(_services: object) -> AsyncGenerator[SimpleNamespace]:
-        yield SimpleNamespace()
-
-    monkeypatch.setattr(llm_cog_module, "get_session", session)
-    monkeypatch.setattr(llm_cog_module, "MessageRepository", lambda _session: FakeMessageRepo([]))
+    monkeypatch.setattr(cog.bot.services, "chat", FakeChatService(history=[]))
 
     await invoke(cog, "export", fake_ctx)
 

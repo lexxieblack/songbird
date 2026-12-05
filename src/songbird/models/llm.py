@@ -1,10 +1,12 @@
 from pydantic import BaseModel
 
-from songbird.models.chat.guild_message import GuildMessage
-from songbird.models.chat.message import Message
+
+class LLMContextMessage(BaseModel):
+    role: str
+    content: str
 
 
 class LLMRequest(BaseModel):
     system_prompt: str | None = None
     user_prompt: str
-    context_messages: list[Message] | list[GuildMessage] | None = None
+    context_messages: list[LLMContextMessage] | None = None
