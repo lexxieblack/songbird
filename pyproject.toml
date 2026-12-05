@@ -5,7 +5,7 @@ description = "A Discord bot that embodies the persona of Song So Mi (Songbird) 
 requires-python = ">=3.13"
 dependencies = [
     "py-cord>=2.8.1",
-    "sqlalchemy[asyncio]>=2.1.9",
+    "sqlalchemy[asyncio]>=2.1.10",
     "pycountry>=26.2.16",
     "pydantic>=2.14.4",
     "pydantic-settings[toml]>=2.16.4",
