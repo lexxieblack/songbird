@@ -1,0 +1,193 @@
+"""Integration tests for bans, blackwall, audit, and cascade behavior."""
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from songbird.db.models.chat.message import CreateMessage, MessageRole
+from songbird.db.models.management.audit_log import (
+    BLACKWALL_PUNISHMENT_ACTIONS,
+    AuditLogAction,
+    CreateAuditLog,
+)
+from songbird.db.models.management.blackwall import BlackwallPunishment, CreateBlackwall, UpdateBlackwall
+from songbird.db.models.management.exceptions import (
+    BlackwallAlreadyExistsError,
+    GuildBanAlreadyExistsError,
+    UserBanAlreadyExistsError,
+)
+from songbird.db.repositories.chat.conversation import ConversationRepository
+from songbird.db.repositories.chat.message import MessageRepository
+from songbird.db.repositories.chat.user_profile import UserProfileRepository
+from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
+from songbird.db.repositories.management.audit_log import AuditLogRepository
+from songbird.db.repositories.management.blackwall import BlackwallRepository
+from songbird.db.repositories.management.guild_ban import GuildBanRepository
+from songbird.db.repositories.management.user_ban import UserBanRepository
+from songbird.db.repositories.registry.bot_user import BotUserRepository
+from songbird.db.repositories.registry.guild import GuildRepository
+
+pytestmark = pytest.mark.db
+
+
+async def _setup(session: AsyncSession, *, guild_id: int = 1, user_id: int = 1) -> None:
+    await GuildRepository(session).mark_joined(guild_id)
+    await BotUserRepository(session).ensure(user_id)
+    await session.commit()
+
+
+async def test_duplicate_user_ban_keeps_the_transaction_usable(public_session: AsyncSession) -> None:
+    repo = UserBanRepository(public_session)
+    assert (await repo.create_ban(1, "spam")).user_id == 1
+    await public_session.commit()
+
+    with pytest.raises(UserBanAlreadyExistsError):
+        await repo.create_ban(1, "again")
+
+    assert (await public_session.execute(text("SELECT 1"))).scalar_one() == 1
+    assert await repo.is_banned(1) is True
+    assert [ban.user_id for ban in await repo.list_bans()] == [1]
+    assert await repo.delete_ban(1) is True
+    await public_session.commit()
+    assert await repo.delete_ban(1) is False
+
+
+async def test_duplicate_guild_ban_keeps_the_transaction_usable(public_session: AsyncSession) -> None:
+    repo = GuildBanRepository(public_session)
+    await repo.create_ban(1, "raid")
+    await public_session.commit()
+
+    with pytest.raises(GuildBanAlreadyExistsError):
+        await repo.create_ban(1, "again")
+
+    assert (await public_session.execute(text("SELECT 1"))).scalar_one() == 1
+    assert await repo.is_banned(1) is True
+    assert await repo.delete_ban(1) is True
+    await public_session.commit()
+    assert await repo.delete_ban(1) is False
+
+
+async def test_blackwall_create_duplicate_and_update(public_session: AsyncSession) -> None:
+    await _setup(public_session)
+    repo = BlackwallRepository(public_session)
+
+    created = await repo.create(CreateBlackwall(guild_id=1))
+    await public_session.commit()
+
+    assert created.channel_id is None
+    assert created.whitelisted_roles == []
+    assert created.punishment is BlackwallPunishment.BAN
+
+    with pytest.raises(BlackwallAlreadyExistsError):
+        await repo.create(CreateBlackwall(guild_id=1))
+
+    assert (await public_session.execute(text("SELECT 1"))).scalar_one() == 1
+    await public_session.commit()
+
+    updated = await repo.update(
+        1,
+        UpdateBlackwall(channel_id=10, whitelisted_roles=(1, 2), punishment=BlackwallPunishment.KICK),
+    )
+    await public_session.commit()
+
+    assert updated.channel_id == 10
+    assert updated.whitelisted_roles == [1, 2]
+    assert updated.punishment is BlackwallPunishment.KICK
+
+
+async def test_blackwall_update_requires_a_field(public_session: AsyncSession) -> None:
+    await _setup(public_session)
+    await BlackwallRepository(public_session).create(CreateBlackwall(guild_id=1))
+    await public_session.commit()
+
+    with pytest.raises(ValueError, match="at least one field"):
+        await BlackwallRepository(public_session).update(1, UpdateBlackwall())
+
+
+async def test_blackwall_create_requires_guild(public_session: AsyncSession) -> None:
+    with pytest.raises(IntegrityError):
+        await BlackwallRepository(public_session).create(CreateBlackwall(guild_id=404))
+    await public_session.rollback()
+
+
+async def test_audit_listing_counting_and_global_filter(public_session: AsyncSession) -> None:
+    await _setup(public_session)
+    repo = AuditLogRepository(public_session)
+
+    await repo.create(CreateAuditLog(action=AuditLogAction.USER_BAN, target_id=1, metadata={"reason": "spam"}))
+    await repo.create(CreateAuditLog(action=AuditLogAction.BLACKWALL_WARN, guild_id=1, target_id=1))
+    await repo.create(CreateAuditLog(action=AuditLogAction.BLACKWALL_KICK, guild_id=1, target_id=1))
+    await repo.create(CreateAuditLog(action=AuditLogAction.BLACKWALL_BAN, guild_id=1, target_id=1))
+    await public_session.commit()
+
+    global_entries = await repo.list_entries(global_only=True)
+    assert [entry.action for entry in global_entries] == [AuditLogAction.USER_BAN]
+    assert global_entries[0].metadata == {"reason": "spam"}
+
+    guild_entries = await repo.list_entries(1)
+    assert {entry.action for entry in guild_entries} == {
+        AuditLogAction.BLACKWALL_WARN,
+        AuditLogAction.BLACKWALL_KICK,
+        AuditLogAction.BLACKWALL_BAN,
+    }
+
+    warns = await repo.list_entries(1, action=AuditLogAction.BLACKWALL_WARN)
+    assert [entry.action for entry in warns] == [AuditLogAction.BLACKWALL_WARN]
+
+    assert len(await repo.list_for_target(1)) == 4
+    assert await repo.count(1, BLACKWALL_PUNISHMENT_ACTIONS) == 3
+
+
+async def test_user_erasure_cascades_but_ban_survives(public_session: AsyncSession) -> None:
+    await _setup(public_session, user_id=1)
+    await BotUserRepository(public_session).ensure(2)
+    await public_session.commit()
+
+    dm = await ConversationRepository(public_session).get_or_create_dm(1)
+    guild_conversation = await ConversationRepository(public_session).get_or_create_guild(1)
+    await public_session.commit()
+
+    await UserProfileRepository(public_session).upsert(1, "memory")
+    await FeedbackThreadRepository(public_session).upsert(1, 100)
+    await MessageRepository(public_session).create(
+        CreateMessage(conversation_id=dm.id, role=MessageRole.USER, content="dm", author_id=1)
+    )
+    await MessageRepository(public_session).create(
+        CreateMessage(conversation_id=guild_conversation.id, role=MessageRole.USER, content="mine", author_id=1)
+    )
+    await MessageRepository(public_session).create(
+        CreateMessage(conversation_id=guild_conversation.id, role=MessageRole.USER, content="theirs", author_id=2)
+    )
+    await UserBanRepository(public_session).create_ban(1, "erasure test")
+    await public_session.commit()
+
+    assert await BotUserRepository(public_session).delete(1) is True
+    await public_session.commit()
+
+    assert await BotUserRepository(public_session).find(1) is None
+    assert await UserProfileRepository(public_session).find(1) is None
+    assert await FeedbackThreadRepository(public_session).find(1) is None
+    assert await ConversationRepository(public_session).find(dm.id) is None
+    assert await UserBanRepository(public_session).is_banned(1) is True
+
+    rows = await public_session.execute(text("SELECT content FROM message ORDER BY id"))
+    assert [row[0] for row in rows] == ["theirs"]
+    assert await ConversationRepository(public_session).find(guild_conversation.id) is not None
+
+
+async def test_guild_ban_deletes_conversation_but_keeps_registry(public_session: AsyncSession) -> None:
+    await _setup(public_session)
+    guild_conversation = await ConversationRepository(public_session).get_or_create_guild(1)
+    await MessageRepository(public_session).create(
+        CreateMessage(conversation_id=guild_conversation.id, role=MessageRole.MODEL, content="hi")
+    )
+    await public_session.commit()
+
+    await GuildBanRepository(public_session).create_ban(1, "raid")
+    assert await ConversationRepository(public_session).delete_for_guild(1) is True
+    await public_session.commit()
+
+    assert await GuildRepository(public_session).find(1) is not None
+    assert await GuildBanRepository(public_session).is_banned(1) is True
+    assert await ConversationRepository(public_session).find(guild_conversation.id) is None

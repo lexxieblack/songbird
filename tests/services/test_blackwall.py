@@ -1,102 +1,87 @@
+"""Integration tests for the blackwall service."""
+
 import pytest
-from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from songbird.models.management.blackwall import BlackwallPunishment, CreateBlackwall, blackwall_table
-from songbird.models.management.exceptions import BlackwallAlreadyExistsError, BlackwallNotFoundError
-from songbird.repositories.management.blackwall import BlackwallRepository
+from songbird.db.models.management.audit_log import AuditLogAction, CreateAuditLog
+from songbird.db.models.management.blackwall import BlackwallPunishment, UpdateBlackwall
+from songbird.db.models.management.exceptions import BlackwallAlreadyExistsError
+from songbird.db.repositories.registry.guild import GuildRepository
+from songbird.db.session import Database
 from songbird.services.blackwall import BlackwallService
-from songbird.services.container import ServiceContainer
 
 pytestmark = pytest.mark.db
 
 
-async def test_create_persists_and_caches(db_container: ServiceContainer, session: AsyncSession) -> None:
-    service = BlackwallService(db_container.session_factory)
+async def _seed(session: AsyncSession, guild_id: int = 1) -> None:
+    await GuildRepository(session).mark_joined(guild_id)
+    await session.commit()
 
-    created = await service.create_blackwall(1, channel_id=2, log_channel_id=3, whitelisted_roles=[4])
+
+async def test_create_defaults_and_caches(db: Database, public_session: AsyncSession) -> None:
+    await _seed(public_session)
+    service = BlackwallService(db)
+
+    created = await service.create(1, channel_id=2, log_channel_id=3, whitelisted_roles=[4])
 
     assert created.guild_id == 1
     assert created.channel_id == 2
     assert created.log_channel_id == 3
     assert created.whitelisted_roles == [4]
-    assert created.banned_count == 0
     assert created.punishment is BlackwallPunishment.BAN
-    assert await BlackwallRepository(session).get(1) == created
+    assert await service.find(1) is created
 
 
-async def test_get_reads_database_then_serves_from_cache(db_container: ServiceContainer, session: AsyncSession) -> None:
-    repo = BlackwallRepository(session)
-    created = await repo.create(CreateBlackwall(guild_id=1, channel_id=None))
-    await session.commit()
-
-    service = BlackwallService(db_container.session_factory)
-    first = await service.get_blackwall(1)
-    await session.execute(delete(blackwall_table))
-    await session.commit()
-
-    assert first == created
-    assert await service.get_blackwall(1) is first
-
-
-async def test_get_missing_returns_none(db_container: ServiceContainer) -> None:
-    assert await BlackwallService(db_container.session_factory).get_blackwall(999) is None
-
-
-async def test_get_missing_is_cached(db_container: ServiceContainer, session: AsyncSession) -> None:
-    service = BlackwallService(db_container.session_factory)
-    assert await service.get_blackwall(999) is None
-
-    await BlackwallRepository(session).create(CreateBlackwall(guild_id=999, channel_id=None))
-    await session.commit()
-
-    assert await service.get_blackwall(999) is None
-
-
-async def test_increment_counts_bans(db_container: ServiceContainer) -> None:
-    service = BlackwallService(db_container.session_factory)
-    await service.create_blackwall(1)
-
-    assert (await service.increment_blackwall(1)).banned_count == 1
-    assert (await service.increment_blackwall(1)).banned_count == 2
-
-
-async def test_increment_missing_raises(db_container: ServiceContainer) -> None:
-    with pytest.raises(BlackwallNotFoundError):
-        await BlackwallService(db_container.session_factory).increment_blackwall(999)
-
-
-async def test_updates_persist_and_refresh_cache(db_container: ServiceContainer, session: AsyncSession) -> None:
-    service = BlackwallService(db_container.session_factory)
-    await service.create_blackwall(1)
-
-    await service.update(1, channel_id=20)
-    await service.update(1, log_channel_id=30)
-    await service.update(1, whitelisted_roles=[7, 8])
-    updated = await service.update(1, punishment=BlackwallPunishment.KICK)
-
-    assert updated.channel_id == 20
-    assert updated.log_channel_id == 30
-    assert updated.whitelisted_roles == [7, 8]
-    assert updated.punishment is BlackwallPunishment.KICK
-
-    stored = await BlackwallRepository(session).get(1)
-    assert stored is not None
-    assert stored.channel_id == 20
-    assert stored.log_channel_id == 30
-    assert stored.whitelisted_roles == [7, 8]
-    assert stored.punishment is BlackwallPunishment.KICK
-    assert await service.get_blackwall(1) is updated
-
-
-async def test_update_missing_raises(db_container: ServiceContainer) -> None:
-    with pytest.raises(BlackwallNotFoundError):
-        await BlackwallService(db_container.session_factory).update(999, channel_id=1)
-
-
-async def test_duplicate_guild_raises(db_container: ServiceContainer) -> None:
-    service = BlackwallService(db_container.session_factory)
-    await service.create_blackwall(1)
+async def test_duplicate_create_raises(db: Database, public_session: AsyncSession) -> None:
+    await _seed(public_session)
+    service = BlackwallService(db)
+    await service.create(1)
 
     with pytest.raises(BlackwallAlreadyExistsError):
-        await service.create_blackwall(1)
+        await service.create(1)
+
+
+async def test_update_and_missing_find(db: Database, public_session: AsyncSession) -> None:
+    await _seed(public_session)
+    service = BlackwallService(db)
+    await service.create(1)
+
+    updated = await service.update(
+        1,
+        UpdateBlackwall(channel_id=20, whitelisted_roles=(7, 8), punishment=BlackwallPunishment.KICK),
+    )
+
+    assert updated.channel_id == 20
+    assert updated.whitelisted_roles == [7, 8]
+    assert updated.punishment is BlackwallPunishment.KICK
+    assert await service.find(999) is None
+
+
+async def test_count_punishments_ignores_log_actions(db: Database, public_session: AsyncSession) -> None:
+    await _seed(public_session)
+    service = BlackwallService(db)
+    await service.create(1)
+
+    await service.record_punishment(
+        target_id=1,
+        guild_id=1,
+        channel_id=2,
+        punishment=BlackwallPunishment.WARN,
+    )
+    await service.record_punishment(
+        target_id=1,
+        guild_id=1,
+        channel_id=2,
+        punishment=BlackwallPunishment.BAN,
+    )
+    async with db.session() as repos:
+        await repos.audit.create(CreateAuditLog(action=AuditLogAction.BLACKWALL_LOG, guild_id=1, target_id=1))
+
+    assert await service.count_punishments(1) == 2
+    async with db.session() as repos:
+        entries = await repos.audit.list_entries(1)
+    assert {entry.action for entry in entries} == {
+        AuditLogAction.BLACKWALL_WARN,
+        AuditLogAction.BLACKWALL_BAN,
+        AuditLogAction.BLACKWALL_LOG,
+    }

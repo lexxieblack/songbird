@@ -1,9 +1,7 @@
 from discord import InputTextStyle, Interaction
 from discord.ui import DesignerModal, InputText, Label
 
-from songbird.models.chat.exceptions import UserInfoNotFoundError
-from songbird.repositories.chat.user_info import UserInfoRepository
-from songbird.services.container import ServiceContainer, get_session
+from songbird.services.container import ServiceContainer
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -24,16 +22,8 @@ class UserInfoModal(DesignerModal):
 
     @classmethod
     async def create(cls, user_id: int, services: ServiceContainer) -> "UserInfoModal":
-        async with get_session(services) as session:
-            user_info_repo = UserInfoRepository(session)
-            try:
-                info = await user_info_repo.get_user_info(user_id)
-                user_info = info.user_info
-            except UserInfoNotFoundError:
-                await user_info_repo.create_user_info(user_id, "")
-                user_info = None
-
-        return cls(services, user_info)
+        profile = await services.profiles.find(user_id)
+        return cls(services, profile.memory if profile is not None else None)
 
     async def callback(self, interaction: Interaction) -> None:
         text = self.info_text.value or ""
@@ -42,7 +32,5 @@ class UserInfoModal(DesignerModal):
             return
 
         logger.debug("Saving user info", user_id=interaction.user.id, username=interaction.user.name, info=text)
-        async with get_session(self.services) as session:
-            user_info_repo = UserInfoRepository(session)
-            await user_info_repo.update_user_info(interaction.user.id, text)
+        await self.services.profiles.save(interaction.user.id, text)
         await interaction.response.send_message("Information saved successfully!", ephemeral=True)

@@ -52,7 +52,7 @@ Convert between currencies using ECB reference rates.
 Reset your conversation history, delete the last message, or edit your user info that the AI references.
 
 ### Export (`/export`)
-Download your DM conversation history as JSON (newest 5,000 messages, 2-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`).
+Download your DM conversation history as JSON (up to the newest 200 messages per conversation, 2-hour cooldown by default). The retention cap is configurable via `DB__RETENTION_COUNT`; the cooldown is configurable via `LLM__EXPORT_COOLDOWN_SECONDS`.
 
 ### Feedback (`/feedback`)
 Send feedback through a modal — creates a forum thread for follow-up discussion.

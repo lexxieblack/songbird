@@ -1,0 +1,88 @@
+"""Database engine, session lifecycle, and repository wiring."""
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+
+from songbird.config import DatabaseSettings
+from songbird.db.repositories.chat.conversation import ConversationRepository
+from songbird.db.repositories.chat.message import MessageRepository
+from songbird.db.repositories.chat.user_profile import UserProfileRepository
+from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
+from songbird.db.repositories.management.audit_log import AuditLogRepository
+from songbird.db.repositories.management.blackwall import BlackwallRepository
+from songbird.db.repositories.management.guild_ban import GuildBanRepository
+from songbird.db.repositories.management.user_ban import UserBanRepository
+from songbird.db.repositories.registry.bot_user import BotUserRepository
+from songbird.db.repositories.registry.guild import GuildRepository
+from songbird.db.repositories.registry.guild_settings import GuildSettingsRepository
+
+
+@dataclass(frozen=True)
+class Repositories:
+    session: AsyncSession
+    guilds: GuildRepository
+    guild_settings: GuildSettingsRepository
+    users: BotUserRepository
+    profiles: UserProfileRepository
+    conversations: ConversationRepository
+    messages: MessageRepository
+    feedback: FeedbackThreadRepository
+    user_bans: UserBanRepository
+    guild_bans: GuildBanRepository
+    blackwall: BlackwallRepository
+    audit: AuditLogRepository
+
+
+def make_repositories(session: AsyncSession) -> Repositories:
+    return Repositories(
+        session=session,
+        guilds=GuildRepository(session),
+        guild_settings=GuildSettingsRepository(session),
+        users=BotUserRepository(session),
+        profiles=UserProfileRepository(session),
+        conversations=ConversationRepository(session),
+        messages=MessageRepository(session),
+        feedback=FeedbackThreadRepository(session),
+        user_bans=UserBanRepository(session),
+        guild_bans=GuildBanRepository(session),
+        blackwall=BlackwallRepository(session),
+        audit=AuditLogRepository(session),
+    )
+
+
+class Database:
+    def __init__(self, settings: DatabaseSettings, engine: AsyncEngine | None = None) -> None:
+        self.engine = engine or create_async_engine(
+            settings.url,
+            echo=settings.echo,
+            pool_size=settings.pool_size,
+            max_overflow=settings.max_overflow,
+            pool_timeout=settings.pool_timeout,
+            pool_recycle=settings.pool_recycle,
+            pool_pre_ping=True,
+        )
+        self.session_factory = async_sessionmaker(
+            self.engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autoflush=False,
+            autocommit=False,
+        )
+
+    @asynccontextmanager
+    async def session(self) -> AsyncGenerator[Repositories]:
+        session = self.session_factory()
+        try:
+            yield make_repositories(session)
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+        finally:
+            await session.close()
+
+    async def close(self) -> None:
+        await self.engine.dispose()

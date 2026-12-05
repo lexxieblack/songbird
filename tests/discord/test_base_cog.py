@@ -84,8 +84,8 @@ async def test_banned_user_fails_the_pre_command_hook(
     ctx = _fake(fake_ctx)
     check = AsyncMock(return_value=True)
     cast(Any, fake_bot.services).management = SimpleNamespace(
-        check_user_banned=check,
-        check_guild_banned=AsyncMock(return_value=False),
+        is_user_banned=check,
+        is_guild_banned=AsyncMock(return_value=False),
     )
 
     with pytest.raises(commands.CheckFailure):
@@ -100,8 +100,8 @@ async def test_unbanned_user_passes_the_pre_command_hook(
 ) -> None:
     check = AsyncMock(return_value=False)
     cast(Any, fake_bot.services).management = SimpleNamespace(
-        check_user_banned=check,
-        check_guild_banned=AsyncMock(return_value=False),
+        is_user_banned=check,
+        is_guild_banned=AsyncMock(return_value=False),
     )
 
     await DummyCog(fake_bot).cog_before_invoke(fake_ctx)
@@ -116,8 +116,8 @@ async def test_owner_skips_the_ban_check(
 ) -> None:
     check = AsyncMock(return_value=True)
     cast(Any, fake_bot.services).management = SimpleNamespace(
-        check_user_banned=check,
-        check_guild_banned=AsyncMock(return_value=False),
+        is_user_banned=check,
+        is_guild_banned=AsyncMock(return_value=False),
     )
     monkeypatch.setattr(fake_bot, "is_owner", AsyncMock(return_value=True))
 

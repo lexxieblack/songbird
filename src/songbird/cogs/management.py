@@ -6,14 +6,9 @@ import structlog
 from discord.ext import commands
 
 from songbird.cogs.base import BaseCog
-from songbird.models.management.exceptions import (
-    GuildBanAlreadyExistsError,
-    GuildBanNotFoundError,
-    UserBanAlreadyExistsError,
-    UserBanNotFoundError,
-)
-from songbird.models.management.guild_ban import GuildBan
-from songbird.models.management.user_ban import UserBan
+from songbird.db.models.management.exceptions import GuildBanAlreadyExistsError, UserBanAlreadyExistsError
+from songbird.db.models.management.guild_ban import GuildBan
+from songbird.db.models.management.user_ban import UserBan
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
@@ -59,7 +54,7 @@ class ManagementCog(BaseCog):
             return
 
         try:
-            await self.services.management.ban_user(uid, reason)
+            await self.services.management.ban_user(actor_id=ctx.author.id, user_id=uid, reason=reason)
         except UserBanAlreadyExistsError:
             await self.send_error(ctx, "User already banned.")
             return
@@ -83,9 +78,7 @@ class ManagementCog(BaseCog):
             await self.send_error(ctx, "Invalid user ID.")
             return
 
-        try:
-            await self.services.management.unban_user(uid)
-        except UserBanNotFoundError:
+        if not await self.services.management.unban_user(actor_id=ctx.author.id, user_id=uid):
             await self.send_error(ctx, "User not found in ban list.")
             return
 
@@ -141,7 +134,7 @@ class ManagementCog(BaseCog):
             return
 
         try:
-            await self.services.management.ban_guild(gid, reason)
+            await self.services.management.ban_guild(actor_id=ctx.author.id, guild_id=gid, reason=reason)
         except GuildBanAlreadyExistsError:
             await self.send_error(ctx, "Guild already banned.")
             return
@@ -165,9 +158,7 @@ class ManagementCog(BaseCog):
             await self.send_error(ctx, "Invalid guild ID.")
             return
 
-        try:
-            await self.services.management.unban_guild(gid)
-        except GuildBanNotFoundError:
+        if not await self.services.management.unban_guild(actor_id=ctx.author.id, guild_id=gid):
             await self.send_error(ctx, "Guild not found in ban list.")
             return
 

@@ -4,9 +4,7 @@ import discord
 from cachetools import TTLCache
 
 from songbird.bot import SongbirdBot
-from songbird.models.management.audit_log import AuditLogAction
-from songbird.models.management.blackwall import BlackwallPunishment
-from songbird.services.container import create_audit_log_service, get_session
+from songbird.db.models.management.blackwall import BlackwallPunishment
 from songbird.ui.views.blackwall.log import BlackwallLogView
 from songbird.utils.logging import get_logger
 
@@ -29,7 +27,7 @@ def load_blackwall_listener(bot: SongbirdBot) -> None:
         guild_id = message.guild.id
         channel_id = message.channel.id
 
-        blackwall = await bot.services.blackwall.get_blackwall(guild_id)
+        blackwall = await bot.services.blackwall.find(guild_id)
         if blackwall is None or blackwall.channel_id != channel_id:
             return
 
@@ -58,17 +56,12 @@ def load_blackwall_listener(bot: SongbirdBot) -> None:
 
         if punished:
             try:
-                await bot.services.blackwall.increment_blackwall(guild_id)
-
-                async with get_session(bot.services) as session:
-                    audit_log = create_audit_log_service(session)
-                    await audit_log.log(
-                        action=AuditLogAction(f"blackwall_{blackwall.punishment.value}"),
-                        target_id=author.id,
-                        guild_id=guild_id,
-                        channel_id=channel_id,
-                        metadata={"punishment": blackwall.punishment.value},
-                    )
+                await bot.services.blackwall.record_punishment(
+                    target_id=author.id,
+                    guild_id=guild_id,
+                    channel_id=channel_id,
+                    punishment=blackwall.punishment,
+                )
             except Exception:
                 # Bookkeeping failure must not leave the triggering message in the honeypot.
                 logger.exception(

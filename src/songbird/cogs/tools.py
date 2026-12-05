@@ -14,6 +14,7 @@ from songbird.commands.tools.translate import TranslateHandler
 from songbird.commands.tools.wolfram import WolframHandler
 from songbird.models.currency import CurrencyError
 from songbird.models.exception import GifError
+from songbird.models.translation import TranslationError
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
 from songbird.ui.views.translate import TranslateView
@@ -92,6 +93,9 @@ class ToolsCog(BaseCog):
                 target_lang=to_lang,
             )
 
+        except TranslationError as e:
+            self.logger.exception("translate_error", user_id=ctx.author.id, username=ctx.author.name, error=e)
+            await self.send_error(ctx, str(e))
         except Exception as e:
             self.logger.exception("translate_error", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Translation failed.")

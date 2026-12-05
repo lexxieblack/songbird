@@ -1,111 +1,118 @@
+"""Owner-level management: who may use the bot at all."""
+
 from cachetools import TTLCache
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from structlog import BoundLogger
 
-from songbird.models.management.guild_ban import GuildBan
-from songbird.models.management.user_ban import UserBan
-from songbird.repositories.chat.message import GuildMessageRepository, MessageRepository
-from songbird.repositories.chat.user_info import UserInfoRepository
-from songbird.repositories.management.guild_ban import GuildBanRepository
-from songbird.repositories.management.user_ban import UserBanRepository
-from songbird.services.container import get_session
+from songbird.db.models.management.audit_log import AuditLogAction, CreateAuditLog
+from songbird.db.models.management.guild_ban import GuildBan
+from songbird.db.models.management.user_ban import UserBan
+from songbird.db.session import Database
+from songbird.utils.logging import get_logger
 
 
-class BanEnforcementService:
-    """Long-lived service for ban enforcement with an in-memory TTL cache.
+class ManagementService:
+    """Bot-owner ban management with an in-memory TTL cache."""
 
-    Provides ban CRUD operations, existence checks with caching, and
-    automatic deletion of conversation history on ban creation.
-    """
-
-    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
-        self.session_factory = session_factory
+    def __init__(self, db: Database, logger: BoundLogger | None = None) -> None:
+        self.db = db
+        self.logger = logger or get_logger(__name__)
         self._user_cache: TTLCache[int, bool] = TTLCache[int, bool](maxsize=1024, ttl=60)
         self._guild_cache: TTLCache[int, bool] = TTLCache[int, bool](maxsize=1024, ttl=60)
 
-    async def check_user_banned(self, user_id: int) -> bool:
-        """Check whether a user is banned, using the TTL cache."""
+    async def is_user_banned(self, user_id: int) -> bool:
         cached = self._user_cache.get(user_id)
         if cached is not None:
             return cached
 
-        async with get_session(self) as session:
-            repo = UserBanRepository(session)
-            banned = await repo.is_banned(user_id)
+        async with self.db.session() as repos:
+            banned = await repos.user_bans.is_banned(user_id)
 
         self._user_cache[user_id] = banned
         return banned
 
-    async def check_guild_banned(self, guild_id: int) -> bool:
-        """Check whether a guild is banned, using the TTL cache."""
+    async def is_guild_banned(self, guild_id: int) -> bool:
         cached = self._guild_cache.get(guild_id)
         if cached is not None:
             return cached
 
-        async with get_session(self) as session:
-            repo = GuildBanRepository(session)
-            banned = await repo.is_banned(guild_id)
+        async with self.db.session() as repos:
+            banned = await repos.guild_bans.is_banned(guild_id)
 
         self._guild_cache[guild_id] = banned
         return banned
 
-    async def ban_user(self, user_id: int, reason: str | None = None) -> UserBan:
-        """Ban a user, delete all their stored data, and invalidate the cache."""
-        async with get_session(self) as session:
-            ban_repo = UserBanRepository(session)
-            user_ban = await ban_repo.create_ban(user_id, reason=reason)
-
-            message_repo = MessageRepository(session)
-            await message_repo.delete_messages(user_id)
-
-            user_info_repo = UserInfoRepository(session)
-            await user_info_repo.delete_user_info(user_id)
+    async def ban_user(self, *, actor_id: int, user_id: int, reason: str | None = None) -> UserBan:
+        async with self.db.session() as repos:
+            ban = await repos.user_bans.create_ban(user_id, reason)
+            await repos.audit.create(
+                CreateAuditLog(
+                    action=AuditLogAction.USER_BAN,
+                    actor_id=actor_id,
+                    target_id=user_id,
+                    metadata={"reason": reason},
+                )
+            )
+            await repos.users.delete(user_id)
 
         self._user_cache[user_id] = True
-        return user_ban
+        return ban
 
-    async def ban_guild(self, guild_id: int, reason: str | None = None) -> GuildBan:
-        """Ban a guild, delete its conversation history, and invalidate the cache."""
-        async with get_session(self) as session:
-            ban_repo = GuildBanRepository(session)
-            guild_ban = await ban_repo.create_ban(guild_id, reason=reason)
+    async def unban_user(self, *, actor_id: int, user_id: int) -> bool:
+        async with self.db.session() as repos:
+            deleted = await repos.user_bans.delete_ban(user_id)
+            if deleted:
+                await repos.audit.create(
+                    CreateAuditLog(
+                        action=AuditLogAction.USER_UNBAN,
+                        actor_id=actor_id,
+                        target_id=user_id,
+                    )
+                )
 
-            message_repo = GuildMessageRepository(session)
-            await message_repo.delete_messages(guild_id)
+        if deleted:
+            self._user_cache.pop(user_id, None)
+        return deleted
+
+    async def ban_guild(self, *, actor_id: int, guild_id: int, reason: str | None = None) -> GuildBan:
+        async with self.db.session() as repos:
+            ban = await repos.guild_bans.create_ban(guild_id, reason)
+            await repos.audit.create(
+                CreateAuditLog(
+                    action=AuditLogAction.GUILD_BAN,
+                    actor_id=actor_id,
+                    target_id=guild_id,
+                    metadata={"reason": reason},
+                )
+            )
+            await repos.conversations.delete_for_guild(guild_id)
 
         self._guild_cache[guild_id] = True
-        return guild_ban
+        return ban
 
-    async def unban_user(self, user_id: int) -> None:
-        """Remove a user ban and invalidate the cache."""
-        async with get_session(self) as session:
-            repo = UserBanRepository(session)
-            await repo.delete_ban(user_id)
+    async def unban_guild(self, *, actor_id: int, guild_id: int) -> bool:
+        async with self.db.session() as repos:
+            deleted = await repos.guild_bans.delete_ban(guild_id)
+            if deleted:
+                await repos.audit.create(
+                    CreateAuditLog(
+                        action=AuditLogAction.GUILD_UNBAN,
+                        actor_id=actor_id,
+                        target_id=guild_id,
+                    )
+                )
 
-        self._user_cache.pop(user_id, None)
-
-    async def unban_guild(self, guild_id: int) -> None:
-        """Remove a guild ban and invalidate the cache."""
-        async with get_session(self) as session:
-            repo = GuildBanRepository(session)
-            await repo.delete_ban(guild_id)
-
-        self._guild_cache.pop(guild_id, None)
+        if deleted:
+            self._guild_cache.pop(guild_id, None)
+        return deleted
 
     async def list_user_bans(self) -> list[UserBan]:
-        """Return all user bans."""
-        async with get_session(self) as session:
-            repo = UserBanRepository(session)
-            return await repo.list_bans()
+        async with self.db.session() as repos:
+            return await repos.user_bans.list_bans()
 
     async def list_guild_bans(self) -> list[GuildBan]:
-        """Return all guild bans."""
-        async with get_session(self) as session:
-            repo = GuildBanRepository(session)
-            return await repo.list_bans()
+        async with self.db.session() as repos:
+            return await repos.guild_bans.list_bans()
 
-    async def get_banned_guild_ids(self) -> set[int]:
-        """Return a set of all banned guild IDs (for startup sweep)."""
-        async with get_session(self) as session:
-            repo = GuildBanRepository(session)
-            bans = await repo.list_bans()
-            return {ban.guild_id for ban in bans}
+    async def banned_guild_ids(self) -> set[int]:
+        async with self.db.session() as repos:
+            return await repos.guild_bans.list_guild_ids()

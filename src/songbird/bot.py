@@ -75,8 +75,9 @@ class SongbirdBot(discord.Bot):
         await self.change_presence(status=discord.Status[self.settings.bot.status], activity=custom_activity)
         self.logger.debug("Bot presence set", activity=custom_activity)
 
-        # Startup guild ban sweep
-        banned_ids = await self.services.management.get_banned_guild_ids()
+        # Reconcile the guild registry, then leave banned guilds.
+        await self.services.guilds.sync({guild.id for guild in self.guilds})
+        banned_ids = await self.services.management.banned_guild_ids()
         for guild in self.guilds:
             if guild.id in banned_ids:
                 self.logger.info("Leaving banned guild on startup", guild_id=guild.id, guild_name=guild.name)

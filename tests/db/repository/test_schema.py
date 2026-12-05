@@ -1,0 +1,119 @@
+"""Schema parity between the tracked migrations and the SQLAlchemy metadata."""
+
+import pytest
+from sqlalchemy import CheckConstraint, UniqueConstraint, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from songbird.db.models.base import metadata
+
+pytestmark = pytest.mark.db
+
+TRIGGERS = {
+    "guild_set_updated_at",
+    "guild_settings_set_updated_at",
+    "user_profile_set_updated_at",
+    "blackwall_set_updated_at",
+}
+
+
+async def test_all_metadata_tables_exist(public_session: AsyncSession) -> None:
+    rows = await public_session.execute(text("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"))
+
+    assert set(rows.scalars()) == set(metadata.tables)
+
+
+async def test_columns_match_metadata(public_session: AsyncSession) -> None:
+    for table in metadata.tables.values():
+        rows = await public_session.execute(
+            text("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = :table"),
+            {"table": table.name},
+        )
+        assert set(rows.scalars()) == {column.name for column in table.columns}, table.name
+
+
+async def test_indexes_match_metadata(public_session: AsyncSession) -> None:
+    for table in metadata.tables.values():
+        expected: set[str] = {str(index.name) for index in table.indexes}
+        expected |= {
+            str(constraint.name)
+            for constraint in table.constraints
+            if isinstance(constraint, UniqueConstraint) and constraint.name is not None
+        }
+
+        rows = await public_session.execute(
+            text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = :table"),
+            {"table": table.name},
+        )
+        actual = {str(name) for name in rows.scalars() if not str(name).endswith("_pkey")}
+
+        assert actual == expected, table.name
+
+
+async def test_foreign_keys_and_checks_match_metadata(public_session: AsyncSession) -> None:
+    delete_actions = {
+        "a": "NO ACTION",
+        "r": "RESTRICT",
+        "c": "CASCADE",
+        "n": "SET NULL",
+        "d": "SET DEFAULT",
+    }
+
+    for table in metadata.tables.values():
+        expected_checks = {
+            str(constraint.name)
+            for constraint in table.constraints
+            if isinstance(constraint, CheckConstraint) and constraint.name is not None
+        }
+        expected_fks = {
+            str(constraint.name): constraint.ondelete or "NO ACTION"
+            for constraint in table.foreign_key_constraints
+            if constraint.name is not None
+        }
+
+        rows = await public_session.execute(
+            text(
+                "SELECT c.conname, c.contype, c.confdeltype FROM pg_constraint c "
+                "JOIN pg_class t ON t.oid = c.conrelid "
+                "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                "WHERE n.nspname = 'public' AND t.relname = :table AND c.contype IN ('c', 'f')"
+            ),
+            {"table": table.name},
+        )
+
+        actual_checks: set[str] = set()
+        actual_fks: dict[str, str] = {}
+        for name, constraint_type, delete_type in rows:
+            if constraint_type == "c":
+                actual_checks.add(str(name))
+            else:
+                actual_fks[str(name)] = delete_actions[str(delete_type)]
+
+        assert actual_checks == expected_checks, table.name
+        assert actual_fks == expected_fks, table.name
+
+
+async def test_primary_key_names_match_metadata(public_session: AsyncSession) -> None:
+    for table in metadata.tables.values():
+        rows = await public_session.execute(
+            text(
+                "SELECT c.conname FROM pg_constraint c "
+                "JOIN pg_class t ON t.oid = c.conrelid "
+                "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                "WHERE c.contype = 'p' AND n.nspname = 'public' AND t.relname = :table"
+            ),
+            {"table": table.name},
+        )
+        assert set(rows.scalars()) == {table.primary_key.name}, table.name
+
+
+async def test_updated_at_triggers_exist(public_session: AsyncSession) -> None:
+    rows = await public_session.execute(
+        text(
+            "SELECT t.tgname FROM pg_trigger t "
+            "JOIN pg_class c ON c.oid = t.tgrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE NOT t.tgisinternal AND n.nspname = 'public'"
+        )
+    )
+
+    assert set(rows.scalars()) == TRIGGERS

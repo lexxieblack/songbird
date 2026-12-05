@@ -8,11 +8,6 @@ from songbird.cogs.base import BaseCog
 from songbird.commands.llm.handler import LLMHandler
 from songbird.listeners.common import send_messages
 from songbird.models.conversation import ConversationContext
-from songbird.repositories.chat.message import MessageRepository
-from songbird.services.container import (
-    create_private_conversation_service,
-    get_session,
-)
 from songbird.ui.views.manage import ManageView
 from songbird.utils.cooldown import check_cooldown
 from songbird.utils.discord import create_file_text
@@ -20,9 +15,6 @@ from songbird.utils.text import truncate_text
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
-
-# A 25 MB upload caps out around this many message-sized rows; the newest ones are the useful part.
-_EXPORT_MESSAGE_LIMIT = 5000
 
 
 class LLMCog(BaseCog):
@@ -109,29 +101,27 @@ class LLMCog(BaseCog):
             return
 
         try:
-            async with get_session(self.services) as session:
-                conversation_service = create_private_conversation_service(session, self.services)
+            if isinstance(ctx.channel, discord.DMChannel):
+                channel_name = f"DM with {ctx.author.name}"
+            else:
+                channel_name = getattr(ctx.channel, "name", None) or "channel"
 
-                if isinstance(ctx.channel, discord.DMChannel):
-                    channel_name = f"DM with {ctx.author.name}"
-                else:
-                    channel_name = getattr(ctx.channel, "name", None) or "channel"
+            context = ConversationContext(
+                user_id=ctx.author.id,
+                username=ctx.author.name,
+                display_name=ctx.author.display_name,
+                guild_id=ctx.guild.id if ctx.guild else None,
+                guild_name=ctx.guild.name if ctx.guild else None,
+                channel_name=channel_name,
+            )
 
-                context = ConversationContext(
-                    user_id=ctx.author.id,
-                    username=ctx.author.name,
-                    display_name=ctx.author.display_name,
-                    guild_name=ctx.guild.name if ctx.guild else None,
-                    channel_name=channel_name,
-                )
+            answer = await self.services.chat.reply(context=context, message=message)
 
-                answer = await conversation_service.chat(key=ctx.author.id, message=message, context=context)
-
-                if answer:
-                    await send_messages(ctx.followup, answer)
-                    self.logger.info("Chat success", user_id=ctx.author.id, username=ctx.author.name)
-                else:
-                    await ctx.delete()
+            if answer:
+                await send_messages(ctx.followup, answer)
+                self.logger.info("Chat success", user_id=ctx.author.id, username=ctx.author.name)
+            else:
+                await ctx.delete()
 
         except Exception as e:
             self.logger.exception("Chat failed", user_id=ctx.author.id, username=ctx.author.name, error=e)
@@ -157,28 +147,24 @@ class LLMCog(BaseCog):
         self.logger.info("Export command", user_id=ctx.author.id, username=ctx.author.name)
 
         try:
-            async with get_session(self.services) as session:
-                repo = MessageRepository(session)
-                messages = list(reversed(await repo.get_newest_messages(ctx.author.id, _EXPORT_MESSAGE_LIMIT)))
+            messages = await self.services.chat.history(user_id=ctx.author.id)
 
-                if not messages:
-                    await self.send_error(ctx, "No conversation history found.")
-                    return
+            if not messages:
+                await self.send_error(ctx, "No conversation history found.")
+                return
 
-                messages_data = [
-                    {"role": m.role.value, "content": m.content, "created_at": m.created_at.isoformat()} for m in messages
-                ]
+            messages_data = [{"role": m.role.value, "content": m.content, "created_at": m.created_at.isoformat()} for m in messages]
 
-                json_str = json.dumps(messages_data, indent=2)
-                file = create_file_text(json_str, "conversation_export.json")
-                await ctx.followup.send(file=file, allowed_mentions=discord.AllowedMentions.none())
+            json_str = json.dumps(messages_data, indent=2)
+            file = create_file_text(json_str, "conversation_export.json")
+            await ctx.followup.send(file=file, allowed_mentions=discord.AllowedMentions.none())
 
-                self.logger.info(
-                    "Export command success",
-                    user_id=ctx.author.id,
-                    username=ctx.author.name,
-                    message_count=len(messages),
-                )
+            self.logger.info(
+                "Export command success",
+                user_id=ctx.author.id,
+                username=ctx.author.name,
+                message_count=len(messages),
+            )
 
         except Exception as e:
             self.logger.exception("Export failed", user_id=ctx.author.id, username=ctx.author.name, error=e)

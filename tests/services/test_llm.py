@@ -5,17 +5,14 @@ from typing import Any, cast
 import pytest
 
 from songbird.config import Settings
-from songbird.models.chat.base import MessageRole
-from songbird.models.chat.message import Message
-from songbird.models.llm import LLMRequest
+from songbird.models.llm import LLMContextMessage, LLMRequest
 from songbird.services.llm import LLMService
-from songbird.utils.id_factory import make_id
 
 Handler = Any
 
 
-def _message(role: MessageRole, content: str) -> Message:
-    return Message(id=make_id(), user_id=1, role=role, content=content, created_at=datetime.now(UTC))
+def _message(role: str, content: str) -> LLMContextMessage:
+    return LLMContextMessage(role=role, content=content)
 
 
 def _service(settings: Settings, handler: Any) -> LLMService:
@@ -36,7 +33,7 @@ async def test_call_builds_context_and_config(settings: Settings) -> None:
     request = LLMRequest(
         system_prompt="system",
         user_prompt="hello",
-        context_messages=[_message(MessageRole.USER, "earlier"), _message(MessageRole.MODEL, "reply")],
+        context_messages=[_message("user", "earlier"), _message("model", "reply")],
     )
 
     assert await service.call(request) == "answer"

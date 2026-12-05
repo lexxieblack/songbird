@@ -106,7 +106,12 @@ class FakeBot:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.services = SimpleNamespace(
-            management=SimpleNamespace(check_user_banned=_not_banned, check_guild_banned=_not_banned),
+            management=SimpleNamespace(is_user_banned=_not_banned, is_guild_banned=_not_banned),
+            guilds=None,
+            chat=None,
+            profiles=None,
+            feedback=None,
+            db=None,
             llm=None,
             translation=None,
             image_translation=None,

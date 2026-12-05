@@ -62,7 +62,7 @@ async def test_on_ready_sets_presence_and_leaves_banned_guild(
     monkeypatch.setattr(SongbirdBot, "guilds", _class_property([allowed_guild, banned_guild]))
     monkeypatch.setattr(bot, "application_info", AsyncMock(return_value=SimpleNamespace()))
     monkeypatch.setattr(bot, "change_presence", AsyncMock())
-    monkeypatch.setattr(bot.services, "management", SimpleNamespace(get_banned_guild_ids=AsyncMock(return_value=[2])))
+    monkeypatch.setattr(bot.services, "management", SimpleNamespace(banned_guild_ids=AsyncMock(return_value=[2])))
 
     await bot.on_ready()
 
@@ -80,7 +80,7 @@ async def test_on_ready_survives_guild_leave_failure(bot: SongbirdBot, monkeypat
     monkeypatch.setattr(SongbirdBot, "guilds", _class_property([failing_guild]))
     monkeypatch.setattr(bot, "application_info", AsyncMock(return_value=SimpleNamespace()))
     monkeypatch.setattr(bot, "change_presence", AsyncMock())
-    monkeypatch.setattr(bot.services, "management", SimpleNamespace(get_banned_guild_ids=AsyncMock(return_value=[2])))
+    monkeypatch.setattr(bot.services, "management", SimpleNamespace(banned_guild_ids=AsyncMock(return_value=[2])))
 
     await bot.on_ready()
 
@@ -92,7 +92,7 @@ async def test_on_ready_handles_missing_user(bot: SongbirdBot, monkeypatch: pyte
     monkeypatch.setattr(SongbirdBot, "guilds", _class_property([]))
     monkeypatch.setattr(bot, "application_info", AsyncMock(return_value=SimpleNamespace()))
     monkeypatch.setattr(bot, "change_presence", AsyncMock())
-    monkeypatch.setattr(bot.services, "management", SimpleNamespace(get_banned_guild_ids=AsyncMock(return_value=[])))
+    monkeypatch.setattr(bot.services, "management", SimpleNamespace(banned_guild_ids=AsyncMock(return_value=[])))
 
     await bot.on_ready()
 

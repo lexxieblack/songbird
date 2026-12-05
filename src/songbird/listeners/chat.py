@@ -5,7 +5,6 @@ from discord import AllowedMentions, DeletedReferencedMessage, DMChannel, HTTPEx
 from songbird.bot import SongbirdBot
 from songbird.listeners.common import send_messages
 from songbird.models.conversation import ConversationContext
-from songbird.services.container import create_guild_conversation_service, create_private_conversation_service, get_session
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -20,15 +19,15 @@ async def _is_message_relevant(bot: SongbirdBot, message: Message) -> bool:
     is_guild = isinstance(message.channel, (TextChannel, Thread))
 
     if is_dm:
-        return not await bot.services.management.check_user_banned(message.author.id)
+        return not await bot.services.management.is_user_banned(message.author.id)
 
     if is_guild and bot.user and bot.user in message.mentions:
         if message.guild is None:
             return False
-        if await bot.services.management.check_guild_banned(message.guild.id):
+        if await bot.services.management.is_guild_banned(message.guild.id):
             await message.guild.leave()
             return False
-        return not await bot.services.management.check_user_banned(message.author.id)
+        return not await bot.services.management.is_user_banned(message.author.id)
 
     return False
 
@@ -76,31 +75,18 @@ async def _handle_dm_message(bot: SongbirdBot, message: Message, user_message: s
         display_name=message.author.display_name,
     )
 
-    async with get_session(bot.services) as session:
-        await message.channel.trigger_typing()
-        conversation_service = create_private_conversation_service(session, bot.services)
+    await message.channel.trigger_typing()
+    context = ConversationContext(
+        user_id=message.author.id,
+        username=message.author.name,
+        display_name=message.author.display_name,
+        channel_name=f"DM with {message.author.name}",
+    )
 
-        channel_name = f"DM with {message.author.name}"
-
-        logger.info(
-            "Calling chat service",
-            user_id=message.author.id,
-            username=message.author.name,
-            channel_name=channel_name,
-        )
-
-        context = ConversationContext(
-            user_id=message.author.id,
-            username=message.author.name,
-            display_name=message.author.display_name,
-            guild_name=message.guild.name if message.guild else None,
-            channel_name=channel_name,
-        )
-
-        try:
-            return await conversation_service.chat(key=message.author.id, message=user_message, context=context)
-        except Exception:
-            logger.exception("DM chat failed", user_id=message.author.id, username=message.author.name)
+    try:
+        return await bot.services.chat.reply(context=context, message=user_message)
+    except Exception:
+        logger.exception("DM chat failed", user_id=message.author.id, username=message.author.name)
     return None
 
 
@@ -115,35 +101,20 @@ async def _handle_guild_message(bot: SongbirdBot, message: Message, user_message
         guild_name=message.guild.name if message.guild else None,
     )
 
-    async with get_session(bot.services) as session:
-        await message.channel.trigger_typing()
-        guild_conversation_service = create_guild_conversation_service(session, bot.services)
+    await message.channel.trigger_typing()
+    context = ConversationContext(
+        user_id=message.author.id,
+        username=message.author.name,
+        display_name=message.author.display_name,
+        guild_id=message.guild.id if message.guild else None,
+        guild_name=message.guild.name if message.guild else None,
+        channel_name=message.channel.name,  # type: ignore[union-attr]
+    )
 
-        guild_channel_name = message.channel.name  # type: ignore[union-attr]
-
-        logger.info(
-            "Calling chat service",
-            user_id=message.author.id,
-            username=message.author.name,
-            channel_name=guild_channel_name,
-        )
-
-        context = ConversationContext(
-            user_id=message.author.id,
-            username=message.author.name,
-            display_name=message.author.display_name,
-            guild_name=message.guild.name if message.guild else None,
-            channel_name=guild_channel_name,
-        )
-
-        try:
-            return await guild_conversation_service.chat(
-                key=message.guild.id,  # type: ignore[union-attr]
-                message=user_message,
-                context=context,
-            )
-        except Exception:
-            logger.exception("Guild chat failed", user_id=message.author.id, username=message.author.name)
+    try:
+        return await bot.services.chat.reply(context=context, message=user_message)
+    except Exception:
+        logger.exception("Guild chat failed", user_id=message.author.id, username=message.author.name)
     return None
 
 

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, RootModel
+from pydantic import BaseModel, Field, RootModel, field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict, TomlConfigSettingsSource
 
 
@@ -62,6 +62,19 @@ class BlackwallSettings(BaseModel):
 
 class DatabaseSettings(BaseModel):
     url: str
+    pool_size: int = Field(default=5, ge=1)
+    max_overflow: int = Field(default=10, ge=0)
+    pool_timeout: int = Field(default=30, ge=1)
+    pool_recycle: int = Field(default=1800, ge=0)
+    echo: bool = False
+    retention_count: int = Field(default=200, ge=2)
+
+    @field_validator("retention_count")
+    @classmethod
+    def _retention_must_be_even(cls, value: int) -> int:
+        if value % 2:
+            raise ValueError("retention_count must be even so a user/model pair is not split")
+        return value
 
 
 class LLMRetrySettings(BaseModel):
