@@ -23,7 +23,7 @@ async def test_upsert_replaces_the_pointer(public_session: AsyncSession) -> None
 
     assert first.thread_id == 10
     assert second.thread_id == 11
-    fetched = await repo.get(1)
+    fetched = await repo.find(1)
     assert fetched is not None
     assert fetched.thread_id == 11
 
@@ -39,7 +39,7 @@ async def test_duplicate_thread_claim_keeps_the_transaction_usable(public_sessio
 
     # The savepoint rolled back; the outer transaction is still alive.
     assert (await public_session.execute(text("SELECT 1"))).scalar_one() == 1
-    assert await FeedbackThreadRepository(public_session).get(2) is None
+    assert await FeedbackThreadRepository(public_session).find(2) is None
     await public_session.commit()
 
 

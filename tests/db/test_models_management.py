@@ -18,15 +18,14 @@ from songbird.db.models.management.blackwall import (
     Blackwall,
     BlackwallPunishment,
     CreateBlackwall,
+    UpdateBlackwall,
     blackwall_table,
 )
 from songbird.db.models.management.exceptions import (
     BlackwallAlreadyExistsError,
     BlackwallNotFoundError,
     GuildBanAlreadyExistsError,
-    GuildBanNotFoundError,
     UserBanAlreadyExistsError,
-    UserBanNotFoundError,
 )
 from songbird.db.models.management.guild_ban import GuildBan, guild_ban_table
 from songbird.db.models.management.user_ban import UserBan, user_ban_table
@@ -81,6 +80,21 @@ def test_create_blackwall_defaults() -> None:
 
     with pytest.raises(ValidationError):
         first.punishment = BlackwallPunishment.KICK
+
+
+def test_update_blackwall_validates_fields() -> None:
+    patch = UpdateBlackwall(channel_id=None, punishment=BlackwallPunishment.KICK)
+
+    assert patch.model_dump(exclude_unset=True) == {
+        "channel_id": None,
+        "punishment": BlackwallPunishment.KICK,
+    }
+    with pytest.raises(ValidationError):
+        UpdateBlackwall(created_at=NOW)  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        UpdateBlackwall(punishment=None)
+    with pytest.raises(ValidationError):
+        UpdateBlackwall(whitelisted_roles=None)
 
 
 def test_blackwall_reads_rows() -> None:
@@ -170,9 +184,7 @@ def test_audit_log_and_ban_rows_validate() -> None:
     ("error_type", "message"),
     [
         (UserBanAlreadyExistsError, "User ban already exists"),
-        (UserBanNotFoundError, "User ban not found"),
         (GuildBanAlreadyExistsError, "Guild ban already exists"),
-        (GuildBanNotFoundError, "Guild ban not found"),
         (BlackwallAlreadyExistsError, "Blackwall config already exists for this guild"),
         (BlackwallNotFoundError, "Blackwall config not found for this guild"),
     ],

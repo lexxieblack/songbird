@@ -25,7 +25,7 @@ class BotUserRepository:
         if row is not None:
             return BotUser.model_validate(row)
 
-        user = await self.get(user_id)
+        user = await self.find(user_id)
         if user is None:
             raise RuntimeError(f"bot_user {user_id} disappeared during upsert")
         return user
@@ -41,7 +41,7 @@ class BotUserRepository:
         result = await self.session.execute(stmt)
         return BotUser.model_validate(result.mappings().one())
 
-    async def get(self, user_id: int) -> BotUser | None:
+    async def find(self, user_id: int) -> BotUser | None:
         stmt = select(bot_user_table).where(bot_user_table.c.user_id == user_id)
         result = await self.session.execute(stmt)
         row = result.mappings().one_or_none()

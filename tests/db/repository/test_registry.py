@@ -1,18 +1,16 @@
 """Integration tests for the guild/user registry repositories."""
 
 import asyncio
-from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from songbird.db.models.registry.guild_settings import UpdateGuildSettings
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
 from songbird.db.repositories.registry.guild_settings import GuildSettingsRepository
 
 pytestmark = pytest.mark.db
-
-NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 
 
 async def test_mark_joined_is_idempotent(public_session: AsyncSession) -> None:
@@ -37,7 +35,7 @@ async def test_mark_left_is_idempotent_and_rejoin_clears_it(public_session: Asyn
     assert await repo.mark_left(1) is False
     await public_session.commit()
 
-    left = await repo.get(1)
+    left = await repo.find(1)
     assert left is not None
     assert left.left_at is not None
 
@@ -77,7 +75,7 @@ async def test_guild_settings_defaults_and_triggered_update(public_session: Asyn
     assert created.log_channel_id is None
 
     await asyncio.sleep(0.01)
-    updated = await repo.update(1, locale="sv", log_channel_id=99)
+    updated = await repo.update(1, UpdateGuildSettings(locale="sv", log_channel_id=99))
     await public_session.commit()
 
     assert updated.locale == "sv"
@@ -85,10 +83,10 @@ async def test_guild_settings_defaults_and_triggered_update(public_session: Asyn
     assert updated.updated_at > created.updated_at
 
 
-async def test_guild_settings_update_rejects_unknown_fields(public_session: AsyncSession) -> None:
+async def test_guild_settings_update_requires_a_field(public_session: AsyncSession) -> None:
     await GuildRepository(public_session).mark_joined(1)
     await GuildSettingsRepository(public_session).ensure(1)
     await public_session.commit()
 
-    with pytest.raises(ValueError, match="unsupported fields: created_at"):
-        await GuildSettingsRepository(public_session).update(1, created_at=NOW)
+    with pytest.raises(ValueError, match="at least one field"):
+        await GuildSettingsRepository(public_session).update(1, UpdateGuildSettings())

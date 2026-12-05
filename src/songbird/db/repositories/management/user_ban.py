@@ -4,7 +4,7 @@ from sqlalchemy import delete, exists, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from songbird.db.models.management.exceptions import UserBanAlreadyExistsError, UserBanNotFoundError
+from songbird.db.models.management.exceptions import UserBanAlreadyExistsError
 from songbird.db.models.management.user_ban import UserBan, user_ban_table
 
 
@@ -30,11 +30,10 @@ class UserBanRepository:
         result = await self.session.execute(stmt)
         return bool(result.scalar_one())
 
-    async def delete_ban(self, user_id: int) -> None:
+    async def delete_ban(self, user_id: int) -> bool:
         stmt = delete(user_ban_table).where(user_ban_table.c.user_id == user_id).returning(user_ban_table.c.user_id)
         result = await self.session.execute(stmt)
-        if result.scalar_one_or_none() is None:
-            raise UserBanNotFoundError(data={"user_id": user_id})
+        return result.scalar_one_or_none() is not None
 
     async def list_bans(self) -> list[UserBan]:
         stmt = select(user_ban_table).order_by(user_ban_table.c.created_at.desc(), user_ban_table.c.user_id.desc())

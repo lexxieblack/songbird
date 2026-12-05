@@ -29,7 +29,7 @@ class GuildRepository:
             return Guild.model_validate(row)
 
         # Already active: the conflict WHERE filtered the no-op update, so read the row.
-        guild = await self.get(guild_id)
+        guild = await self.find(guild_id)
         if guild is None:
             raise RuntimeError(f"guild {guild_id} disappeared during upsert")
         return guild
@@ -45,7 +45,7 @@ class GuildRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none() is not None
 
-    async def get(self, guild_id: int) -> Guild | None:
+    async def find(self, guild_id: int) -> Guild | None:
         stmt = select(guild_table).where(guild_table.c.guild_id == guild_id)
         result = await self.session.execute(stmt)
         row = result.mappings().one_or_none()

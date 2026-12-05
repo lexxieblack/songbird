@@ -14,7 +14,7 @@ from songbird.db.repositories._errors import violated_constraint
 class FeedbackThreadRepository:
     session: AsyncSession
 
-    async def get(self, user_id: int) -> FeedbackThread | None:
+    async def find(self, user_id: int) -> FeedbackThread | None:
         stmt = select(feedback_thread_table).where(feedback_thread_table.c.user_id == user_id)
         result = await self.session.execute(stmt)
         row = result.mappings().one_or_none()

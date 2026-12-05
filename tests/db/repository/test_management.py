@@ -11,7 +11,7 @@ from songbird.db.models.management.audit_log import (
     AuditLogAction,
     CreateAuditLog,
 )
-from songbird.db.models.management.blackwall import BlackwallPunishment, CreateBlackwall
+from songbird.db.models.management.blackwall import BlackwallPunishment, CreateBlackwall, UpdateBlackwall
 from songbird.db.models.management.exceptions import (
     BlackwallAlreadyExistsError,
     GuildBanAlreadyExistsError,
@@ -48,7 +48,9 @@ async def test_duplicate_user_ban_keeps_the_transaction_usable(public_session: A
     assert (await public_session.execute(text("SELECT 1"))).scalar_one() == 1
     assert await repo.is_banned(1) is True
     assert [ban.user_id for ban in await repo.list_bans()] == [1]
+    assert await repo.delete_ban(1) is True
     await public_session.commit()
+    assert await repo.delete_ban(1) is False
 
 
 async def test_duplicate_guild_ban_keeps_the_transaction_usable(public_session: AsyncSession) -> None:
@@ -61,7 +63,9 @@ async def test_duplicate_guild_ban_keeps_the_transaction_usable(public_session: 
 
     assert (await public_session.execute(text("SELECT 1"))).scalar_one() == 1
     assert await repo.is_banned(1) is True
+    assert await repo.delete_ban(1) is True
     await public_session.commit()
+    assert await repo.delete_ban(1) is False
 
 
 async def test_blackwall_create_duplicate_and_update(public_session: AsyncSession) -> None:
@@ -81,7 +85,10 @@ async def test_blackwall_create_duplicate_and_update(public_session: AsyncSessio
     assert (await public_session.execute(text("SELECT 1"))).scalar_one() == 1
     await public_session.commit()
 
-    updated = await repo.update(1, channel_id=10, whitelisted_roles=[1, 2], punishment=BlackwallPunishment.KICK)
+    updated = await repo.update(
+        1,
+        UpdateBlackwall(channel_id=10, whitelisted_roles=(1, 2), punishment=BlackwallPunishment.KICK),
+    )
     await public_session.commit()
 
     assert updated.channel_id == 10
@@ -89,13 +96,13 @@ async def test_blackwall_create_duplicate_and_update(public_session: AsyncSessio
     assert updated.punishment is BlackwallPunishment.KICK
 
 
-async def test_blackwall_update_rejects_unknown_fields(public_session: AsyncSession) -> None:
+async def test_blackwall_update_requires_a_field(public_session: AsyncSession) -> None:
     await _setup(public_session)
     await BlackwallRepository(public_session).create(CreateBlackwall(guild_id=1))
     await public_session.commit()
 
-    with pytest.raises(ValueError, match="unsupported fields: created_at"):
-        await BlackwallRepository(public_session).update(1, created_at="now")
+    with pytest.raises(ValueError, match="at least one field"):
+        await BlackwallRepository(public_session).update(1, UpdateBlackwall())
 
 
 async def test_blackwall_create_requires_guild(public_session: AsyncSession) -> None:
@@ -158,15 +165,15 @@ async def test_user_erasure_cascades_but_ban_survives(public_session: AsyncSessi
     assert await BotUserRepository(public_session).delete(1) is True
     await public_session.commit()
 
-    assert await BotUserRepository(public_session).get(1) is None
-    assert await UserProfileRepository(public_session).get(1) is None
-    assert await FeedbackThreadRepository(public_session).get(1) is None
-    assert await ConversationRepository(public_session).get(dm.id) is None
+    assert await BotUserRepository(public_session).find(1) is None
+    assert await UserProfileRepository(public_session).find(1) is None
+    assert await FeedbackThreadRepository(public_session).find(1) is None
+    assert await ConversationRepository(public_session).find(dm.id) is None
     assert await UserBanRepository(public_session).is_banned(1) is True
 
     rows = await public_session.execute(text("SELECT content FROM message ORDER BY id"))
     assert [row[0] for row in rows] == ["theirs"]
-    assert await ConversationRepository(public_session).get(guild_conversation.id) is not None
+    assert await ConversationRepository(public_session).find(guild_conversation.id) is not None
 
 
 async def test_guild_ban_deletes_conversation_but_keeps_registry(public_session: AsyncSession) -> None:
@@ -181,6 +188,6 @@ async def test_guild_ban_deletes_conversation_but_keeps_registry(public_session:
     assert await ConversationRepository(public_session).delete_for_guild(1) is True
     await public_session.commit()
 
-    assert await GuildRepository(public_session).get(1) is not None
+    assert await GuildRepository(public_session).find(1) is not None
     assert await GuildBanRepository(public_session).is_banned(1) is True
-    assert await ConversationRepository(public_session).get(guild_conversation.id) is None
+    assert await ConversationRepository(public_session).find(guild_conversation.id) is None

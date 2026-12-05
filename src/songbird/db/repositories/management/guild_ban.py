@@ -4,7 +4,7 @@ from sqlalchemy import delete, exists, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from songbird.db.models.management.exceptions import GuildBanAlreadyExistsError, GuildBanNotFoundError
+from songbird.db.models.management.exceptions import GuildBanAlreadyExistsError
 from songbird.db.models.management.guild_ban import GuildBan, guild_ban_table
 
 
@@ -30,11 +30,10 @@ class GuildBanRepository:
         result = await self.session.execute(stmt)
         return bool(result.scalar_one())
 
-    async def delete_ban(self, guild_id: int) -> None:
+    async def delete_ban(self, guild_id: int) -> bool:
         stmt = delete(guild_ban_table).where(guild_ban_table.c.guild_id == guild_id).returning(guild_ban_table.c.guild_id)
         result = await self.session.execute(stmt)
-        if result.scalar_one_or_none() is None:
-            raise GuildBanNotFoundError(data={"guild_id": guild_id})
+        return result.scalar_one_or_none() is not None
 
     async def list_bans(self) -> list[GuildBan]:
         stmt = select(guild_ban_table).order_by(guild_ban_table.c.created_at.desc(), guild_ban_table.c.guild_id.desc())

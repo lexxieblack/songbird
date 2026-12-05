@@ -2,10 +2,13 @@
 
 from datetime import UTC, datetime
 
+import pytest
+from pydantic import ValidationError
+
 from songbird.db.models.base import metadata
 from songbird.db.models.registry.bot_user import BotUser, bot_user_table
 from songbird.db.models.registry.guild import Guild, guild_table
-from songbird.db.models.registry.guild_settings import GuildSettings, guild_settings_table
+from songbird.db.models.registry.guild_settings import GuildSettings, UpdateGuildSettings, guild_settings_table
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 TABLES = (guild_table, guild_settings_table, bot_user_table)
@@ -64,6 +67,18 @@ def test_bot_user_table_shape() -> None:
     assert set(bot_user_table.columns.keys()) == {"user_id", "first_seen_at", "last_seen_at"}
     assert list(bot_user_table.primary_key.columns.keys()) == ["user_id"]
     assert {index.name for index in bot_user_table.indexes} == {"bot_user_last_seen_at_idx"}
+
+
+def test_update_guild_settings_validates_fields() -> None:
+    patch = UpdateGuildSettings(locale="sv", log_channel_id=None)
+
+    assert patch.model_dump(exclude_unset=True) == {"locale": "sv", "log_channel_id": None}
+    with pytest.raises(ValidationError):
+        UpdateGuildSettings(created_at=NOW)  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        UpdateGuildSettings(locale=None)
+    with pytest.raises(ValidationError):
+        UpdateGuildSettings(timezone=None)
 
 
 def test_registry_models_validate_rows() -> None:

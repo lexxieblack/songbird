@@ -62,12 +62,12 @@ async def test_conversation_deletes(public_session: AsyncSession) -> None:
 
     assert await repo.delete_for_user(1) is True
     await public_session.commit()
-    assert await repo.get(dm.id) is None
-    assert await repo.get(guild.id) is not None
+    assert await repo.find(dm.id) is None
+    assert await repo.find(guild.id) is not None
 
     assert await repo.delete_for_guild(1) is True
     await public_session.commit()
-    assert await repo.get(guild.id) is None
+    assert await repo.find(guild.id) is None
 
 
 async def test_message_history_and_limits(public_session: AsyncSession) -> None:

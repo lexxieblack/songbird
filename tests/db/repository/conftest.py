@@ -44,7 +44,7 @@ async def apply_public_migrations(url: str) -> None:
     async with await psycopg.AsyncConnection.connect(raw, autocommit=True) as conn:
         for statement in _destroy_statements():
             await conn.execute(statement)
-        for migration in sorted(MIGRATIONS.glob("*.sql")):
+        for migration in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
             await conn.execute(migration.read_text())
 
 

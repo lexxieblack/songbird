@@ -11,7 +11,7 @@ from songbird.db.models.chat.user_profile import UserProfile, user_profile_table
 class UserProfileRepository:
     session: AsyncSession
 
-    async def get(self, user_id: int) -> UserProfile | None:
+    async def find(self, user_id: int) -> UserProfile | None:
         stmt = select(user_profile_table).where(user_profile_table.c.user_id == user_id)
         result = await self.session.execute(stmt)
         row = result.mappings().one_or_none()
