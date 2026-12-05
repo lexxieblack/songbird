@@ -13,3 +13,9 @@ metadata = MetaData()
 
 class BaseDBModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+class BaseRequestModel(BaseModel):
+    """Frozen input model: rejects unknown fields instead of silently ignoring them."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")

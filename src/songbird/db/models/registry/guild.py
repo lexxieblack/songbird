@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Column, DateTime, Index, Table, func
+from sqlalchemy import BigInteger, Column, DateTime, Index, PrimaryKeyConstraint, Table, func
 
 from songbird.db.models.base import BaseDBModel, metadata
 
@@ -8,10 +8,11 @@ from songbird.db.models.base import BaseDBModel, metadata
 guild_table = Table(
     "guild",
     metadata,
-    Column("guild_id", BigInteger, primary_key=True, autoincrement=False),
+    Column("guild_id", BigInteger, nullable=False, autoincrement=False),
     Column("joined_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("left_at", DateTime(timezone=True), nullable=True),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint("guild_id", name="guild_pkey"),
 )
 
 Index("guild_left_at_idx", guild_table.c.left_at)

@@ -4,7 +4,7 @@ from typing import Self
 from uuid import UUID
 
 from pydantic import model_validator
-from sqlalchemy import BigInteger, CheckConstraint, Column, DateTime, ForeignKey, Index, Table, Text, func
+from sqlalchemy import BigInteger, CheckConstraint, Column, DateTime, ForeignKey, Index, PrimaryKeyConstraint, Table, Text, func
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
 from songbird.db.models.base import BaseDBModel, metadata
@@ -18,7 +18,7 @@ class ConversationScope(StrEnum):
 conversation_table = Table(
     "conversation",
     metadata,
-    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("id", PGUUID(as_uuid=True), nullable=False),
     Column("scope", Text, nullable=False),
     Column(
         "user_id",
@@ -33,6 +33,7 @@ conversation_table = Table(
         nullable=True,
     ),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint("id", name="conversation_pkey"),
     CheckConstraint("scope IN ('dm', 'guild')", name="conversation_scope_check"),
     CheckConstraint(
         "(scope = 'dm' AND user_id IS NOT NULL AND guild_id IS NULL)"

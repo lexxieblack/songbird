@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Table, UniqueConstraint, func
+from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, PrimaryKeyConstraint, Table, UniqueConstraint, func
 
 from songbird.db.models.base import BaseDBModel, metadata
 
@@ -11,11 +11,12 @@ feedback_thread_table = Table(
         "user_id",
         BigInteger,
         ForeignKey("bot_user.user_id", ondelete="CASCADE", name="feedback_thread_user_id_fkey"),
-        primary_key=True,
+        nullable=False,
         autoincrement=False,
     ),
     Column("thread_id", BigInteger, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint("user_id", name="feedback_thread_pkey"),
     UniqueConstraint("thread_id", name="feedback_thread_thread_id_key"),
 )
 

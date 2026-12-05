@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Table, Text, func
+from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, PrimaryKeyConstraint, Table, Text, func
 
 from songbird.db.models.base import BaseDBModel, metadata
 
@@ -12,12 +12,13 @@ user_profile_table = Table(
         "user_id",
         BigInteger,
         ForeignKey("bot_user.user_id", ondelete="CASCADE", name="user_profile_user_id_fkey"),
-        primary_key=True,
+        nullable=False,
         autoincrement=False,
     ),
     Column("memory", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint("user_id", name="user_profile_pkey"),
 )
 
 

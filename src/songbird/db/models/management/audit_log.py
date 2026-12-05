@@ -4,12 +4,24 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
-from sqlalchemy import BigInteger, CheckConstraint, Column, DateTime, ForeignKey, Index, Table, Text, func, text
+from pydantic import Field
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    PrimaryKeyConstraint,
+    Table,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
-from songbird.db.models.base import BaseDBModel, metadata
+from songbird.db.models.base import BaseDBModel, BaseRequestModel, metadata
 
 
 class AuditLogAction(StrEnum):
@@ -32,7 +44,7 @@ BLACKWALL_PUNISHMENT_ACTIONS = (
 audit_log_table = Table(
     "audit_log",
     metadata,
-    Column("id", PGUUID(as_uuid=True), primary_key=True),
+    Column("id", PGUUID(as_uuid=True), nullable=False),
     Column(
         "guild_id",
         BigInteger,
@@ -46,6 +58,7 @@ audit_log_table = Table(
     # Object-shaped metadata is the app contract; a JSONB object CHECK would be a future migration.
     Column("metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    PrimaryKeyConstraint("id", name="audit_log_pkey"),
     CheckConstraint(
         "action IN ("
         "'user_ban', 'user_unban', 'guild_ban', 'guild_unban', "
@@ -75,10 +88,8 @@ class AuditLog(BaseDBModel):
     created_at: datetime
 
 
-class CreateAuditLog(BaseDBModel):
+class CreateAuditLog(BaseRequestModel):
     """Frozen request model; ``metadata`` is typed as a read-only mapping by contract."""
-
-    model_config = ConfigDict(frozen=True)
 
     action: AuditLogAction
     guild_id: int | None = None
