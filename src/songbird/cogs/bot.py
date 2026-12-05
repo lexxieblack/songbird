@@ -21,7 +21,7 @@ class BotCog(BaseCog):
 
     async def help_autocomplete(self, ctx: AutocompleteContext) -> list[discord.OptionChoice]:
         typed = str(ctx.value or "").lower()
-        docs = build_docs(self.bot.walk_application_commands())
+        docs = build_docs(self.bot.walk_application_commands(), in_guild=ctx.interaction.guild is not None)
         choices = [
             discord.OptionChoice(name=f"{group.category.label} (category)", value=group.category.label)
             for group in group_by_category(docs)
@@ -41,7 +41,7 @@ class BotCog(BaseCog):
             autocomplete=help_autocomplete,
         ),
     ) -> None:
-        docs = build_docs(self.bot.walk_application_commands())
+        docs = build_docs(self.bot.walk_application_commands(), in_guild=ctx.guild is not None)
         view = HelpView(self.bot, docs, ctx.author.id) if not query else resolve(self.bot, docs, query, ctx.author.id)
         if view is None:
             await ctx.respond(

@@ -32,7 +32,10 @@ def test_constructor_sets_intents_and_owner(bot: SongbirdBot, settings: Settings
     assert bot.intents.guilds is True
     assert bot.intents.presences is False
     assert bot.intents.reactions is False
-    assert discord.IntegrationType.user_install in bot.default_command_integration_types
+    assert bot.default_command_integration_types == {
+        discord.IntegrationType.guild_install,
+        discord.IntegrationType.user_install,
+    }
 
 
 def test_constructor_passes_debug_guild(settings: Settings) -> None:

@@ -39,6 +39,9 @@ class BlackwallCog(BaseCog):
     @discord.slash_command(
         name="blackwall",
         description="Manage the blackwall channel for this server",
+        contexts={discord.InteractionContextType.guild},
+        integration_types={discord.IntegrationType.guild_install},
+        default_member_permissions=discord.Permissions(administrator=True),
     )
     async def blackwall(self, ctx: discord.ApplicationContext) -> None:
         blackwall_service = self.services.blackwall

@@ -116,10 +116,12 @@ def _slash_options(cmd: SlashCommand) -> list[str]:
     ]
 
 
-def build_docs(commands: Iterable[discord.ApplicationCommand[Any, Any, Any]]) -> list[CommandDoc]:
+def build_docs(commands: Iterable[discord.ApplicationCommand[Any, Any, Any]], *, in_guild: bool = True) -> list[CommandDoc]:
     docs: list[CommandDoc] = []
     for cmd in commands:
         if type(cmd.cog).__name__ in _HIDDEN_COGS:
+            continue
+        if not in_guild and cmd.contexts == {discord.InteractionContextType.guild}:
             continue
         category = _category(cmd)
         key = cmd.name.lower()

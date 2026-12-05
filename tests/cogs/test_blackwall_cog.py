@@ -62,6 +62,12 @@ def cog(fake_bot: SongbirdBot) -> BlackwallCog:
     return BlackwallCog(fake_bot)
 
 
+def test_blackwall_is_guild_only_and_admin_default(cog: BlackwallCog) -> None:
+    assert cog.blackwall.contexts == {discord.InteractionContextType.guild}
+    assert cog.blackwall.integration_types == {discord.IntegrationType.guild_install}
+    assert cog.blackwall.default_member_permissions == discord.Permissions(administrator=True)
+
+
 async def test_requires_guild_and_member(
     cog: BlackwallCog,
     fake_bot: SongbirdBot,

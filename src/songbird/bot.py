@@ -53,7 +53,10 @@ class SongbirdBot(discord.Bot):
             intents=intents,
             owner_id=settings.bot.owner_id,
             debug_guilds=debug_guilds,
-            default_command_integration_types=[discord.IntegrationType.user_install],
+            default_command_integration_types={
+                discord.IntegrationType.guild_install,
+                discord.IntegrationType.user_install,
+            },
         )  # type: ignore[no-untyped-call]
 
         # Store settings and services
