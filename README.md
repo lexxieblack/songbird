@@ -63,6 +63,8 @@ Configure the current channel as a honeypot for unauthorised bots. Non-whitelist
 ### Moderation (bot owner)
 `/ban-user`, `/unban-user`, `/list-user-bans`, `/ban-guild`, `/unban-guild`, `/list-guild-bans` — ban enforcement also removes the banned user's or guild's stored conversation data.
 
+`/bot-settings` — opens a panel for the bot's availability status and custom status message; changes apply immediately.
+
 ---
 
 ## Commands
@@ -89,6 +91,7 @@ Configure the current channel as a honeypot for unauthorised bots. Non-whitelist
 | `/blackwall` | Configure a honeypot channel (server admins) |
 | `/ban-user`, `/unban-user`, `/list-user-bans` | Bot-owner user moderation |
 | `/ban-guild`, `/unban-guild`, `/list-guild-bans` | Bot-owner server moderation |
+| `/bot-settings` | Bot-owner status and custom status message |
 
 ---
 
@@ -121,6 +124,8 @@ cp .env.example .env   # then fill in the values below
 ```
 
 Songbird loads settings from `config.toml`, constructor arguments, environment variables, `.env`, and Pydantic secrets files (if a secrets directory is configured), in that order — the first source with a value wins. For a normal `uv run` deployment that means `config.toml` overrides environment variables, which override `.env`. Nested values use a double underscore (`DB__URL`, `LLM__API_KEY`).
+
+`bot.status` and `bot.activity` seed the `bot_settings` table on first startup. After that, `/bot-settings` owns them and later changes to those two config values are ignored.
 
 | Variable | Description |
 |---|---|
@@ -155,10 +160,10 @@ GIF conversion needs no system packages: `imageio-ffmpeg` ships an ffmpeg binary
 
 ### Database Migrations
 
-Migrations live in `database/chat/`, `database/feedback/`, and `database/management/`. Apply them manually in numeric order across all directories:
+Migrations live in `database/public/`. Apply them manually in numeric order:
 
 ```bash
-for f in database/chat/*.sql database/feedback/*.sql database/management/*.sql; do
+for f in database/public/*.sql; do
   psql -U your_user -d your_db -v ON_ERROR_STOP=1 -f "$f" || exit 1
 done
 ```

@@ -22,10 +22,13 @@ class SupportLink(BaseModel):
     url: str
 
 
+_PRESENCE_STATUSES = {"online", "idle", "dnd", "invisible"}
+
+
 class BotSettings(BaseModel):
     command_prefix: str = "/"
     status: str = "online"
-    activity: str = "Hello World"
+    activity: str | None = Field(default="Hello World", min_length=1, max_length=128)
     short_description: str = "Song So Mi, netrunner, ex-FIA — now taking calls wherever you are. She'll talk, translate, run the numbers, and scrub the trackers off your links. Ask her anything; she's heard worse."
     owner_id: int | None = None
     feedback_channel_id: int | None = None
@@ -35,6 +38,23 @@ class BotSettings(BaseModel):
     support_links: list[SupportLink] = []
     debug_guild_id: int | None = None
     management_guild_id: int | None = None
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _normalise_status(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        normalised = value.strip().lower()
+        if normalised not in _PRESENCE_STATUSES:
+            raise ValueError(f"status must be one of {', '.join(sorted(_PRESENCE_STATUSES))}")
+        return normalised
+
+    @field_validator("activity", mode="before")
+    @classmethod
+    def _strip_activity(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        return value.strip() or None
 
     @property
     def privacy_policy_url(self) -> str | None:

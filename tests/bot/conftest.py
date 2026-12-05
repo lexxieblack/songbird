@@ -6,9 +6,14 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.config import Settings
+from tests.support.bot_settings import make_bot_settings
 
 
 @pytest.fixture
 def bot(settings: Settings) -> SongbirdBot:
-    services: Any = SimpleNamespace(management=None, guilds=SimpleNamespace(sync=AsyncMock()))
+    services: Any = SimpleNamespace(
+        management=None,
+        guilds=SimpleNamespace(sync=AsyncMock()),
+        bot_settings=SimpleNamespace(ensure=AsyncMock(return_value=make_bot_settings())),
+    )
     return SongbirdBot(settings, services)

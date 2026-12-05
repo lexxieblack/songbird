@@ -7,6 +7,7 @@ from songbird.config import Settings
 from songbird.db.models.chat.message import CreateMessage, MessageRole
 from songbird.db.session import Database
 from songbird.services.blackwall import BlackwallService
+from songbird.services.bot_settings import BotSettingsService
 from songbird.services.chat import ChatService
 from songbird.services.container import close_container, create_container
 from songbird.services.currency import CurrencyService
@@ -39,10 +40,12 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert isinstance(container.profiles, ProfileService)
         assert isinstance(container.management, ManagementService)
         assert isinstance(container.blackwall, BlackwallService)
+        assert isinstance(container.bot_settings, BotSettingsService)
         assert isinstance(container.feedback, FeedbackService)
         assert container.chat.db is container.db
         assert container.management.db is container.db
         assert container.blackwall.db is container.db
+        assert container.bot_settings.db is container.db
     finally:
         await close_container(container)
 

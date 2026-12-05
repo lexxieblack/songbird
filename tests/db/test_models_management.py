@@ -21,9 +21,16 @@ from songbird.db.models.management.blackwall import (
     UpdateBlackwall,
     blackwall_table,
 )
+from songbird.db.models.management.bot_settings import (
+    BotSettings,
+    BotStatus,
+    UpdateBotSettings,
+    bot_settings_table,
+)
 from songbird.db.models.management.exceptions import (
     BlackwallAlreadyExistsError,
     BlackwallNotFoundError,
+    BotSettingsNotFoundError,
     GuildBanAlreadyExistsError,
     UserBanAlreadyExistsError,
 )
@@ -34,7 +41,7 @@ NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 
 
 def test_management_tables_use_the_public_schema() -> None:
-    for table in (user_ban_table, guild_ban_table, blackwall_table, audit_log_table):
+    for table in (user_ban_table, guild_ban_table, blackwall_table, bot_settings_table, audit_log_table):
         assert table.schema is None
         assert table.fullname == table.name
 
@@ -68,6 +75,65 @@ def test_blackwall_table_shape() -> None:
     roles_default = blackwall_table.c.whitelisted_roles.server_default
     assert roles_default is not None
     assert "{}" in str(cast(Any, roles_default).arg)
+
+
+def test_bot_settings_table_shape() -> None:
+    assert set(bot_settings_table.columns.keys()) == {
+        "id",
+        "status",
+        "activity",
+        "created_at",
+        "updated_at",
+    }
+
+    check_names = {constraint.name for constraint in bot_settings_table.constraints}
+    assert {
+        "bot_settings_singleton_check",
+        "bot_settings_status_check",
+        "bot_settings_activity_check",
+    } <= check_names
+
+    id_default = bot_settings_table.c.id.server_default
+    assert id_default is not None
+    assert "1" in str(cast(Any, id_default).arg)
+    assert bot_settings_table.c.activity.nullable is True
+
+
+def test_update_bot_settings_trims_and_validates() -> None:
+    patch = UpdateBotSettings(activity="  listening  ")
+    assert patch.activity == "listening"
+    assert patch.model_dump(exclude_unset=True, mode="json") == {"activity": "listening"}
+
+    cleared = UpdateBotSettings(activity="   ")
+    assert cleared.activity is None
+    assert cleared.model_dump(exclude_unset=True, mode="json") == {"activity": None}
+
+    assert UpdateBotSettings(activity=None).activity is None
+    assert UpdateBotSettings(status=BotStatus.DND).status is BotStatus.DND
+
+    with pytest.raises(ValidationError):
+        UpdateBotSettings()
+    with pytest.raises(ValidationError):
+        UpdateBotSettings(status=None)
+    with pytest.raises(ValidationError):
+        UpdateBotSettings(activity="x" * 129)
+    with pytest.raises(ValidationError):
+        UpdateBotSettings(status="away")  # type: ignore[arg-type]
+
+
+def test_bot_settings_reads_rows() -> None:
+    settings = BotSettings.model_validate(
+        {
+            "id": 1,
+            "status": "idle",
+            "activity": None,
+            "created_at": NOW,
+            "updated_at": NOW,
+        }
+    )
+
+    assert settings.status is BotStatus.IDLE
+    assert settings.activity is None
 
 
 def test_create_blackwall_defaults() -> None:
@@ -187,6 +253,7 @@ def test_audit_log_and_ban_rows_validate() -> None:
         (GuildBanAlreadyExistsError, "Guild ban already exists"),
         (BlackwallAlreadyExistsError, "Blackwall config already exists for this guild"),
         (BlackwallNotFoundError, "Blackwall config not found for this guild"),
+        (BotSettingsNotFoundError, "Bot settings not found"),
     ],
 )
 def test_management_exceptions_have_default_messages(error_type: type[Exception], message: str) -> None:

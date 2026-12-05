@@ -242,6 +242,23 @@ def test_support_links_default_empty() -> None:
     assert _settings().bot.support_links == []
 
 
+def test_presence_status_is_normalised_and_validated() -> None:
+    assert _settings(bot={"status": " DND "}).bot.status == "dnd"
+
+    with pytest.raises(ValidationError):
+        _settings(bot={"status": "away"})
+    with pytest.raises(ValidationError):
+        _settings(bot={"status": "streaming"})
+
+
+def test_activity_is_trimmed_and_bounded() -> None:
+    assert _settings(bot={"activity": "  hello  "}).bot.activity == "hello"
+    assert _settings(bot={"activity": "   "}).bot.activity is None
+
+    with pytest.raises(ValidationError):
+        _settings(bot={"activity": "x" * 129})
+
+
 def test_privacy_and_terms_urls() -> None:
     settings = _settings(bot={"source_code_url": "https://github.com/example/songbird"})
 

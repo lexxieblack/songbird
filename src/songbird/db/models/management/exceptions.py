@@ -15,3 +15,7 @@ class BlackwallAlreadyExistsError(SongbirdException):
 
 class BlackwallNotFoundError(SongbirdException):
     default_message = "Blackwall config not found for this guild"
+
+
+class BotSettingsNotFoundError(SongbirdException):
+    default_message = "Bot settings not found"

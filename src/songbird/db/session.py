@@ -13,6 +13,7 @@ from songbird.db.repositories.chat.user_profile import UserProfileRepository
 from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
 from songbird.db.repositories.management.audit_log import AuditLogRepository
 from songbird.db.repositories.management.blackwall import BlackwallRepository
+from songbird.db.repositories.management.bot_settings import BotSettingsRepository
 from songbird.db.repositories.management.guild_ban import GuildBanRepository
 from songbird.db.repositories.management.user_ban import UserBanRepository
 from songbird.db.repositories.registry.bot_user import BotUserRepository
@@ -33,6 +34,7 @@ class Repositories:
     user_bans: UserBanRepository
     guild_bans: GuildBanRepository
     blackwall: BlackwallRepository
+    bot_settings: BotSettingsRepository
     audit: AuditLogRepository
 
 
@@ -49,6 +51,7 @@ def make_repositories(session: AsyncSession) -> Repositories:
         user_bans=UserBanRepository(session),
         guild_bans=GuildBanRepository(session),
         blackwall=BlackwallRepository(session),
+        bot_settings=BotSettingsRepository(session),
         audit=AuditLogRepository(session),
     )
 

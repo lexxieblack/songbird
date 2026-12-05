@@ -13,6 +13,7 @@ TRIGGERS = {
     "guild_settings_set_updated_at",
     "user_profile_set_updated_at",
     "blackwall_set_updated_at",
+    "bot_settings_set_updated_at",
 }
 
 

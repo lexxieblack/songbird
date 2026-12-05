@@ -13,6 +13,7 @@ MIGRATIONS = Path(__file__).resolve().parents[2] / "database" / "public"
 PUBLIC_TABLE_NAMES = (
     "audit_log",
     "blackwall",
+    "bot_settings",
     "guild_ban",
     "user_ban",
     "feedback_thread",

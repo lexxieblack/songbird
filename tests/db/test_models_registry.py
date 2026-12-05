@@ -23,6 +23,7 @@ EXPECTED_TABLES = {
     "user_ban",
     "guild_ban",
     "blackwall",
+    "bot_settings",
     "audit_log",
 }
 

@@ -11,15 +11,26 @@ from discord.ext import commands
 
 from songbird.bot import SongbirdBot
 from songbird.cogs.management import ManagementCog
+from songbird.db.models.management.bot_settings import BotStatus, UpdateBotSettings
 from songbird.db.models.management.exceptions import GuildBanAlreadyExistsError, UserBanAlreadyExistsError
 from songbird.db.models.management.guild_ban import GuildBan
 from songbird.db.models.management.user_ban import UserBan
 from tests.cogs._support import invoke
+from tests.support.bot_settings import make_bot_settings
 from tests.support.discord import FakeCtx
+from tests.ui.fakes import FakeInteraction, as_interaction
 
 pytestmark = pytest.mark.discord
 
-COMMANDS = ["ban_user", "unban_user", "list_user_bans", "ban_guild", "unban_guild", "list_guild_bans"]
+COMMANDS = {
+    "ban_user": "ban-user",
+    "unban_user": "unban-user",
+    "list_user_bans": "list-user-bans",
+    "ban_guild": "ban-guild",
+    "unban_guild": "unban-guild",
+    "list_guild_bans": "list-guild-bans",
+    "settings_panel": "bot-settings",
+}
 
 
 def _fake(ctx: discord.ApplicationContext) -> FakeCtx:
@@ -41,6 +52,24 @@ def _management(**overrides: Any) -> Any:
 
 def _install(bot: SongbirdBot, service: Any) -> None:
     cast(Any, bot.services).management = service
+
+
+def _bot_settings(**overrides: Any) -> Any:
+    methods: dict[str, Any] = {
+        "ensure": AsyncMock(return_value=make_bot_settings()),
+        "find": AsyncMock(return_value=make_bot_settings()),
+        "update": AsyncMock(return_value=make_bot_settings()),
+    }
+    methods.update(overrides)
+    return SimpleNamespace(**methods)
+
+
+def _install_bot_settings(bot: SongbirdBot, service: Any) -> None:
+    cast(Any, bot.services).bot_settings = service
+
+
+def _container(view: object) -> Any:
+    return cast(Any, view).children[0]
 
 
 @pytest.fixture
@@ -241,6 +270,116 @@ async def test_list_guild_bans_builds_embed(
     assert embed.description == "• **456** (banned 2024-05-06 07:08 UTC)"
 
 
+async def test_bot_settings_opens_panel(
+    cog: ManagementCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = _bot_settings()
+    _install_bot_settings(fake_bot, service)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "settings_panel", fake_ctx)
+
+    service.ensure.assert_awaited_once_with(fake_bot.settings.bot.status, fake_bot.settings.bot.activity)
+    assert ctx.defer_calls == [{"ephemeral": True}]
+    assert len(ctx.respond_calls) == 1
+    assert ctx.respond_calls[0]["ephemeral"] is True
+    assert ctx.respond_calls[0]["view"] is not None
+
+
+async def test_bot_settings_reports_load_failure(
+    cog: ManagementCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    _install_bot_settings(fake_bot, _bot_settings(ensure=AsyncMock(side_effect=RuntimeError("db down"))))
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "settings_panel", fake_ctx)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Failed to load bot settings."
+
+
+async def test_bot_settings_status_change_updates_and_applies(
+    cog: ManagementCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    updated = make_bot_settings(BotStatus.DND, "Stored")
+    service = _bot_settings(update=AsyncMock(return_value=updated))
+    _install_bot_settings(fake_bot, service)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "settings_panel", fake_ctx)
+    view = ctx.respond_calls[0]["view"]
+    select = _container(view).items[2:][1].children[0]
+    select._selected_values = ["dnd"]
+    select._interaction = SimpleNamespace(data={"values": ["dnd"]})
+    interaction = FakeInteraction()
+
+    await select.callback(as_interaction(interaction))
+
+    service.update.assert_awaited_once_with(UpdateBotSettings(status=BotStatus.DND))
+    assert cast(Any, fake_bot).presence == [("dnd", "Stored")]
+    assert interaction.edit_original[0]["view"] is not None
+
+
+async def test_bot_settings_activity_change_updates_and_applies(
+    cog: ManagementCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    updated = make_bot_settings(BotStatus.ONLINE, "New status")
+    service = _bot_settings(update=AsyncMock(return_value=updated))
+    _install_bot_settings(fake_bot, service)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "settings_panel", fake_ctx)
+    view = ctx.respond_calls[0]["view"]
+    button = _container(view).items[2:][4].children[0]
+    button_interaction = FakeInteraction()
+
+    await button.callback(as_interaction(button_interaction))
+    modal = cast(Any, button_interaction.response.modals[0])
+    modal.activity.value = "  New status  "
+    modal_interaction = FakeInteraction()
+
+    await modal.callback(as_interaction(modal_interaction))
+
+    service.update.assert_awaited_once_with(UpdateBotSettings(activity="New status"))
+    assert cast(Any, fake_bot).presence == [("online", "New status")]
+    assert modal_interaction.response.edits[0]["view"] is not None
+
+
+async def test_bot_settings_activity_can_be_cleared(
+    cog: ManagementCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    updated = make_bot_settings(BotStatus.ONLINE, None)
+    service = _bot_settings(update=AsyncMock(return_value=updated))
+    _install_bot_settings(fake_bot, service)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "settings_panel", fake_ctx)
+    view = ctx.respond_calls[0]["view"]
+    button = _container(view).items[2:][4].children[0]
+    button_interaction = FakeInteraction()
+
+    await button.callback(as_interaction(button_interaction))
+    modal = cast(Any, button_interaction.response.modals[0])
+    modal.activity.value = "   "
+    modal_interaction = FakeInteraction()
+
+    await modal.callback(as_interaction(modal_interaction))
+
+    service.update.assert_awaited_once_with(UpdateBotSettings(activity=None))
+    assert cast(Any, fake_bot).presence == [("online", None)]
+    assert modal_interaction.response.edits[0]["view"] is not None
+
+
 async def test_all_management_commands_require_owner(
     cog: ManagementCog,
     fake_bot: SongbirdBot,
@@ -250,7 +389,7 @@ async def test_all_management_commands_require_owner(
 
     for name in COMMANDS:
         command = getattr(cog, name)
-        assert command.name == name.replace("_", "-")
+        assert command.name == COMMANDS[name]
         assert len(command.checks) == 1
         with pytest.raises(commands.NotOwner):
             await command.checks[0](fake_ctx)

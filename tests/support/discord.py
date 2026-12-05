@@ -120,6 +120,7 @@ class FakeBot:
             currency=None,
             gif=None,
             blackwall=None,
+            bot_settings=None,
         )
         self.user = SimpleNamespace(
             id=0,
@@ -133,9 +134,13 @@ class FakeBot:
         self.listeners: list[Callable[..., Any]] = []
         self.cogs: list[object] = []
         self.application_commands: list[object] = []
+        self.presence: list[tuple[str, str | None]] = []
 
     def walk_application_commands(self) -> list[object]:
         return self.application_commands
+
+    async def apply_presence(self, status: str, activity: str | None) -> None:
+        self.presence.append((status, activity))
 
     def listen(self) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         def decorator(callback: Callable[..., Any]) -> Callable[..., Any]:

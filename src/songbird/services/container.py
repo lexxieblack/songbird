@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from songbird.db.session import Database
 from songbird.services.blackwall import BlackwallService
+from songbird.services.bot_settings import BotSettingsService
 from songbird.services.chat import ChatService
 from songbird.services.currency import CurrencyService
 from songbird.services.feedback import FeedbackService
@@ -46,6 +47,7 @@ class ServiceContainer:
     profiles: ProfileService
     management: ManagementService
     blackwall: BlackwallService
+    bot_settings: BotSettingsService
     feedback: FeedbackService
     closeables: tuple[Closeable, ...]
 
@@ -75,6 +77,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
     profiles = ProfileService(db, logger=log.bind(service="profiles"))
     management = ManagementService(db, logger=log.bind(service="management"))
     blackwall = BlackwallService(db, logger=log.bind(service="blackwall"))
+    bot_settings = BotSettingsService(db, logger=log.bind(service="bot_settings"))
     feedback = FeedbackService(db, settings, logger=log.bind(service="feedback"))
 
     container = ServiceContainer(
@@ -92,6 +95,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         profiles=profiles,
         management=management,
         blackwall=blackwall,
+        bot_settings=bot_settings,
         feedback=feedback,
         closeables=(db, llm, translation, image_translation, link_fixer, wolfram, currency),
     )

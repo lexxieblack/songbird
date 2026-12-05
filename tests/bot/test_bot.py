@@ -9,7 +9,9 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.config import Settings
+from songbird.db.models.management.bot_settings import BotStatus
 from songbird.services.container import ServiceContainer
+from tests.support.bot_settings import make_bot_settings
 
 pytestmark = pytest.mark.discord
 
@@ -74,6 +76,66 @@ async def test_on_ready_sets_presence_and_leaves_banned_guild(
     assert presence["activity"].name == bot.settings.bot.activity
     banned_guild.leave.assert_awaited_once()
     allowed_guild.leave.assert_not_awaited()
+
+
+async def test_on_ready_uses_stored_bot_settings(bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(SongbirdBot, "user", _class_property(SimpleNamespace(name="Songbird")))
+    monkeypatch.setattr(SongbirdBot, "guilds", _class_property([]))
+    monkeypatch.setattr(bot, "application_info", AsyncMock(return_value=SimpleNamespace()))
+    monkeypatch.setattr(bot, "change_presence", AsyncMock())
+    monkeypatch.setattr(bot.services, "management", SimpleNamespace(banned_guild_ids=AsyncMock(return_value=[])))
+    monkeypatch.setattr(
+        bot.services,
+        "bot_settings",
+        SimpleNamespace(ensure=AsyncMock(return_value=make_bot_settings(BotStatus.DND, "Stored status"))),
+    )
+
+    await bot.on_ready()
+
+    presence = bot.change_presence.await_args.kwargs  # type: ignore[attr-defined]
+    assert presence["status"] is discord.Status.dnd
+    assert presence["activity"].name == "Stored status"
+
+
+async def test_on_ready_clears_status_message_when_stored_activity_is_none(
+    bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(SongbirdBot, "user", _class_property(SimpleNamespace(name="Songbird")))
+    monkeypatch.setattr(SongbirdBot, "guilds", _class_property([]))
+    monkeypatch.setattr(bot, "application_info", AsyncMock(return_value=SimpleNamespace()))
+    monkeypatch.setattr(bot, "change_presence", AsyncMock())
+    monkeypatch.setattr(bot.services, "management", SimpleNamespace(banned_guild_ids=AsyncMock(return_value=[])))
+    monkeypatch.setattr(
+        bot.services,
+        "bot_settings",
+        SimpleNamespace(ensure=AsyncMock(return_value=make_bot_settings(BotStatus.ONLINE, None))),
+    )
+
+    await bot.on_ready()
+
+    presence = bot.change_presence.await_args.kwargs  # type: ignore[attr-defined]
+    assert presence["activity"] is None
+
+
+async def test_on_ready_falls_back_to_config_when_settings_load_fails(
+    bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(SongbirdBot, "user", _class_property(SimpleNamespace(name="Songbird")))
+    monkeypatch.setattr(SongbirdBot, "guilds", _class_property([]))
+    monkeypatch.setattr(bot, "application_info", AsyncMock(return_value=SimpleNamespace()))
+    monkeypatch.setattr(bot, "change_presence", AsyncMock())
+    monkeypatch.setattr(bot.services, "management", SimpleNamespace(banned_guild_ids=AsyncMock(return_value=[])))
+    ensure = AsyncMock(side_effect=RuntimeError("db down"))
+    monkeypatch.setattr(bot.services, "bot_settings", SimpleNamespace(ensure=ensure))
+
+    await bot.on_ready()
+
+    presence = bot.change_presence.await_args.kwargs  # type: ignore[attr-defined]
+    assert presence["status"] is discord.Status.online
+    assert presence["activity"].name == bot.settings.bot.activity
+    ensure.assert_awaited_once_with(bot.settings.bot.status, bot.settings.bot.activity)
 
 
 async def test_on_ready_survives_guild_leave_failure(bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,5 +1,7 @@
 """Integration tests for bans, blackwall, audit, and cascade behavior."""
 
+import asyncio
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +14,7 @@ from songbird.db.models.management.audit_log import (
     CreateAuditLog,
 )
 from songbird.db.models.management.blackwall import BlackwallPunishment, CreateBlackwall, UpdateBlackwall
+from songbird.db.models.management.bot_settings import BotStatus, UpdateBotSettings
 from songbird.db.models.management.exceptions import (
     BlackwallAlreadyExistsError,
     GuildBanAlreadyExistsError,
@@ -23,6 +26,7 @@ from songbird.db.repositories.chat.user_profile import UserProfileRepository
 from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
 from songbird.db.repositories.management.audit_log import AuditLogRepository
 from songbird.db.repositories.management.blackwall import BlackwallRepository
+from songbird.db.repositories.management.bot_settings import BotSettingsRepository
 from songbird.db.repositories.management.guild_ban import GuildBanRepository
 from songbird.db.repositories.management.user_ban import UserBanRepository
 from songbird.db.repositories.registry.bot_user import BotUserRepository
@@ -66,6 +70,47 @@ async def test_duplicate_guild_ban_keeps_the_transaction_usable(public_session: 
     assert await repo.delete_ban(1) is True
     await public_session.commit()
     assert await repo.delete_ban(1) is False
+
+
+async def test_bot_settings_ensure_and_update(public_session: AsyncSession) -> None:
+    repo = BotSettingsRepository(public_session)
+
+    created = await repo.ensure("online", "Hello")
+    await public_session.commit()
+    assert created.status is BotStatus.ONLINE
+    assert created.activity == "Hello"
+
+    await asyncio.sleep(0.01)
+    ensured = await repo.ensure("dnd", "Ignored")
+    await public_session.commit()
+    assert ensured.status is BotStatus.ONLINE
+    assert ensured.activity == "Hello"
+    assert ensured.updated_at == created.updated_at
+
+    updated = await repo.update(UpdateBotSettings(status=BotStatus.IDLE, activity="New"))
+    await public_session.commit()
+    assert updated.status is BotStatus.IDLE
+    assert updated.activity == "New"
+    assert updated.updated_at > created.updated_at
+
+
+async def test_bot_settings_update_creates_the_row(public_session: AsyncSession) -> None:
+    updated = await BotSettingsRepository(public_session).update(UpdateBotSettings(activity="Only text"))
+    await public_session.commit()
+
+    assert updated.status is BotStatus.ONLINE
+    assert updated.activity == "Only text"
+
+
+async def test_bot_settings_update_can_clear_activity(public_session: AsyncSession) -> None:
+    repo = BotSettingsRepository(public_session)
+    await repo.ensure("online", "Hello")
+    await public_session.commit()
+
+    cleared = await repo.update(UpdateBotSettings(activity=None))
+    await public_session.commit()
+
+    assert cleared.activity is None
 
 
 async def test_blackwall_create_duplicate_and_update(public_session: AsyncSession) -> None:

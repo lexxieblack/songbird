@@ -68,15 +68,27 @@ class SongbirdBot(discord.Bot):
 
         self.logger.info("Bot initialized", owner_id=settings.bot.owner_id)
 
+    async def apply_presence(self, status: str, activity: str | None) -> None:
+        custom_activity = discord.CustomActivity(name=activity) if activity is not None else None
+        await self.change_presence(status=discord.Status[status], activity=custom_activity)
+        self.logger.debug("Bot presence set", status=status, activity=activity)
+
     async def on_ready(self) -> None:
         bot_name = self.user.name if self.user else "Unknown"
         guild_count = len(self.guilds)
 
         self.app_info = await self.application_info()
 
-        custom_activity = discord.CustomActivity(name=self.settings.bot.activity)
-        await self.change_presence(status=discord.Status[self.settings.bot.status], activity=custom_activity)
-        self.logger.debug("Bot presence set", activity=custom_activity)
+        try:
+            stored = await self.services.bot_settings.ensure(self.settings.bot.status, self.settings.bot.activity)
+        except Exception:
+            self.logger.exception("Bot settings load failed, using config defaults")
+            stored = None
+
+        await self.apply_presence(
+            stored.status.value if stored else self.settings.bot.status,
+            stored.activity if stored else self.settings.bot.activity,
+        )
 
         # Reconcile the guild registry, then leave banned guilds.
         await self.services.guilds.sync({guild.id for guild in self.guilds})
