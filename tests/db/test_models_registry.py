@@ -1,0 +1,85 @@
+"""Offline tests for the public-schema models; no database required."""
+
+from datetime import UTC, datetime
+
+from songbird.db.models.base import metadata
+from songbird.db.models.registry.bot_user import BotUser, bot_user_table
+from songbird.db.models.registry.guild import Guild, guild_table
+from songbird.db.models.registry.guild_settings import GuildSettings, guild_settings_table
+
+NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+TABLES = (guild_table, guild_settings_table, bot_user_table)
+EXPECTED_TABLES = {
+    "guild",
+    "guild_settings",
+    "bot_user",
+    "user_profile",
+    "conversation",
+    "message",
+    "feedback_thread",
+    "user_ban",
+    "guild_ban",
+    "blackwall",
+    "audit_log",
+}
+
+
+def test_metadata_registers_every_table() -> None:
+    import songbird.db.models  # noqa: F401 - importing the package registers all tables
+
+    assert set(metadata.tables) == EXPECTED_TABLES
+
+
+def test_registry_tables_use_the_public_schema() -> None:
+    for table in TABLES:
+        assert table.metadata is metadata
+        assert table.schema is None
+        assert table.fullname == table.name
+
+
+def test_guild_table_shape() -> None:
+    assert set(guild_table.columns.keys()) == {"guild_id", "joined_at", "left_at", "updated_at"}
+    assert list(guild_table.primary_key.columns.keys()) == ["guild_id"]
+    assert guild_table.c.left_at.nullable is True
+    assert {index.name for index in guild_table.indexes} == {"guild_left_at_idx"}
+
+
+def test_guild_settings_cascades_from_guild() -> None:
+    assert set(guild_settings_table.columns.keys()) == {
+        "guild_id",
+        "locale",
+        "timezone",
+        "log_channel_id",
+        "created_at",
+        "updated_at",
+    }
+    assert list(guild_settings_table.primary_key.columns.keys()) == ["guild_id"]
+
+    foreign_key = next(iter(guild_settings_table.c.guild_id.foreign_keys))
+    assert foreign_key.target_fullname == "guild.guild_id"
+    assert foreign_key.ondelete == "CASCADE"
+
+
+def test_bot_user_table_shape() -> None:
+    assert set(bot_user_table.columns.keys()) == {"user_id", "first_seen_at", "last_seen_at"}
+    assert list(bot_user_table.primary_key.columns.keys()) == ["user_id"]
+    assert {index.name for index in bot_user_table.indexes} == {"bot_user_last_seen_at_idx"}
+
+
+def test_registry_models_validate_rows() -> None:
+    guild = Guild.model_validate({"guild_id": 1, "joined_at": NOW, "left_at": None, "updated_at": NOW})
+    settings = GuildSettings.model_validate(
+        {
+            "guild_id": 1,
+            "locale": "en",
+            "timezone": "UTC",
+            "log_channel_id": None,
+            "created_at": NOW,
+            "updated_at": NOW,
+        }
+    )
+    user = BotUser.model_validate({"user_id": 2, "first_seen_at": NOW, "last_seen_at": NOW})
+
+    assert guild.left_at is None
+    assert settings.locale == "en"
+    assert user.user_id == 2
