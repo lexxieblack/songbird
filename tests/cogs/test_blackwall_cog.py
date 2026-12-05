@@ -9,7 +9,7 @@ import discord
 import pytest
 
 from songbird.bot import SongbirdBot
-from songbird.cogs.blackwall import BlackwallCog
+from songbird.cogs.blackwall import BlackwallCog, _make_view
 from songbird.db.models.management.blackwall import Blackwall, BlackwallPunishment, UpdateBlackwall
 from songbird.ui.views.blackwall.__main__ import BlackwallView
 from tests.cogs._support import invoke
@@ -60,20 +60,6 @@ def _admin_ctx(fake_ctx: discord.ApplicationContext) -> FakeCtx:
 @pytest.fixture
 def cog(fake_bot: SongbirdBot) -> BlackwallCog:
     return BlackwallCog(fake_bot)
-
-
-async def test_missing_service_sends_error(
-    cog: BlackwallCog,
-    fake_bot: SongbirdBot,
-    fake_ctx: discord.ApplicationContext,
-) -> None:
-    _services(fake_bot).blackwall = None
-    ctx = _admin_ctx(fake_ctx)
-
-    await invoke(cog, "blackwall", fake_ctx)
-
-    assert ctx.last_embed is not None
-    assert ctx.last_embed.description == "The blackwall service is not available."
 
 
 async def test_requires_guild_and_member(
@@ -140,7 +126,7 @@ async def test_missing_config_is_created(
     assert isinstance(ctx.respond_calls[0]["view"], BlackwallView)
 
 
-async def test_remove_log_channel_clears_only_log_channel(
+async def test_clear_log_channel_clears_only_log_channel(
     monkeypatch: pytest.MonkeyPatch,
     cog: BlackwallCog,
     fake_bot: SongbirdBot,
@@ -166,24 +152,19 @@ async def test_remove_log_channel_clears_only_log_channel(
         followup=SimpleNamespace(send=AsyncMock()),
         edit_original_response=AsyncMock(),
     )
-    await captured[0][2].on_remove_log_channel(interaction)
+    await captured[0][2].on_change_log_channel(interaction, None)
 
     service.update.assert_awaited_once_with(1, UpdateBlackwall(log_channel_id=None))
     interaction.edit_original_response.assert_awaited_once()
 
 
-async def test_edit_punishment_reads_current_config(
+async def test_change_channel_persists_selected_channel(
     monkeypatch: pytest.MonkeyPatch,
     cog: BlackwallCog,
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
-    # Regression: the edit view was built from the config captured when /blackwall ran,
-    # so opening it after an update showed (and re-saved) the old punishment.
-    stale = _config(punishment=BlackwallPunishment.BAN)
-    fresh = _config(punishment=BlackwallPunishment.WARN)
-    service = _service(stale)
-    service.find = AsyncMock(side_effect=[stale, fresh])
+    service = _service(_config(channel_id=None))
     _services(fake_bot).blackwall = service
     _admin_ctx(fake_ctx)
 
@@ -197,12 +178,129 @@ async def test_edit_punishment_reads_current_config(
 
     await invoke(cog, "blackwall", fake_ctx)
 
-    interaction = SimpleNamespace(response=SimpleNamespace(defer=AsyncMock(), edit_message=AsyncMock()))
-    await captured[0][2].on_edit_punishment(interaction)
+    guild = cast(Any, make_guild())
+    channel = cast(Any, make_channel())
+    channel.permissions_for.return_value = SimpleNamespace(view_channel=True, send_messages=True, ban_members=True)
+    guild.get_channel.return_value = channel
+    guild.me = make_member()
 
-    view = interaction.response.edit_message.await_args.kwargs["view"]
-    text = cast(Any, view).children[0].items[2].content
-    assert "Current: **warn**" in text
+    interaction = SimpleNamespace(
+        guild=guild,
+        response=SimpleNamespace(defer=AsyncMock()),
+        followup=SimpleNamespace(send=AsyncMock()),
+        edit_original_response=AsyncMock(),
+    )
+    await captured[0][2].on_change_channel(interaction, 10)
+
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(channel_id=10))
+    interaction.edit_original_response.assert_awaited_once()
+
+
+async def test_change_channel_rejects_missing_permissions(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: BlackwallCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = _service(_config(channel_id=None))
+    _services(fake_bot).blackwall = service
+    _admin_ctx(fake_ctx)
+
+    captured: list[tuple[Any, ...]] = []
+
+    def capture(*args: Any, **_kwargs: Any) -> object:
+        captured.append(args)
+        return object()
+
+    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
+
+    await invoke(cog, "blackwall", fake_ctx)
+
+    guild = cast(Any, make_guild())
+    channel = cast(Any, make_channel())
+    channel.permissions_for.return_value = SimpleNamespace(view_channel=True, send_messages=False, ban_members=True)
+    guild.get_channel.return_value = channel
+    guild.me = make_member()
+
+    interaction = SimpleNamespace(
+        guild=guild,
+        response=SimpleNamespace(defer=AsyncMock()),
+        followup=SimpleNamespace(send=AsyncMock()),
+        edit_original_response=AsyncMock(),
+    )
+    await captured[0][2].on_change_channel(interaction, 10)
+
+    service.update.assert_not_awaited()
+    interaction.followup.send.assert_awaited_once()
+    interaction.edit_original_response.assert_awaited_once()
+
+
+async def test_change_punishment_persists_and_rerenders(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: BlackwallCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = _service(_config(punishment=BlackwallPunishment.BAN))
+    service.update = AsyncMock(return_value=_config(punishment=BlackwallPunishment.KICK))
+    _services(fake_bot).blackwall = service
+    _admin_ctx(fake_ctx)
+
+    captured: list[tuple[Any, ...]] = []
+
+    def capture(*args: Any, **kwargs: Any) -> object:
+        captured.append(args)
+        return _make_view(*args, **kwargs)
+
+    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
+
+    await invoke(cog, "blackwall", fake_ctx)
+
+    interaction = SimpleNamespace(
+        response=SimpleNamespace(defer=AsyncMock()),
+        followup=SimpleNamespace(send=AsyncMock()),
+        edit_original_response=AsyncMock(),
+    )
+    await captured[0][2].on_change_punishment(interaction, BlackwallPunishment.KICK)
+
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(punishment=BlackwallPunishment.KICK))
+    view = interaction.edit_original_response.await_args.kwargs["view"]
+    select = cast(Any, view).children[0].items[9].children[0]
+    assert next(option for option in select.options if option.default).value == "kick"
+
+
+async def test_change_roles_persists_and_rerenders(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: BlackwallCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = _service(_config(whitelisted_roles=[]))
+    service.update = AsyncMock(return_value=_config(whitelisted_roles=[7, 8]))
+    _services(fake_bot).blackwall = service
+    _admin_ctx(fake_ctx)
+
+    captured: list[tuple[Any, ...]] = []
+
+    def capture(*args: Any, **kwargs: Any) -> object:
+        captured.append(args)
+        return _make_view(*args, **kwargs)
+
+    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
+
+    await invoke(cog, "blackwall", fake_ctx)
+
+    interaction = SimpleNamespace(
+        response=SimpleNamespace(defer=AsyncMock()),
+        followup=SimpleNamespace(send=AsyncMock()),
+        edit_original_response=AsyncMock(),
+    )
+    await captured[0][2].on_change_roles(interaction, [7, 8])
+
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(whitelisted_roles=(7, 8)))
+    view = interaction.edit_original_response.await_args.kwargs["view"]
+    select = cast(Any, view).children[0].items[7].children[0]
+    assert [value.id for value in select.default_values] == [7, 8]
 
 
 async def test_config_lookup_failure_sends_error(

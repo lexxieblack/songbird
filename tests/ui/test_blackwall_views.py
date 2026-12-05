@@ -13,8 +13,6 @@ from songbird.db.models.management.blackwall import BlackwallPunishment
 from songbird.ui.views.blackwall import buttons
 from songbird.ui.views.blackwall.__main__ import BlackwallView
 from songbird.ui.views.blackwall.default_warning import BlackwallDefaultWarningView
-from songbird.ui.views.blackwall.edit_punishment import BlackwallEditPunishmentView
-from songbird.ui.views.blackwall.edit_roles import BlackwallEditRolesView
 from songbird.ui.views.blackwall.log import BlackwallLogView
 from tests.ui.fakes import FakeInteraction, as_interaction
 
@@ -36,27 +34,30 @@ def _blackwall_view(settings: Settings, **overrides: Any) -> BlackwallView:
         "roles": [],
         "banned_count": 0,
         "punishment": BlackwallPunishment.BAN,
-        "on_set_channel": _noop,
-        "on_remove_channel": _noop,
-        "on_set_log_channel": _noop,
-        "on_remove_log_channel": _noop,
-        "on_edit_roles": _noop,
-        "on_edit_punishment": _noop,
+        "on_change_channel": _noop,
+        "on_change_log_channel": _noop,
+        "on_change_roles": _noop,
+        "on_change_punishment": _noop,
         "settings": settings,
     }
     return BlackwallView(**{**values, **overrides})
 
 
 async def test_panel_shows_unset_state(settings: Settings) -> None:
-    items = _container(_blackwall_view(settings)).items[2:]
+    container = _container(_blackwall_view(settings))
+    items = container.items[2:]
 
-    assert items[0].items[0].content == "**Channel:** *Not Set*"
-    assert items[0].accessory.label == "Set"
-    assert items[1].items[0].content == "**Log Channel:** *Not Set*"
-    assert items[2].items[0].content == "**Allowed Roles:** *Admins only*"
-    assert items[3].items[0].content == "**Punishment:** Ban"
-    assert items[4].content == "**Trigger Count:** 0"
-    default_button = items[6].children[0]
+    assert container.items[0].items[1].content == "Triggered 0 times"
+    assert items[0].content == "**Blackwall Channel**"
+    assert items[1].children[0].placeholder == "Select channel"
+    assert items[1].children[0].default_values == []
+    assert items[2].content == "**Log Channel**"
+    assert items[3].children[0].default_values == []
+    assert items[4].content == "**Whitelisted Roles**"
+    assert items[5].children[0].default_values == []
+    assert items[6].content == "**Punishment**"
+    assert [option.default for option in items[7].children[0].options] == [False, False, False, True]
+    default_button = items[9].children[0]
     assert default_button.label == "Default Message"
     assert default_button.disabled is True
 
@@ -64,12 +65,10 @@ async def test_panel_shows_unset_state(settings: Settings) -> None:
 async def test_panel_shows_configured_state(settings: Settings) -> None:
     items = _container(_blackwall_view(settings, channel_id=5, log_channel_id=6, roles=[1, 2], banned_count=None)).items[2:]
 
-    assert items[0].items[0].content == "**Channel:** <#5>"
-    assert items[0].accessory.label == "Remove"
-    assert items[1].items[0].content == "**Log Channel:** <#6>"
-    assert items[2].items[0].content == "**Allowed Roles:** <@&1> <@&2>"
-    assert items[4].content == "**Trigger Count:** 0"
-    assert items[6].children[0].disabled is False
+    assert [value.id for value in items[1].children[0].default_values] == [5]
+    assert [value.id for value in items[3].children[0].default_values] == [6]
+    assert [value.id for value in items[5].children[0].default_values] == [1, 2]
+    assert items[9].children[0].disabled is False
 
 
 async def test_panel_includes_gallery_when_configured(settings: Settings) -> None:
@@ -97,43 +96,41 @@ async def test_default_warning_with_image() -> None:
     assert len(container.items) == 8
 
 
-async def test_edit_punishment_lists_all_options_and_current(settings: Settings) -> None:
-    view = BlackwallEditPunishmentView(BlackwallPunishment.WARN, _noop, _noop, settings)
+async def test_punishment_select_lists_all_options(settings: Settings) -> None:
+    items = _container(_blackwall_view(settings)).items[2:]
+    options = items[7].children[0].options
 
-    assert [option.value for option in view.punishment_select.options] == [p.value for p in BlackwallPunishment]
-    text = _container(view).items[2].content
-    assert "Current: **warn**" in text
-
-
-async def test_punishment_select_defers_for_author() -> None:
-    interaction = FakeInteraction()
-
-    await BlackwallEditPunishmentView._on_punishment_select(as_interaction(interaction))
-
-    assert interaction.response.defer_calls == [{}]
+    assert [option.value for option in options] == [punishment.value for punishment in BlackwallPunishment]
 
 
-async def test_punishment_select_ignores_others() -> None:
-    interaction = FakeInteraction(permitted=False)
+async def test_punishment_select_reports_choice(settings: Settings) -> None:
+    calls: list[BlackwallPunishment] = []
 
-    await BlackwallEditPunishmentView._on_punishment_select(as_interaction(interaction))
+    async def on_change(_interaction: discord.Interaction, punishment: BlackwallPunishment) -> None:
+        calls.append(punishment)
 
-    assert interaction.response.defer_calls == []
+    select = _container(_blackwall_view(settings, on_change_punishment=on_change)).items[2:][7].children[0]
+    select._selected_values = ["kick"]
+    select._interaction = SimpleNamespace(data={"values": ["kick"]})
+
+    await select.callback(as_interaction(FakeInteraction()))
+
+    assert calls == [BlackwallPunishment.KICK]
 
 
-async def test_edit_roles_preselects_current(settings: Settings) -> None:
-    view = BlackwallEditRolesView([10, 20], _noop, _noop, settings)
+async def test_punishment_select_ignores_others(settings: Settings) -> None:
+    calls: list[BlackwallPunishment] = []
 
-    values = view.role_select.default_values
-    assert [value.id for value in values] == [10, 20]
+    async def on_change(_interaction: discord.Interaction, punishment: BlackwallPunishment) -> None:
+        calls.append(punishment)
 
+    select = _container(_blackwall_view(settings, on_change_punishment=on_change)).items[2:][7].children[0]
+    select._selected_values = ["kick"]
+    select._interaction = SimpleNamespace(data={"values": ["kick"]})
 
-async def test_role_select_defers_for_author() -> None:
-    interaction = FakeInteraction()
+    await select.callback(as_interaction(FakeInteraction(permitted=False)))
 
-    await BlackwallEditRolesView._on_role_select(as_interaction(interaction))
-
-    assert interaction.response.defer_calls == [{}]
+    assert calls == []
 
 
 async def test_action_button_runs_action_for_author() -> None:

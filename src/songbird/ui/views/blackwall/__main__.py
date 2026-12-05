@@ -1,70 +1,94 @@
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 from discord import (
-    ButtonStyle,
+    ChannelType,
     Color,
+    ComponentType,
     Interaction,
     MediaGalleryItem,
+    SelectDefaultValue,
+    SelectDefaultValueType,
+    SelectOption,
 )
 from discord.ui import (
+    ActionRow,
     DesignerView,
     MediaGallery,
-    Section,
+    Select,
     Separator,
     TextDisplay,
-    ViewItem,
 )
 
 from songbird.config import Settings
 from songbird.db.models.management.blackwall import BlackwallPunishment
 from songbird.ui.custom_components import generate_container
-from songbird.ui.views.blackwall.buttons import ActionButton, ButtonRow
+from songbird.ui.views.blackwall.buttons import ButtonRow
+from songbird.utils.permissions import can_interact
 
 
-def _make_channel_section(
-    channel_id: int | None,
-    on_set: Callable[[Interaction], Any],
-    on_remove: Callable[[Interaction], Any],
-) -> ViewItem[Any]:
-    if channel_id:
-        text = f"<#{channel_id}>"
-        button = ActionButton("Remove", ButtonStyle.danger, on_remove)
-    else:
-        text = "*Not Set*"
-        button = ActionButton("Set", ButtonStyle.success, on_set)
+class ChannelSelect(Select[Any]):
+    def __init__(
+        self,
+        placeholder: str,
+        current: int | None,
+        on_change: Callable[[Interaction, int | None], Any],
+    ) -> None:
+        super().__init__(
+            select_type=ComponentType.channel_select,
+            placeholder=placeholder,
+            min_values=0,
+            max_values=1,
+            channel_types=[ChannelType.text, ChannelType.news],
+            default_values=[SelectDefaultValue(id=current, type=SelectDefaultValueType.channel)] if current else [],
+        )
+        self._on_change = on_change
 
-    return Section(TextDisplay(f"**Channel:** {text}"), accessory=button)
-
-
-def _make_log_channel_section(
-    channel_id: int | None,
-    on_set: Callable[[Interaction], Any],
-    on_remove: Callable[[Interaction], Any],
-) -> ViewItem[Any]:
-    if channel_id:
-        text = f"<#{channel_id}>"
-        button = ActionButton("Remove", ButtonStyle.danger, on_remove)
-    else:
-        text = "*Not Set*"
-        button = ActionButton("Set", ButtonStyle.success, on_set)
-
-    return Section(TextDisplay(f"**Log Channel:** {text}"), accessory=button)
+    async def callback(self, interaction: Interaction) -> None:
+        if await can_interact(interaction):
+            values = self.values or []
+            await self._on_change(interaction, values[0].id if values else None)
 
 
-def _make_roles_section(roles: list[int] | None, on_edit: Callable[[Interaction], Any]) -> ViewItem[Any]:
-    roles_text = " ".join(f"<@&{r}>" for r in roles) if roles else "*Admins only*"
-    button = ActionButton("Edit", ButtonStyle.primary, on_edit)
-    return Section(TextDisplay(f"**Allowed Roles:** {roles_text}"), accessory=button)
+class RolesSelect(Select[Any]):
+    def __init__(self, current: list[int], on_change: Callable[[Interaction, list[int]], Any]) -> None:
+        super().__init__(
+            select_type=ComponentType.role_select,
+            placeholder="Select roles",
+            min_values=0,
+            max_values=25,
+            default_values=[SelectDefaultValue(id=role_id, type=SelectDefaultValueType.role) for role_id in current],
+        )
+        self._on_change = on_change
+
+    async def callback(self, interaction: Interaction) -> None:
+        if await can_interact(interaction):
+            await self._on_change(interaction, [role.id for role in self.values or []])
 
 
-def _make_punishment_section(punishment: BlackwallPunishment, on_edit: Callable[[Interaction], Any]) -> ViewItem[Any]:
-    button = ActionButton("Change", ButtonStyle.primary, on_edit)
-    return Section(TextDisplay(f"**Punishment:** {punishment.value.title()}"), accessory=button)
+class PunishmentSelect(Select[Any]):
+    def __init__(
+        self,
+        current: BlackwallPunishment,
+        on_change: Callable[[Interaction, BlackwallPunishment], Any],
+    ) -> None:
+        super().__init__(
+            placeholder="Select punishment",
+            min_values=1,
+            max_values=1,
+            options=[
+                SelectOption(label=punishment.value.title(), value=punishment.value, default=punishment is current)
+                for punishment in BlackwallPunishment
+            ],
+        )
+        self._on_change = on_change
 
-
-def _make_banned_count_section(banned_count: int | None) -> ViewItem[Any]:
-    return cast(ViewItem[Any], TextDisplay(f"**Trigger Count:** {banned_count}"))
+    async def callback(self, interaction: Interaction) -> None:
+        if not await can_interact(interaction):
+            return
+        values = self.values or []
+        if values:
+            await self._on_change(interaction, BlackwallPunishment(values[0]))
 
 
 class BlackwallView(DesignerView):
@@ -75,12 +99,10 @@ class BlackwallView(DesignerView):
         roles: list[int],
         banned_count: int | None,
         punishment: BlackwallPunishment,
-        on_set_channel: Callable[[Interaction], Any],
-        on_remove_channel: Callable[[Interaction], Any],
-        on_set_log_channel: Callable[[Interaction], Any],
-        on_remove_log_channel: Callable[[Interaction], Any],
-        on_edit_roles: Callable[[Interaction], Any],
-        on_edit_punishment: Callable[[Interaction], Any],
+        on_change_channel: Callable[[Interaction, int | None], Any],
+        on_change_log_channel: Callable[[Interaction, int | None], Any],
+        on_change_roles: Callable[[Interaction, list[int]], Any],
+        on_change_punishment: Callable[[Interaction, BlackwallPunishment], Any],
         settings: Settings,
     ):
         super().__init__(timeout=300)
@@ -93,14 +115,24 @@ class BlackwallView(DesignerView):
 
         components.extend(
             [
-                _make_channel_section(channel_id, on_set_channel, on_remove_channel),
-                _make_log_channel_section(log_channel_id, on_set_log_channel, on_remove_log_channel),
-                _make_roles_section(roles, on_edit_roles),
-                _make_punishment_section(punishment, on_edit_punishment),
-                _make_banned_count_section(banned_count or 0),
+                TextDisplay("**Blackwall Channel**"),
+                ActionRow(ChannelSelect("Select channel", channel_id, on_change_channel)),
+                TextDisplay("**Log Channel**"),
+                ActionRow(ChannelSelect("Select channel", log_channel_id, on_change_log_channel)),
+                TextDisplay("**Whitelisted Roles**"),
+                ActionRow(RolesSelect(roles, on_change_roles)),
+                TextDisplay("**Punishment**"),
+                ActionRow(PunishmentSelect(punishment, on_change_punishment)),
                 Separator(),
                 ButtonRow(settings.blackwall.warning_url, channel_id),
             ]
         )
 
-        self.add_item(generate_container(title="## Blackwall", components=components, color=Color.red()))
+        self.add_item(
+            generate_container(
+                title="## Blackwall Settings",
+                subtitle=f"Triggered {banned_count or 0} times",
+                components=components,
+                color=Color.red(),
+            )
+        )
