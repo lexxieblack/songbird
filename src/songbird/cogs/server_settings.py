@@ -104,7 +104,7 @@ class ServerSettingsCog(BaseCog):
 
             if channel_id is not None and (error := missing_channel_permissions(guild, channel_id, _LOG_PERMISSIONS)):
                 await interaction.followup.send(error, ephemeral=True)
-                await interaction.edit_original_response(view=_render(current, SettingsCategory.MODERATION))
+                await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
                 return
 
             try:
@@ -115,11 +115,11 @@ class ServerSettingsCog(BaseCog):
             except Exception:
                 self.logger.exception("Failed to update log channel", guild_id=guild.id, field=field)
                 await interaction.followup.send("Failed to update the log channel.", ephemeral=True)
-                await interaction.edit_original_response(view=_render(current, SettingsCategory.MODERATION))
+                await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
                 return
 
             current = updated
-            await interaction.edit_original_response(view=_render(current, SettingsCategory.MODERATION))
+            await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
 
         async def on_change_ignored_channels(
             interaction: discord.Interaction,
@@ -137,11 +137,11 @@ class ServerSettingsCog(BaseCog):
             except Exception:
                 self.logger.exception("Failed to update ignored channels", guild_id=guild.id, field=field)
                 await interaction.followup.send("Failed to update the ignored channels.", ephemeral=True)
-                await interaction.edit_original_response(view=_render(current, SettingsCategory.MODERATION))
+                await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
                 return
 
             current = updated
-            await interaction.edit_original_response(view=_render(current, SettingsCategory.MODERATION))
+            await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
 
         async def on_change_auto_roles(interaction: discord.Interaction, role_ids: list[int]) -> None:
             nonlocal current

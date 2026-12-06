@@ -19,14 +19,14 @@ from songbird.utils.permissions import can_interact
 class SettingsCategory(StrEnum):
     OVERVIEW = "overview"
     AI = "ai"
-    MODERATION = "moderation"
+    LOGGING = "logging"
     ROLES = "roles"
 
 
 _CATEGORY_META: dict[SettingsCategory, tuple[str, str, str]] = {
     SettingsCategory.OVERVIEW: ("Overview", "🏠", "Current configuration"),
     SettingsCategory.AI: ("AI", "🤖", "Passive chat behaviour"),
-    SettingsCategory.MODERATION: ("Moderation", "🛡️", "Member, message, and voice logs"),
+    SettingsCategory.LOGGING: ("Logging", "🛡️", "Member, message, and voice logs"),
     SettingsCategory.ROLES: ("Roles", "🎭", "Roles for new members"),
 }
 
@@ -166,7 +166,7 @@ class ServerSettingsView(DesignerView):
                         f"Replies: {_on_off(settings.ai.reply_enabled)}"
                     ),
                     TextDisplay(
-                        f"**Moderation logs**\n"
+                        f"**Logging**\n"
                         f"-# Member: {_channel(settings.logging.member_log_channel_id)} · "
                         f"Messages: {_channel(settings.logging.message_log_channel_id)} · "
                         f"Voice: {_channel(settings.logging.voice_log_channel_id)}{ignored}"
@@ -196,7 +196,7 @@ class ServerSettingsView(DesignerView):
                     TextDisplay("-# These settings only affect passive guild chat. DMs and slash commands are unaffected."),
                 ]
             )
-        elif category is SettingsCategory.MODERATION:
+        elif category is SettingsCategory.LOGGING:
             components.extend(
                 [
                     TextDisplay("**Member log**\n-# Joins, leaves, and bans."),

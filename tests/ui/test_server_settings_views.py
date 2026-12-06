@@ -96,7 +96,7 @@ async def test_ai_category_shows_off_state() -> None:
     assert items[1].accessory.style is discord.ButtonStyle.danger
 
 
-async def test_moderation_category_shows_channel_and_ignore_pickers() -> None:
+async def test_logging_category_shows_channel_and_ignore_pickers() -> None:
     settings = ServerSettings(
         logging=LoggingSettings(
             member_log_channel_id=1,
@@ -106,7 +106,7 @@ async def test_moderation_category_shows_channel_and_ignore_pickers() -> None:
             voice_log_ignored_channel_ids=[6, 7],
         )
     )
-    items = _container(_view(settings, SettingsCategory.MODERATION)).items[2:]
+    items = _container(_view(settings, SettingsCategory.LOGGING)).items[2:]
 
     channel_defaults = [
         items[index].children[0].default_values[0].id if items[index].children[0].default_values else None for index in (1, 3, 7)
@@ -126,7 +126,7 @@ async def test_deleted_channels_are_dropped_from_ignore_defaults() -> None:
             voice_log_ignored_channel_ids=[],
         )
     )
-    items = _container(_view(settings, SettingsCategory.MODERATION, guild=_guild(missing_channels=(6,), me=_me()))).items[2:]
+    items = _container(_view(settings, SettingsCategory.LOGGING, guild=_guild(missing_channels=(6,), me=_me()))).items[2:]
 
     ignored_message = [value.id for value in items[5].children[0].default_values]
 
@@ -136,7 +136,7 @@ async def test_deleted_channels_are_dropped_from_ignore_defaults() -> None:
 async def test_category_select_lists_all_categories() -> None:
     select = cast(Any, _view().children[1]).children[0]
 
-    assert [option.value for option in select.options] == ["overview", "ai", "moderation", "roles"]
+    assert [option.value for option in select.options] == ["overview", "ai", "logging", "roles"]
     assert [option.default for option in select.options] == [False, True, False, False]
 
 
@@ -231,7 +231,7 @@ async def test_channel_select_reports_the_channel() -> None:
     async def on_change_log_channel(_interaction: discord.Interaction, field: str, channel_id: int | None) -> None:
         calls.append((field, channel_id))
 
-    items = _container(_view(category=SettingsCategory.MODERATION, on_change_log_channel=on_change_log_channel)).items[2:]
+    items = _container(_view(category=SettingsCategory.LOGGING, on_change_log_channel=on_change_log_channel)).items[2:]
     select = items[1].children[0]
 
     await select._on_change(as_interaction(FakeInteraction()), 99)
@@ -245,7 +245,7 @@ async def test_ignored_channel_select_reports_the_field_and_channels() -> None:
     async def on_change_ignored_channels(_interaction: discord.Interaction, field: str, channel_ids: list[int]) -> None:
         calls.append((field, channel_ids))
 
-    items = _container(_view(category=SettingsCategory.MODERATION, on_change_ignored_channels=on_change_ignored_channels)).items[2:]
+    items = _container(_view(category=SettingsCategory.LOGGING, on_change_ignored_channels=on_change_ignored_channels)).items[2:]
     select = items[5].children[0]
 
     await select._on_change(as_interaction(FakeInteraction()), [5, 6])
@@ -260,9 +260,9 @@ async def test_category_select_reports_the_category() -> None:
         calls.append(category)
 
     select = cast(Any, _view(on_select_category=on_select_category).children[1]).children[0]
-    select._selected_values = ["moderation"]
-    select._interaction = SimpleNamespace(data={"values": ["moderation"]})
+    select._selected_values = ["logging"]
+    select._interaction = SimpleNamespace(data={"values": ["logging"]})
 
     await select.callback(as_interaction(FakeInteraction()))
 
-    assert calls == [SettingsCategory.MODERATION]
+    assert calls == [SettingsCategory.LOGGING]
