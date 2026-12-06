@@ -19,6 +19,8 @@ from songbird.db.repositories.management.user_ban import UserBanRepository
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
 from songbird.db.repositories.registry.guild_settings import GuildSettingsRepository
+from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
+from songbird.db.repositories.registry.guild_settings_logging import GuildSettingsLoggingRepository
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,8 @@ class Repositories:
     session: AsyncSession
     guilds: GuildRepository
     guild_settings: GuildSettingsRepository
+    guild_settings_ai: GuildSettingsAIRepository
+    guild_settings_logging: GuildSettingsLoggingRepository
     users: BotUserRepository
     profiles: UserProfileRepository
     conversations: ConversationRepository
@@ -43,6 +47,8 @@ def make_repositories(session: AsyncSession) -> Repositories:
         session=session,
         guilds=GuildRepository(session),
         guild_settings=GuildSettingsRepository(session),
+        guild_settings_ai=GuildSettingsAIRepository(session),
+        guild_settings_logging=GuildSettingsLoggingRepository(session),
         users=BotUserRepository(session),
         profiles=UserProfileRepository(session),
         conversations=ConversationRepository(session),

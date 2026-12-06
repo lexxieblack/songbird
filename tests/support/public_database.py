@@ -22,6 +22,8 @@ PUBLIC_TABLE_NAMES = (
     "user_profile",
     "bot_user",
     "guild_settings",
+    "guild_settings_ai",
+    "guild_settings_logging",
     "guild",
 )
 

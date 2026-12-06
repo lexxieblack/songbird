@@ -32,6 +32,8 @@ def test_constructor_sets_intents_and_owner(bot: SongbirdBot, settings: Settings
     assert bot.intents.messages is True
     assert bot.intents.message_content is True
     assert bot.intents.guilds is True
+    assert bot.intents.moderation is True
+    assert bot.intents.voice_states is True
     assert bot.intents.presences is False
     assert bot.intents.reactions is False
     assert bot.default_command_integration_types == {

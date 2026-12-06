@@ -4,15 +4,19 @@ from typing import TYPE_CHECKING, Any
 from discord import (
     AppEmoji,
     ButtonStyle,
+    ChannelType,
     Color,
+    ComponentType,
     Forbidden,
     GuildEmoji,
     Interaction,
     NotFound,
     PartialEmoji,
+    SelectDefaultValue,
+    SelectDefaultValueType,
     SeparatorSpacingSize,
 )
-from discord.ui import ActionRow, BaseView, Button, Container, DesignerView, Section, TextDisplay, ViewItem
+from discord.ui import ActionRow, BaseView, Button, Container, DesignerView, Section, Select, TextDisplay, ViewItem
 
 from songbird.utils import emojis
 from songbird.utils.constants import SColor, Text
@@ -57,12 +61,43 @@ class SupportRow(ActionRow[Any]):
             self.add_item(Button(label=link.label, url=link.url, style=ButtonStyle.url))
 
 
-class DeleteButton(Button[Any]):
-    def __init__(self) -> None:
-        super().__init__(label=Text.EMOJI_X)
+class ChannelSelect(Select[Any]):
+    """Shared text/news/thread channel picker with a clearable value."""
+
+    def __init__(
+        self,
+        placeholder: str,
+        current: int | None,
+        on_change: Callable[[Interaction, int | None], Any],
+        *,
+        channel_types: Sequence[ChannelType] | None = None,
+        min_values: int = 0,
+        author_id: int | None = None,
+    ) -> None:
+        super().__init__(
+            select_type=ComponentType.channel_select,
+            placeholder=placeholder,
+            min_values=min_values,
+            max_values=1,
+            channel_types=list(channel_types or [ChannelType.text, ChannelType.news]),
+            default_values=[SelectDefaultValue(id=current, type=SelectDefaultValueType.channel)] if current else [],
+        )
+        self._on_change = on_change
+        self._author_id = author_id
 
     async def callback(self, interaction: Interaction) -> None:
-        if not await can_interact(interaction):
+        if await can_interact(interaction, self._author_id):
+            values = self.values or []
+            await self._on_change(interaction, values[0].id if values else None)
+
+
+class DeleteButton(Button[Any]):
+    def __init__(self, author_id: int | None = None) -> None:
+        super().__init__(label=Text.EMOJI_X)
+        self._author_id = author_id
+
+    async def callback(self, interaction: Interaction) -> None:
+        if not await can_interact(interaction, self._author_id):
             return
         await interaction.response.defer()
         await _delete_interaction_message(interaction)
@@ -117,10 +152,11 @@ def generate_container(
     components: Sequence[ViewItem[Any]],
     subtitle: str | None = None,
     color: Color = SColor.SONGBIRD,
+    delete_author_id: int | None = None,
 ) -> Container[Any]:
     container: Container[Any] = Container(color=color)
 
-    header: Section[Any] = Section(TextDisplay(title), accessory=DeleteButton())
+    header: Section[Any] = Section(TextDisplay(title), accessory=DeleteButton(delete_author_id))
     if subtitle:
         header.add_text(subtitle)
 
@@ -157,6 +193,41 @@ def generate_back_container(
         container.add_item(component)
 
     return container
+
+
+class ToggleButton(Button[Any]):
+    def __init__(
+        self,
+        enabled: bool,
+        on_change: Callable[[Interaction, bool], Any],
+        *,
+        author_id: int | None = None,
+    ) -> None:
+        super().__init__(
+            label="On" if enabled else "Off",
+            style=ButtonStyle.success if enabled else ButtonStyle.danger,
+        )
+        self._enabled = enabled
+        self._on_change = on_change
+        self._author_id = author_id
+
+    async def callback(self, interaction: Interaction) -> None:
+        if await can_interact(interaction, self._author_id):
+            await self._on_change(interaction, not self._enabled)
+
+
+def toggle_section(
+    label: str,
+    description: str,
+    enabled: bool,
+    on_change: Callable[[Interaction, bool], Any],
+    *,
+    author_id: int | None = None,
+) -> Section[Any]:
+    return Section(
+        TextDisplay(f"**{label}**\n{description}"),
+        accessory=ToggleButton(enabled, on_change, author_id=author_id),
+    )
 
 
 class _ConfirmActionButton(Button[Any]):

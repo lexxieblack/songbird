@@ -11,6 +11,8 @@ pytestmark = pytest.mark.db
 TRIGGERS = {
     "guild_set_updated_at",
     "guild_settings_set_updated_at",
+    "guild_settings_ai_set_updated_at",
+    "guild_settings_logging_set_updated_at",
     "user_profile_set_updated_at",
     "blackwall_set_updated_at",
     "bot_settings_set_updated_at",

@@ -331,7 +331,7 @@ def test_missing_channel_permissions_rejects_non_text_channel(cog: BlackwallCog)
 
     error = cog._missing_channel_permissions(guild, 10, ["view_channel"])
 
-    assert error == "The configured channel <#10> is not a text channel."
+    assert error == "The configured channel <#10> is not a text, news, or thread channel."
 
 
 def test_missing_channel_permissions_lists_missing(cog: BlackwallCog) -> None:

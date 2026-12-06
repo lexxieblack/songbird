@@ -27,6 +27,7 @@ _CATEGORY_BY_COG: dict[str, CategoryDef] = {
     "LLMCog": CategoryDef(label="LLM", emoji="🤖", description="AI-powered language model commands"),
     "BotCog": CategoryDef(label="Bot", emoji="ℹ️", description="General bot information and feedback"),
     "BlackwallCog": CategoryDef(label="Moderation", emoji="🛡️", description="Server configuration and moderation commands"),
+    "ServerSettingsCog": CategoryDef(label="Settings", emoji="⚙️", description="Server configuration"),
 }
 # Owner-only cogs are never listed, not even for the owner: there is nothing to browse.
 _HIDDEN_COGS = frozenset({"ManagementCog"})
@@ -50,6 +51,7 @@ _EMOJI: dict[str, str] = {
     "help": "❓",
     "convert": "💱",
     "export": "📤",
+    "server-settings": "⚙️",
 }
 
 # Hints the registry cannot know. Usage, options and descriptions are generated.
@@ -71,6 +73,7 @@ _NOTES: dict[str, str] = {
     ),
     "summary": "Paste long text or a URL and get a short version back.",
     "export": "Sends your conversation as a JSON file, visible only to you.",
+    "server-settings": "Server admins only. Configure passive AI chat and moderation log channels.",
 }
 
 _EXAMPLES: dict[str, list[str]] = {

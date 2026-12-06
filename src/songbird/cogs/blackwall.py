@@ -9,6 +9,7 @@ from songbird.config import Settings
 from songbird.db.models.management.blackwall import Blackwall, BlackwallPunishment, UpdateBlackwall
 from songbird.ui.views.blackwall.__main__ import BlackwallView
 from songbird.utils.logging import get_logger
+from songbird.utils.permissions import missing_channel_permissions
 
 logger = get_logger(__name__)
 
@@ -25,16 +26,7 @@ class BlackwallCog(BaseCog):
         super().__init__(bot)
 
     def _missing_channel_permissions(self, guild: discord.Guild, channel_id: int, required: list[str]) -> str | None:
-        channel = guild.get_channel(channel_id)
-        if not isinstance(channel, discord.TextChannel):
-            return f"The configured channel <#{channel_id}> is not a text channel."
-
-        perms = channel.permissions_for(guild.me)
-        missing = [p for p in required if not getattr(perms, p)]
-        if missing:
-            names = ", ".join(p.replace("_", " ").title() for p in missing)
-            return f"The bot is missing required permissions in <#{channel_id}>: {names}. Grant them and try again."
-        return None
+        return missing_channel_permissions(guild, channel_id, required)
 
     @discord.slash_command(
         name="blackwall",

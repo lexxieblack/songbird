@@ -7,13 +7,14 @@ the only place a caller meets a plain fake as a real py-cord type.
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.config import Settings
+from songbird.models.server_settings import ServerSettings
 from songbird.utils.logging import get_logger
 
 
@@ -61,6 +62,9 @@ def make_message(**overrides: Any) -> discord.Message:
     overrides.setdefault("attachments", [])
     overrides.setdefault("content", "")
     overrides.setdefault("embeds", [])
+    overrides.setdefault("stickers", [])
+    overrides.setdefault("webhook_id", None)
+    overrides.setdefault("edited_at", None)
     return cast(discord.Message, MagicMock(spec=discord.Message, **overrides))
 
 
@@ -110,6 +114,13 @@ class FakeBot:
             guilds=None,
             chat=None,
             profiles=None,
+            server_settings=SimpleNamespace(
+                get=AsyncMock(return_value=ServerSettings()),
+                ensure=AsyncMock(return_value=ServerSettings()),
+                update_ai=AsyncMock(return_value=ServerSettings()),
+                update_logging=AsyncMock(return_value=ServerSettings()),
+                clear_log_channel=AsyncMock(return_value=None),
+            ),
             feedback=None,
             db=None,
             llm=None,
@@ -154,6 +165,9 @@ class FakeBot:
 
     def get_channel(self, _channel_id: int) -> None:
         return None
+
+    def get_guild(self, _guild_id: int) -> object:
+        return SimpleNamespace()
 
     def message_owner(self, _message: str) -> None:
         return None

@@ -7,6 +7,7 @@ import pytest
 def _reset_module_state() -> Iterator[None]:
     yield
     from songbird.listeners import blackwall, link_fixer
+    from songbird.listeners import logging as logging_listener
     from songbird.utils import prompts
     from songbird.utils.fonts import pick_font
 
@@ -15,3 +16,4 @@ def _reset_module_state() -> Iterator[None]:
     link_fixer.CACHED_MESSAGES.clear()
     link_fixer.unload_fix()
     blackwall._warn_cooldown.clear()
+    logging_listener._BANNED.clear()

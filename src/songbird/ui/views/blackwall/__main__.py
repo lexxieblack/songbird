@@ -2,7 +2,6 @@ from collections.abc import Callable
 from typing import Any
 
 from discord import (
-    ChannelType,
     Color,
     ComponentType,
     Interaction,
@@ -22,32 +21,9 @@ from discord.ui import (
 
 from songbird.config import Settings
 from songbird.db.models.management.blackwall import BlackwallPunishment
-from songbird.ui.custom_components import generate_container
+from songbird.ui.custom_components import ChannelSelect, generate_container
 from songbird.ui.views.blackwall.buttons import ButtonRow
 from songbird.utils.permissions import can_interact
-
-
-class ChannelSelect(Select[Any]):
-    def __init__(
-        self,
-        placeholder: str,
-        current: int | None,
-        on_change: Callable[[Interaction, int | None], Any],
-    ) -> None:
-        super().__init__(
-            select_type=ComponentType.channel_select,
-            placeholder=placeholder,
-            min_values=0,
-            max_values=1,
-            channel_types=[ChannelType.text, ChannelType.news],
-            default_values=[SelectDefaultValue(id=current, type=SelectDefaultValueType.channel)] if current else [],
-        )
-        self._on_change = on_change
-
-    async def callback(self, interaction: Interaction) -> None:
-        if await can_interact(interaction):
-            values = self.values or []
-            await self._on_change(interaction, values[0].id if values else None)
 
 
 class RolesSelect(Select[Any]):

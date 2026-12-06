@@ -46,6 +46,8 @@ class SongbirdBot(discord.Bot):
         intents.typing = True
         intents.message_content = True
         intents.guilds = True
+        intents.moderation = True
+        intents.voice_states = True
 
         # Initialise parent class with intents
         debug_guilds = [settings.bot.debug_guild_id] if settings.bot.debug_guild_id else None

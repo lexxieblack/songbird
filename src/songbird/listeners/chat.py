@@ -10,7 +10,23 @@ from songbird.utils.logging import get_logger
 logger = get_logger(__name__)
 
 
-async def _is_message_relevant(bot: SongbirdBot, message: Message) -> bool:
+async def _resolve_reference(message: Message) -> Message | DeletedReferencedMessage | None:
+    if not message.reference:
+        return None
+
+    referred_message = message.reference.resolved
+    if referred_message is None and message.reference.message_id is not None:
+        # Not in the cache (e.g. the bot restarted); fetch it so the reply is not silently lost.
+        with suppress(HTTPException):
+            referred_message = await message.channel.fetch_message(message.reference.message_id)
+    return referred_message
+
+
+async def _is_message_relevant(
+    bot: SongbirdBot,
+    message: Message,
+    reference: Message | DeletedReferencedMessage | None,
+) -> bool:
     if message.author.bot or not message.content:
         # Ignore own messages and empty messages
         return False
@@ -21,26 +37,33 @@ async def _is_message_relevant(bot: SongbirdBot, message: Message) -> bool:
     if is_dm:
         return not await bot.services.management.is_user_banned(message.author.id)
 
-    if is_guild and bot.user and bot.user in message.mentions:
-        if message.guild is None:
-            return False
-        if await bot.services.management.is_guild_banned(message.guild.id):
-            await message.guild.leave()
-            return False
-        return not await bot.services.management.is_user_banned(message.author.id)
+    if not is_guild or message.guild is None or bot.user is None:
+        return False
 
-    return False
+    mentioned = bot.user in message.mentions
+    is_reply_to_bot = isinstance(reference, Message) and reference.author.id == bot.user.id
+    if not mentioned and not is_reply_to_bot:
+        return False
+
+    if await bot.services.management.is_guild_banned(message.guild.id):
+        await message.guild.leave()
+        return False
+    if await bot.services.management.is_user_banned(message.author.id):
+        return False
+
+    settings = await bot.services.server_settings.get(message.guild.id)
+    if mentioned and settings.ai.mention_enabled:
+        return True
+    return is_reply_to_bot and settings.ai.reply_enabled
 
 
-async def _get_reply_context(message: Message, user_message: str) -> str:
+async def _get_reply_context(
+    message: Message,
+    user_message: str,
+    referred_message: Message | DeletedReferencedMessage | None,
+) -> str:
     if not message.reference:
         return user_message
-
-    referred_message = message.reference.resolved
-    if referred_message is None and message.reference.message_id is not None:
-        # Not in the cache (e.g. the bot restarted); fetch it so the reply is not silently lost.
-        with suppress(HTTPException):
-            referred_message = await message.channel.fetch_message(message.reference.message_id)
 
     user_message = (
         f"Message from {message.author.display_name} (ID: {message.author.id}, Username: {message.author.name}):"
@@ -121,7 +144,8 @@ async def _handle_guild_message(bot: SongbirdBot, message: Message, user_message
 def load_chat(bot: SongbirdBot) -> None:
     @bot.listen()
     async def on_message(message: Message) -> None:
-        if not await _is_message_relevant(bot, message):
+        reference = await _resolve_reference(message)
+        if not await _is_message_relevant(bot, message, reference):
             return
 
         logger.info("Message received", user_id=message.author.id, username=message.author.name, content=message.content)
@@ -131,7 +155,7 @@ def load_chat(bot: SongbirdBot) -> None:
             user_message = user_message.replace(f"<@{bot.user.id}>", bot.user.display_name)
             user_message = user_message.replace(f"<@!{bot.user.id}>", bot.user.display_name)
 
-        user_message = await _get_reply_context(message, user_message)
+        user_message = await _get_reply_context(message, user_message, reference)
 
         if isinstance(message.channel, DMChannel):
             response = await _handle_dm_message(bot, message, user_message)

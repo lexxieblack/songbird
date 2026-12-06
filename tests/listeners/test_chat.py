@@ -11,6 +11,7 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.listeners import chat
+from songbird.models.server_settings import AISettings, ServerSettings
 from tests.support.discord import make_channel, make_guild, make_member, make_message
 
 pytestmark = pytest.mark.discord
@@ -43,6 +44,21 @@ def _management(
             is_user_banned=AsyncMock(return_value=user_banned),
             is_guild_banned=AsyncMock(return_value=guild_banned),
         ),
+    )
+
+
+def _server_settings(
+    bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    mention: bool = True,
+    reply: bool = True,
+) -> None:
+    settings = ServerSettings(ai=AISettings(mention_enabled=mention, reply_enabled=reply))
+    monkeypatch.setattr(
+        bot.services,
+        "server_settings",
+        SimpleNamespace(get=AsyncMock(return_value=settings)),
     )
 
 
@@ -173,6 +189,87 @@ async def test_guild_message_mentioning_bot_gets_guild_chat(fake_bot: SongbirdBo
     assert send.await_args.args == ("a reply",)
 
 
+def _reply_to(message: discord.Message, author_id: int) -> None:
+    referenced = make_message(content="the bot's message")
+    referenced.author = make_member(id=author_id)
+    cast(Any, message).reference = SimpleNamespace(resolved=referenced, message_id=99)
+
+
+async def test_mention_toggle_off_ignores_mentions(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch, mention=False, reply=True)
+    message, _, send = _guild_message("hello", mentions=[fake_bot.user])
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    handler.reply.assert_not_awaited()
+    send.assert_not_awaited()
+
+
+async def test_reply_to_bot_works_without_a_mention(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch, mention=False, reply=True)
+    message, _, send = _guild_message("hello")
+    assert fake_bot.user is not None
+    _reply_to(message, fake_bot.user.id)
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    handler.reply.assert_awaited_once()
+    send.assert_awaited_once()
+
+
+async def test_reply_toggle_off_ignores_replies(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch, mention=True, reply=False)
+    message, _, send = _guild_message("hello")
+    assert fake_bot.user is not None
+    _reply_to(message, fake_bot.user.id)
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    handler.reply.assert_not_awaited()
+    send.assert_not_awaited()
+
+
+async def test_reply_to_another_user_is_not_a_bot_reply(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch, mention=False, reply=True)
+    message, _, send = _guild_message("hello")
+    _reply_to(message, 999)
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    handler.reply.assert_not_awaited()
+    send.assert_not_awaited()
+
+
+async def test_mention_still_works_when_reply_toggle_is_off(
+    fake_bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch, mention=True, reply=False)
+    message, _, send = _guild_message("hello", mentions=[fake_bot.user])
+    assert fake_bot.user is not None
+    _reply_to(message, fake_bot.user.id)
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    handler.reply.assert_awaited_once()
+    send.assert_awaited_once()
+
+
 async def test_mention_is_replaced_with_bot_display_name(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch)
@@ -250,14 +347,14 @@ async def test_other_channel_types_are_ignored(fake_bot: SongbirdBot, channel_cl
         channel=MagicMock(spec=channel_cls),
     )
 
-    assert await chat._is_message_relevant(fake_bot, message) is False
+    assert await chat._is_message_relevant(fake_bot, message, None) is False
 
 
 async def test_reply_context_without_reference_is_unchanged() -> None:
     message = make_message()
     message.reference = None
 
-    assert await chat._get_reply_context(message, "hello") == "hello"
+    assert await chat._get_reply_context(message, "hello", None) == "hello"
 
 
 async def test_reply_context_includes_referenced_message() -> None:
@@ -272,7 +369,7 @@ async def test_reply_context_includes_referenced_message() -> None:
 
     message = make_message(author=author, reference=SimpleNamespace(resolved=referenced, message_id=99))
 
-    text = await chat._get_reply_context(message, "current")
+    text = await chat._get_reply_context(message, "current", referenced)
 
     assert "<message>current</message>" in text
     assert "<reply_message>original</reply_message>" in text
@@ -281,12 +378,13 @@ async def test_reply_context_includes_referenced_message() -> None:
 
 
 async def test_reply_context_notes_deleted_message() -> None:
+    deleted = MagicMock(spec=discord.DeletedReferencedMessage)
     message = make_message(
         author=make_member(),
-        reference=SimpleNamespace(resolved=MagicMock(spec=discord.DeletedReferencedMessage), message_id=99),
+        reference=SimpleNamespace(resolved=deleted, message_id=99),
     )
 
-    assert (await chat._get_reply_context(message, "current")).endswith("In reply to a deleted message")
+    assert (await chat._get_reply_context(message, "current", deleted)).endswith("In reply to a deleted message")
 
 
 async def test_reply_context_fetches_uncached_reference() -> None:
@@ -304,7 +402,8 @@ async def test_reply_context_fetches_uncached_reference() -> None:
     message.reference = SimpleNamespace(resolved=None, message_id=99)
     message.channel = SimpleNamespace(fetch_message=AsyncMock(return_value=referenced))
 
-    text = await chat._get_reply_context(message, "current")
+    reference = await chat._resolve_reference(message)
+    text = await chat._get_reply_context(message, "current", reference)
 
     message.channel.fetch_message.assert_awaited_once_with(99)
     assert "<reply_message>original</reply_message>" in text
@@ -315,4 +414,8 @@ async def test_reply_context_marks_unavailable_reference() -> None:
     message.reference = SimpleNamespace(resolved=None, message_id=99)
     message.channel = SimpleNamespace(fetch_message=AsyncMock(side_effect=discord.NotFound(MagicMock(), "gone")))
 
-    assert (await chat._get_reply_context(message, "current")).endswith("In reply to a message that is no longer available")
+    reference = await chat._resolve_reference(message)
+
+    assert (await chat._get_reply_context(message, "current", reference)).endswith(
+        "In reply to a message that is no longer available"
+    )

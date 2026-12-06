@@ -9,12 +9,24 @@ from songbird.db.models.base import metadata
 from songbird.db.models.registry.bot_user import BotUser, bot_user_table
 from songbird.db.models.registry.guild import Guild, guild_table
 from songbird.db.models.registry.guild_settings import GuildSettings, UpdateGuildSettings, guild_settings_table
+from songbird.db.models.registry.guild_settings_ai import (
+    GuildSettingsAI,
+    UpdateGuildSettingsAI,
+    guild_settings_ai_table,
+)
+from songbird.db.models.registry.guild_settings_logging import (
+    GuildSettingsLogging,
+    UpdateGuildSettingsLogging,
+    guild_settings_logging_table,
+)
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
-TABLES = (guild_table, guild_settings_table, bot_user_table)
+TABLES = (guild_table, guild_settings_table, guild_settings_ai_table, guild_settings_logging_table, bot_user_table)
 EXPECTED_TABLES = {
     "guild",
     "guild_settings",
+    "guild_settings_ai",
+    "guild_settings_logging",
     "bot_user",
     "user_profile",
     "conversation",
@@ -69,16 +81,61 @@ def test_bot_user_table_shape() -> None:
     assert {index.name for index in bot_user_table.indexes} == {"bot_user_last_seen_at_idx"}
 
 
-def test_update_guild_settings_validates_fields() -> None:
-    patch = UpdateGuildSettings(locale="sv", log_channel_id=None)
+def test_guild_settings_ai_shape() -> None:
+    assert set(guild_settings_ai_table.columns.keys()) == {
+        "guild_id",
+        "mention_enabled",
+        "reply_enabled",
+        "created_at",
+        "updated_at",
+    }
+    foreign_key = next(iter(guild_settings_ai_table.c.guild_id.foreign_keys))
+    assert foreign_key.target_fullname == "guild.guild_id"
+    assert foreign_key.ondelete == "CASCADE"
 
-    assert patch.model_dump(exclude_unset=True) == {"locale": "sv", "log_channel_id": None}
+
+def test_guild_settings_logging_shape() -> None:
+    assert set(guild_settings_logging_table.columns.keys()) == {
+        "guild_id",
+        "member_log_channel_id",
+        "message_log_channel_id",
+        "voice_log_channel_id",
+        "created_at",
+        "updated_at",
+    }
+    foreign_key = next(iter(guild_settings_logging_table.c.guild_id.foreign_keys))
+    assert foreign_key.target_fullname == "guild.guild_id"
+    assert foreign_key.ondelete == "CASCADE"
+
+
+def test_update_guild_settings_validates_fields() -> None:
+    patch = UpdateGuildSettings(locale="sv")
+
+    assert patch.model_dump(exclude_unset=True) == {"locale": "sv"}
     with pytest.raises(ValidationError):
         UpdateGuildSettings(created_at=NOW)  # type: ignore[call-arg]
     with pytest.raises(ValidationError):
         UpdateGuildSettings(locale=None)
     with pytest.raises(ValidationError):
         UpdateGuildSettings(timezone=None)
+
+
+def test_update_guild_settings_ai_validates_fields() -> None:
+    patch = UpdateGuildSettingsAI(mention_enabled=False)
+
+    assert patch.model_dump(exclude_unset=True) == {"mention_enabled": False}
+    with pytest.raises(ValidationError):
+        UpdateGuildSettingsAI()
+    with pytest.raises(ValidationError):
+        UpdateGuildSettingsAI(mention_enabled=None)
+
+
+def test_update_guild_settings_logging_validates_fields() -> None:
+    patch = UpdateGuildSettingsLogging(member_log_channel_id=None)
+
+    assert patch.model_dump(exclude_unset=True) == {"member_log_channel_id": None}
+    with pytest.raises(ValidationError):
+        UpdateGuildSettingsLogging()
 
 
 def test_registry_models_validate_rows() -> None:
@@ -88,7 +145,25 @@ def test_registry_models_validate_rows() -> None:
             "guild_id": 1,
             "locale": "en",
             "timezone": "UTC",
-            "log_channel_id": None,
+            "created_at": NOW,
+            "updated_at": NOW,
+        }
+    )
+    ai = GuildSettingsAI.model_validate(
+        {
+            "guild_id": 1,
+            "mention_enabled": True,
+            "reply_enabled": False,
+            "created_at": NOW,
+            "updated_at": NOW,
+        }
+    )
+    logging = GuildSettingsLogging.model_validate(
+        {
+            "guild_id": 1,
+            "member_log_channel_id": None,
+            "message_log_channel_id": 2,
+            "voice_log_channel_id": None,
             "created_at": NOW,
             "updated_at": NOW,
         }
@@ -97,4 +172,6 @@ def test_registry_models_validate_rows() -> None:
 
     assert guild.left_at is None
     assert settings.locale == "en"
+    assert ai.reply_enabled is False
+    assert logging.message_log_channel_id == 2
     assert user.user_id == 2

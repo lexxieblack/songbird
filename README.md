@@ -12,7 +12,7 @@ A Discord bot that embodies the persona of **Song So Mi (Songbird)** from Cyberp
 ## Features
 
 ### AI Chat (`/chat`)
-Conversational AI driven by Google Gemini, with per-user conversation memory stored in PostgreSQL. The bot roleplays Songbird's personality — dry, sarcastic, intelligent, and refreshingly unfiltered. Chat via slash commands, DMs, or @mention the bot in any server.
+Conversational AI driven by Google Gemini, with per-user conversation memory stored in PostgreSQL. The bot roleplays Songbird's personality — dry, sarcastic, intelligent, and refreshingly unfiltered. Chat via slash commands, DMs, @mention the bot in any server, or reply to one of its messages. Server admins can toggle mention and reply responses independently with `/server-settings`.
 
 ### Quick Chat (`/quickchat`)
 One-off AI queries with Google Search grounding — no context, no history saved.
@@ -60,6 +60,9 @@ Send feedback through a modal — creates a forum thread for follow-up discussio
 ### Blackwall (`/blackwall`, server admins)
 Configure the current channel as a honeypot for unauthorised bots. Non-whitelisted members who post there are logged, warned, kicked or banned depending on the configured punishment, and the triggering message is deleted.
 
+### Server settings (`/server-settings`, server admins)
+Configure passive AI chat and moderation logs for one server. AI mentions and replies can be toggled independently. Separate log channels can be set for member joins/leaves, deleted/edited messages, and voice joins/leaves/moves; setting a channel enables that log, and clearing it disables the log. Logs are posted as embeds and are not stored in Songbird's database.
+
 ### Moderation (bot owner)
 `/ban-user`, `/unban-user`, `/list-user-bans`, `/ban-guild`, `/unban-guild`, `/list-guild-bans` — ban enforcement also removes the banned user's or guild's stored conversation data.
 
@@ -89,6 +92,7 @@ Configure the current channel as a honeypot for unauthorised bots. Non-whitelist
 | `/support` | Tip jar for API and hosting costs |
 | `/feedback` | Send feedback |
 | `/blackwall` | Configure a honeypot channel (server admins) |
+| `/server-settings` | Configure passive AI chat and moderation logs (server admins) |
 | `/ban-user`, `/unban-user`, `/list-user-bans` | Bot-owner user moderation |
 | `/ban-guild`, `/unban-guild`, `/list-guild-bans` | Bot-owner server moderation |
 | `/bot-settings` | Bot-owner status and custom status message |
