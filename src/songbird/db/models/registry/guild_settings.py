@@ -18,7 +18,6 @@ guild_settings_table = Table(
     ),
     Column("locale", Text, nullable=False, server_default="en"),
     Column("timezone", Text, nullable=False, server_default="UTC"),
-    Column("log_channel_id", BigInteger, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     PrimaryKeyConstraint("guild_id", name="guild_settings_pkey"),
@@ -29,7 +28,6 @@ class GuildSettings(BaseDBModel):
     guild_id: int
     locale: str
     timezone: str
-    log_channel_id: int | None
     created_at: datetime
     updated_at: datetime
 
@@ -37,7 +35,6 @@ class GuildSettings(BaseDBModel):
 class UpdateGuildSettings(BaseRequestModel):
     locale: str | None = None
     timezone: str | None = None
-    log_channel_id: int | None = None
 
     @model_validator(mode="after")
     def _required_strings_cannot_be_null(self) -> Self:

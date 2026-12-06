@@ -72,14 +72,12 @@ async def test_guild_settings_defaults_and_triggered_update(public_session: Asyn
 
     assert created.locale == "en"
     assert created.timezone == "UTC"
-    assert created.log_channel_id is None
 
     await asyncio.sleep(0.01)
-    updated = await repo.update(1, UpdateGuildSettings(locale="sv", log_channel_id=99))
+    updated = await repo.update(1, UpdateGuildSettings(locale="sv"))
     await public_session.commit()
 
     assert updated.locale == "sv"
-    assert updated.log_channel_id == 99
     assert updated.updated_at > created.updated_at
 
 

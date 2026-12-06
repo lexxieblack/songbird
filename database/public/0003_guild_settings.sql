@@ -4,7 +4,6 @@ CREATE TABLE guild_settings (
     guild_id       BIGINT NOT NULL,
     locale         TEXT NOT NULL DEFAULT 'en',
     timezone       TEXT NOT NULL DEFAULT 'UTC',
-    log_channel_id BIGINT,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
 

@@ -53,7 +53,6 @@ def test_guild_settings_cascades_from_guild() -> None:
         "guild_id",
         "locale",
         "timezone",
-        "log_channel_id",
         "created_at",
         "updated_at",
     }
