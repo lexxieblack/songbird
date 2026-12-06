@@ -6,7 +6,7 @@ from typing import Any, cast
 import discord
 import pytest
 
-from songbird.models.server_settings import AISettings, LoggingSettings, ServerSettings
+from songbird.models.server_settings import AISettings, LoggingSettings, RolesSettings, ServerSettings
 from songbird.ui.views.server_settings import ServerSettingsView, SettingsCategory
 from tests.ui.fakes import FakeInteraction, as_interaction
 
@@ -21,15 +21,56 @@ async def _noop(*_args: Any) -> None:
     return None
 
 
+def _guild(
+    *,
+    name: str = "Test Guild",
+    missing_channels: tuple[int, ...] = (),
+    roles: tuple[Any, ...] = (),
+    me: Any = None,
+) -> Any:
+    role_map = {role.id: role for role in roles}
+
+    def channel(channel_id: int) -> Any:
+        return None if channel_id in missing_channels else SimpleNamespace(id=channel_id)
+
+    return SimpleNamespace(
+        name=name,
+        me=me,
+        get_channel=channel,
+        get_channel_or_thread=channel,
+        get_role=lambda role_id: role_map.get(role_id),
+    )
+
+
+def _role(role_id: int, *, position: int = 1, managed: bool = False, is_default: bool = False) -> Any:
+    return SimpleNamespace(
+        id=role_id,
+        position=position,
+        managed=managed,
+        mention=f"<@&{role_id}>",
+        is_default=lambda: is_default,
+    )
+
+
+def _me(top_position: int = 10) -> Any:
+    return SimpleNamespace(
+        top_role=SimpleNamespace(position=top_position),
+        guild_permissions=SimpleNamespace(manage_roles=True),
+    )
+
+
 def _view(
     settings: ServerSettings | None = None,
     category: SettingsCategory = SettingsCategory.AI,
+    guild: Any = None,
     **overrides: Any,
 ) -> ServerSettingsView:
     values: dict[str, Any] = {
-        "guild_name": "Test Guild",
+        "guild": guild or _guild(me=_me()),
         "on_change_ai": _noop,
         "on_change_log_channel": _noop,
+        "on_change_ignored_channels": _noop,
+        "on_change_auto_roles": _noop,
         "on_select_category": _noop,
     }
     values.update(overrides)
@@ -55,29 +96,48 @@ async def test_ai_category_shows_off_state() -> None:
     assert items[1].accessory.style is discord.ButtonStyle.danger
 
 
-async def test_moderation_category_shows_three_channel_pickers() -> None:
+async def test_moderation_category_shows_channel_and_ignore_pickers() -> None:
     settings = ServerSettings(
         logging=LoggingSettings(
             member_log_channel_id=1,
             message_log_channel_id=2,
             voice_log_channel_id=None,
+            message_log_ignored_channel_ids=[5],
+            voice_log_ignored_channel_ids=[6, 7],
         )
     )
     items = _container(_view(settings, SettingsCategory.MODERATION)).items[2:]
 
-    defaults = [
-        item.children[0].default_values[0].id if item.children[0].default_values else None
-        for item in items
-        if type(item).__name__ == "ActionRow" and item.children
+    channel_defaults = [
+        items[index].children[0].default_values[0].id if items[index].children[0].default_values else None for index in (1, 3, 7)
     ]
-    assert defaults == [1, 2, None]
+    ignored_message = [value.id for value in items[5].children[0].default_values]
+    ignored_voice = [value.id for value in items[9].children[0].default_values]
+
+    assert channel_defaults == [1, 2, None]
+    assert ignored_message == [5]
+    assert ignored_voice == [6, 7]
+
+
+async def test_deleted_channels_are_dropped_from_ignore_defaults() -> None:
+    settings = ServerSettings(
+        logging=LoggingSettings(
+            message_log_ignored_channel_ids=[5, 6],
+            voice_log_ignored_channel_ids=[],
+        )
+    )
+    items = _container(_view(settings, SettingsCategory.MODERATION, guild=_guild(missing_channels=(6,), me=_me()))).items[2:]
+
+    ignored_message = [value.id for value in items[5].children[0].default_values]
+
+    assert ignored_message == [5]
 
 
 async def test_category_select_lists_all_categories() -> None:
     select = cast(Any, _view().children[1]).children[0]
 
-    assert [option.value for option in select.options] == ["overview", "ai", "moderation"]
-    assert [option.default for option in select.options] == [False, True, False]
+    assert [option.value for option in select.options] == ["overview", "ai", "moderation", "roles"]
+    assert [option.default for option in select.options] == [False, True, False, False]
 
 
 async def test_overview_shows_current_state() -> None:
@@ -87,7 +147,9 @@ async def test_overview_shows_current_state() -> None:
             member_log_channel_id=1,
             message_log_channel_id=2,
             voice_log_channel_id=None,
+            message_log_ignored_channel_ids=[5],
         ),
+        roles=RolesSettings(auto_role_ids=[7, 8]),
     )
     items = _container(_view(settings, SettingsCategory.OVERVIEW)).items[2:]
 
@@ -96,6 +158,43 @@ async def test_overview_shows_current_state() -> None:
     assert "Member: <#1>" in items[1].content
     assert "Messages: <#2>" in items[1].content
     assert "Voice: Not set" in items[1].content
+    assert "Ignored: 1 message, 0 voice" in items[1].content
+    assert "Auto-roles: 2 configured" in items[2].content
+
+
+async def test_roles_category_shows_selected_roles() -> None:
+    settings = ServerSettings(roles=RolesSettings(auto_role_ids=[7, 8]))
+    guild = _guild(roles=(_role(7), _role(8)), me=_me())
+    items = _container(_view(settings, SettingsCategory.ROLES, guild=guild)).items[2:]
+
+    defaults = [value.id for value in items[1].children[0].default_values]
+
+    assert defaults == [7, 8]
+    assert "Applies to members who join" in items[-1].content
+
+
+async def test_roles_category_warns_about_unassignable_roles() -> None:
+    settings = ServerSettings(roles=RolesSettings(auto_role_ids=[7, 8]))
+    guild = _guild(
+        roles=(_role(7, position=1), _role(8, position=20, managed=True)),
+        me=_me(top_position=10),
+    )
+    items = _container(_view(settings, SettingsCategory.ROLES, guild=guild)).items[2:]
+
+    warning = next(item for item in items if "cannot assign" in getattr(item, "content", ""))
+
+    assert "<@&8>" in warning.content
+    assert "<@&7>" not in warning.content
+
+
+async def test_roles_category_filters_deleted_roles() -> None:
+    settings = ServerSettings(roles=RolesSettings(auto_role_ids=[7, 8]))
+    guild = _guild(roles=(_role(7),), me=_me())
+    items = _container(_view(settings, SettingsCategory.ROLES, guild=guild)).items[2:]
+
+    defaults = [value.id for value in items[1].children[0].default_values]
+
+    assert defaults == [7]
 
 
 async def test_toggle_button_reports_the_inverse() -> None:
@@ -138,6 +237,20 @@ async def test_channel_select_reports_the_channel() -> None:
     await select._on_change(as_interaction(FakeInteraction()), 99)
 
     assert calls == [("member_log_channel_id", 99)]
+
+
+async def test_ignored_channel_select_reports_the_field_and_channels() -> None:
+    calls: list[tuple[str, list[int]]] = []
+
+    async def on_change_ignored_channels(_interaction: discord.Interaction, field: str, channel_ids: list[int]) -> None:
+        calls.append((field, channel_ids))
+
+    items = _container(_view(category=SettingsCategory.MODERATION, on_change_ignored_channels=on_change_ignored_channels)).items[2:]
+    select = items[5].children[0]
+
+    await select._on_change(as_interaction(FakeInteraction()), [5, 6])
+
+    assert calls == [("message_log_ignored_channel_ids", [5, 6])]
 
 
 async def test_category_select_reports_the_category() -> None:

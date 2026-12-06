@@ -28,6 +28,9 @@ if TYPE_CHECKING:
 
 INVITE_LINK = "https://discord.com/oauth2/authorize?client_id="
 
+# ponytail: Discord caps a select at 25 values. A guild needing more would need paged selects.
+MAX_SELECT_VALUES = 25
+
 
 class BotLinkRow(ActionRow[Any]):
     """Install, source, issues, privacy and terms links shared by the about and help menus."""
@@ -89,6 +92,35 @@ class ChannelSelect(Select[Any]):
         if await can_interact(interaction, self._author_id):
             values = self.values or []
             await self._on_change(interaction, values[0].id if values else None)
+
+
+class MultiChannelSelect(Select[Any]):
+    """Shared multi-channel picker with multiple defaults and a clearable value."""
+
+    def __init__(
+        self,
+        placeholder: str,
+        current: Sequence[int],
+        on_change: Callable[[Interaction, list[int]], Any],
+        *,
+        channel_types: Sequence[ChannelType] | None = None,
+        max_values: int = MAX_SELECT_VALUES,
+        author_id: int | None = None,
+    ) -> None:
+        super().__init__(
+            select_type=ComponentType.channel_select,
+            placeholder=placeholder,
+            min_values=0,
+            max_values=max_values,
+            channel_types=list(channel_types or [ChannelType.text, ChannelType.news]),
+            default_values=[SelectDefaultValue(id=channel_id, type=SelectDefaultValueType.channel) for channel_id in current],
+        )
+        self._on_change = on_change
+        self._author_id = author_id
+
+    async def callback(self, interaction: Interaction) -> None:
+        if await can_interact(interaction, self._author_id):
+            await self._on_change(interaction, [channel.id for channel in self.values or []])
 
 
 class DeleteButton(Button[Any]):

@@ -5,6 +5,7 @@ from songbird.listeners.guilds import load_guild_listener
 from songbird.listeners.link_fixer import load_fix, unload_fix
 from songbird.listeners.logging import load_logging_listener
 from songbird.listeners.management import load_guild_ban_listener
+from songbird.listeners.roles import load_roles_listener
 
 
 def load_listeners(bot: SongbirdBot) -> None:
@@ -14,6 +15,7 @@ def load_listeners(bot: SongbirdBot) -> None:
     load_guild_ban_listener(bot)
     load_blackwall_listener(bot)
     load_logging_listener(bot)
+    load_roles_listener(bot)
 
 
 def unload_listeners() -> None:

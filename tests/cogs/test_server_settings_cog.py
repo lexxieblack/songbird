@@ -1,5 +1,6 @@
 """Server settings cog: permission gate and initial panel."""
 
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
@@ -7,7 +8,7 @@ import discord
 import pytest
 
 from songbird.bot import SongbirdBot
-from songbird.cogs.server_settings import ServerSettingsCog
+from songbird.cogs.server_settings import ServerSettingsCog, validate_auto_roles
 from songbird.models.server_settings import ServerSettings
 from songbird.ui.views.server_settings import ServerSettingsView
 from tests.cogs._support import invoke
@@ -95,7 +96,7 @@ async def test_renders_the_panel(
     view = ctx.respond_calls[0]["view"]
     assert isinstance(view, ServerSettingsView)
     select = cast(Any, view.children[1]).children[0]
-    assert [option.default for option in select.options] == [True, False, False]
+    assert [option.default for option in select.options] == [True, False, False, False]
     assert ctx.respond_calls[0]["ephemeral"] is True
 
 
@@ -112,3 +113,69 @@ async def test_load_failure_is_reported(
 
     assert ctx.last_embed is not None
     assert ctx.last_embed.description == "Failed to load server settings."
+
+
+def _role(role_id: int, *, position: int = 1, managed: bool = False, default: bool = False) -> Any:
+    return SimpleNamespace(
+        id=role_id,
+        position=position,
+        managed=managed,
+        mention=f"<@&{role_id}>",
+        is_default=lambda: default,
+    )
+
+
+def _role_guild(role_map: dict[int, Any], *, me: Any = None) -> Any:
+    return SimpleNamespace(me=me, get_role=lambda role_id: role_map.get(role_id))
+
+
+def _me(*, manage_roles: bool = True, top_position: int = 10) -> Any:
+    return SimpleNamespace(
+        guild_permissions=SimpleNamespace(manage_roles=manage_roles),
+        top_role=SimpleNamespace(position=top_position),
+    )
+
+
+def test_validate_auto_roles_allows_an_empty_selection() -> None:
+    assert validate_auto_roles(_role_guild({}, me=_me()), []) is None
+
+
+def test_validate_auto_roles_requires_manage_roles() -> None:
+    guild = _role_guild({7: _role(7)}, me=_me(manage_roles=False))
+
+    error = validate_auto_roles(guild, [7])
+
+    assert error is not None
+    assert "Manage Roles" in error
+
+
+def test_validate_auto_roles_rejects_roles_above_the_bot() -> None:
+    guild = _role_guild({7: _role(7, position=20)}, me=_me(top_position=10))
+
+    error = validate_auto_roles(guild, [7])
+
+    assert error is not None
+    assert "<@&7>" in error
+
+
+def test_validate_auto_roles_rejects_managed_roles() -> None:
+    guild = _role_guild({7: _role(7, managed=True)}, me=_me())
+
+    error = validate_auto_roles(guild, [7])
+
+    assert error is not None
+    assert "<@&7>" in error
+
+
+def test_validate_auto_roles_rejects_deleted_roles() -> None:
+    guild = _role_guild({}, me=_me())
+
+    error = validate_auto_roles(guild, [7])
+
+    assert error == "Some selected roles no longer exist. Reopen the panel and try again."
+
+
+def test_validate_auto_roles_accepts_assignable_roles() -> None:
+    guild = _role_guild({7: _role(7), 8: _role(8, position=9)}, me=_me(top_position=10))
+
+    assert validate_auto_roles(guild, [7, 8]) is None

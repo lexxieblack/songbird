@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
 from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettingsLogging
+from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
 from songbird.db.repositories.registry.guild import GuildRepository
 from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
 from songbird.db.session import Database
@@ -27,6 +28,8 @@ async def test_missing_rows_return_defaults(db: Database, public_session: AsyncS
     assert settings.ai.mention_enabled is True
     assert settings.ai.reply_enabled is True
     assert settings.logging.member_log_channel_id is None
+    assert settings.logging.message_log_ignored_channel_ids == []
+    assert settings.roles.auto_role_ids == []
 
 
 async def test_ensure_creates_defaults(db: Database, public_session: AsyncSession) -> None:
@@ -38,6 +41,7 @@ async def test_ensure_creates_defaults(db: Database, public_session: AsyncSessio
     assert settings.ai.mention_enabled is True
     assert settings.ai.reply_enabled is True
     assert settings.logging.member_log_channel_id is None
+    assert settings.roles.auto_role_ids == []
     assert await service.get(1) == settings
 
 
@@ -64,6 +68,8 @@ async def test_clear_log_channel_clears_every_matching_column(db: Database, publ
             member_log_channel_id=99,
             message_log_channel_id=99,
             voice_log_channel_id=99,
+            message_log_ignored_channel_ids=(99, 5),
+            voice_log_ignored_channel_ids=(99,),
         ),
     )
 
@@ -73,6 +79,25 @@ async def test_clear_log_channel_clears_every_matching_column(db: Database, publ
     assert cleared.logging.member_log_channel_id is None
     assert cleared.logging.message_log_channel_id is None
     assert cleared.logging.voice_log_channel_id is None
+    assert cleared.logging.message_log_ignored_channel_ids == [5]
+    assert cleared.logging.voice_log_ignored_channel_ids == []
+
+
+async def test_update_roles_and_clear_deleted_role(db: Database, public_session: AsyncSession) -> None:
+    await _seed(public_session)
+    service = ServerSettingsService(db)
+    await service.ensure(1)
+
+    updated = await service.update_roles(1, UpdateGuildSettingsRoles(auto_role_ids=(7, 8)))
+
+    assert updated.roles.auto_role_ids == [7, 8]
+    assert (await service.get(1)).roles.auto_role_ids == [7, 8]
+
+    cleared = await service.clear_role(1, 7)
+
+    assert cleared is not None
+    assert cleared.roles.auto_role_ids == [8]
+    assert await service.clear_role(1, 7) is None
 
 
 async def test_clear_unrelated_channel_is_a_noop(db: Database, public_session: AsyncSession) -> None:

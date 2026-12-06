@@ -8,11 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from songbird.db.models.registry.guild_settings import UpdateGuildSettings
 from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
 from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettingsLogging
+from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
 from songbird.db.repositories.registry.guild_settings import GuildSettingsRepository
 from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
 from songbird.db.repositories.registry.guild_settings_logging import GuildSettingsLoggingRepository
+from songbird.db.repositories.registry.guild_settings_roles import GuildSettingsRolesRepository
 
 pytestmark = pytest.mark.db
 
@@ -124,10 +126,30 @@ async def test_guild_settings_logging_defaults_and_update(public_session: AsyncS
     assert created.member_log_channel_id is None
     assert created.message_log_channel_id is None
     assert created.voice_log_channel_id is None
+    assert created.message_log_ignored_channel_ids == []
+    assert created.voice_log_ignored_channel_ids == []
 
     await asyncio.sleep(0.01)
     updated = await repo.update(1, UpdateGuildSettingsLogging(message_log_channel_id=99))
     await public_session.commit()
 
     assert updated.message_log_channel_id == 99
+    assert updated.updated_at > created.updated_at
+
+
+async def test_guild_settings_roles_defaults_and_update(public_session: AsyncSession) -> None:
+    await GuildRepository(public_session).mark_joined(1)
+    await public_session.commit()
+
+    repo = GuildSettingsRolesRepository(public_session)
+    created = await repo.ensure(1)
+    await public_session.commit()
+
+    assert created.auto_role_ids == []
+
+    await asyncio.sleep(0.01)
+    updated = await repo.update(1, UpdateGuildSettingsRoles(auto_role_ids=(7, 8)))
+    await public_session.commit()
+
+    assert updated.auto_role_ids == [7, 8]
     assert updated.updated_at > created.updated_at

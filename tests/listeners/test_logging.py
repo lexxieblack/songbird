@@ -228,3 +228,59 @@ async def test_channel_delete_clears_the_setting(fake_bot: SongbirdBot, monkeypa
     await _listener(fake_bot, "on_guild_channel_delete")(channel)
 
     service.clear_log_channel.assert_awaited_once_with(1, 50)
+
+
+async def test_ignored_message_channel_is_not_logged(
+    fake_bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    channel = _channel()
+    _install(
+        fake_bot,
+        monkeypatch,
+        settings=_settings(message_log_channel_id=50, message_log_ignored_channel_ids=[5]),
+        channel=channel,
+    )
+
+    await _listener(fake_bot, "on_message_delete")(_message(channel=make_channel(id=5)))
+
+    channel.send.assert_not_awaited()
+
+
+async def test_thread_inherits_its_parent_channel_ignore(
+    fake_bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    channel = _channel()
+    _install(
+        fake_bot,
+        monkeypatch,
+        settings=_settings(message_log_channel_id=50, message_log_ignored_channel_ids=[5]),
+        channel=channel,
+    )
+    thread = make_channel(id=6, type=discord.ChannelType.public_thread, parent_id=5)
+
+    await _listener(fake_bot, "on_message_delete")(_message(channel=thread))
+
+    channel.send.assert_not_awaited()
+
+
+async def test_voice_move_involving_an_ignored_channel_is_not_logged(
+    fake_bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    channel = _channel()
+    _install(
+        fake_bot,
+        monkeypatch,
+        settings=_settings(voice_log_channel_id=50, voice_log_ignored_channel_ids=[5]),
+        channel=channel,
+    )
+
+    await _listener(fake_bot, "on_voice_state_update")(
+        _member(),
+        SimpleNamespace(channel=SimpleNamespace(id=5, mention="#ignored")),
+        SimpleNamespace(channel=SimpleNamespace(id=6, mention="#general")),
+    )
+
+    channel.send.assert_not_awaited()

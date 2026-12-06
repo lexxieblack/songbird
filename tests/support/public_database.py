@@ -24,6 +24,7 @@ PUBLIC_TABLE_NAMES = (
     "guild_settings",
     "guild_settings_ai",
     "guild_settings_logging",
+    "guild_settings_roles",
     "guild",
 )
 

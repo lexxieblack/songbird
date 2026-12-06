@@ -24,6 +24,23 @@ logger = get_logger(__name__)
 _BANNED: TTLCache[tuple[int, int], bool] = TTLCache(maxsize=4096, ttl=30)
 _BAN_WAIT_SECONDS = 1.0
 
+_THREAD_TYPES = {
+    discord.ChannelType.public_thread,
+    discord.ChannelType.private_thread,
+    discord.ChannelType.news_thread,
+}
+
+
+def _is_ignored(channel: object, ignored_ids: list[int]) -> bool:
+    """Whether a channel is on an ignore list; a thread inherits its parent channel's entry."""
+    if not ignored_ids:
+        return False
+    if getattr(channel, "id", None) in ignored_ids:
+        return True
+    if getattr(channel, "type", None) in _THREAD_TYPES:
+        return getattr(channel, "parent_id", None) in ignored_ids
+    return False
+
 
 def load_logging_listener(bot: SongbirdBot) -> None:
     @bot.listen()
@@ -70,7 +87,11 @@ def load_logging_listener(bot: SongbirdBot) -> None:
 
         settings = await bot.services.server_settings.get(guild.id)
         channel_id = settings.logging.message_log_channel_id
-        if channel_id is None or getattr(message.channel, "id", None) == channel_id:
+        if (
+            channel_id is None
+            or getattr(message.channel, "id", None) == channel_id
+            or _is_ignored(message.channel, settings.logging.message_log_ignored_channel_ids)
+        ):
             return
 
         embed, file = message_deleted_embed(message)
@@ -96,7 +117,11 @@ def load_logging_listener(bot: SongbirdBot) -> None:
 
         settings = await bot.services.server_settings.get(guild.id)
         channel_id = settings.logging.message_log_channel_id
-        if channel_id is None or getattr(after.channel, "id", None) == channel_id:
+        if (
+            channel_id is None
+            or getattr(after.channel, "id", None) == channel_id
+            or _is_ignored(after.channel, settings.logging.message_log_ignored_channel_ids)
+        ):
             return
 
         embed, file = message_edited_embed(before, after)
@@ -114,7 +139,7 @@ def load_logging_listener(bot: SongbirdBot) -> None:
 
         settings = await bot.services.server_settings.get(guild.id)
         channel_id = settings.logging.message_log_channel_id
-        if channel_id is None or channel.id == channel_id:
+        if channel_id is None or channel.id == channel_id or _is_ignored(channel, settings.logging.message_log_ignored_channel_ids):
             return
 
         filtered = [
@@ -142,6 +167,10 @@ def load_logging_listener(bot: SongbirdBot) -> None:
         settings = await bot.services.server_settings.get(member.guild.id)
         channel_id = settings.logging.voice_log_channel_id
         if channel_id is None:
+            return
+
+        ignored = settings.logging.voice_log_ignored_channel_ids
+        if _is_ignored(before.channel, ignored) or _is_ignored(after.channel, ignored):
             return
 
         afk_channel = member.guild.afk_channel

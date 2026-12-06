@@ -26,13 +26,13 @@
 | Ban reason text (if provided by bot owner) | PostgreSQL (`management.user_ban`, `management.guild_ban` tables) | To document why a user or guild was banned |
 | Blackwall config (server ID, configured channel IDs, whitelisted role IDs, punishment mode, ban counter) | PostgreSQL (`management.blackwall` table) | To enforce the server-admin-configured blackwall channel |
 | Blackwall audit events (action, target user ID, server ID, channel ID, timestamp) | PostgreSQL (`management.audit_log` table) | To record blackwall events for moderation auditing |
-| Server settings (server ID, AI toggle values, moderation log channel IDs) | PostgreSQL (`guild_settings_ai`, `guild_settings_logging` tables) | To remember the server admin's configuration |
+| Server settings (server ID, AI toggle values, moderation log channel IDs, ignored channel IDs, auto-role IDs) | PostgreSQL (`guild_settings_ai`, `guild_settings_logging`, `guild_settings_roles` tables) | To remember the server admin's configuration |
 | Discord username and display name | Sent to the LLM provider as context; not stored separately | To give the AI awareness of who it's talking to |
 | Message timestamps | PostgreSQL (all chat tables) | To maintain conversation ordering |
 
 > **Note on the blackwall:** When a server moderator configures the blackwall channel and a non-whitelisted, non-admin member posts there, Songbird deletes that message and applies the mode configured by the server admin: it may DM the member a warning, kick them, ban them (Discord also removes their recent messages), or only log the event. The event is counted and written to the audit log (user ID, server ID, channel ID, timestamp). If a log channel is configured, identifying details are posted there — the user's username, avatar, account age, join date, server roles, and the triggering message content. This information is surfaced within that server's own log channel for moderation purposes; it is not sent to any third party, nor is it saved by Songbird beyond the audit record.
 
-> **Note on server moderation logs:** A server admin can choose channels for member joins/leaves, message edits/deletes, and voice joins/leaves/moves. When enabled, Songbird posts those events to the chosen Discord channel, including the author or member mention, message content or a diff for edits, attachment names, and account/join timing. Logging is off by default. Songbird does not store the logged message content in its database; the log exists only in that server's Discord channel and follows the server's retention settings. Deleted messages that were not cached by the bot are logged with metadata only, and bulk-delete files include only cached messages.
+> **Note on server moderation logs:** A server admin can choose channels for member joins/leaves, message edits/deletes, and voice joins/leaves/moves, and can exclude specific channels from the message and voice logs. When enabled, Songbird posts those events to the chosen Discord channel, including the author or member mention, message content or a diff for edits, attachment names, and account/join timing. Logging is off by default. Songbird does not store the logged message content in its database; the log exists only in that server's Discord channel and follows the server's retention settings. Deleted messages that were not cached by the bot are logged with metadata only, and bulk-delete files include only cached messages.
 
 ### 1.3 Data we do NOT collect
 
@@ -100,7 +100,7 @@ When you use `/convert`, only the currency pair is sent to [Frankfurter](https:/
 - **Database:** PostgreSQL, hosted on the bot operator's infrastructure (chat, feedback, and management schemas)
 - **Encryption:** Standard database-level security practices are followed
 - **Logs:** Message content may appear in application logs (stdout) for debugging. Logs are not publicly accessible.
-- **In-memory caches:** These hold no message content and are cleared on restart: ban-check results (user and guild IDs, 60 seconds), per-server settings (server ID and log channel IDs, 60 seconds), recently fixed message IDs (dropped when the message is edited or its Restore button times out after a minute), and a per-server/user blackwall warning cooldown (5 minutes).
+- **In-memory caches:** These hold no message content and are cleared on restart: ban-check results (user and guild IDs, 60 seconds), per-server settings (server ID, log channel IDs, ignored channel IDs, and auto-role IDs, 60 seconds), recently fixed message IDs (dropped when the message is edited or its Restore button times out after a minute), and a per-server/user blackwall warning cooldown (5 minutes).
 - **No third-party analytics:** We do not use Google Analytics, Sentry, or similar services
 
 ### Security measures

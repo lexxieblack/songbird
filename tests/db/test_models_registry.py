@@ -19,14 +19,27 @@ from songbird.db.models.registry.guild_settings_logging import (
     UpdateGuildSettingsLogging,
     guild_settings_logging_table,
 )
+from songbird.db.models.registry.guild_settings_roles import (
+    GuildSettingsRoles,
+    UpdateGuildSettingsRoles,
+    guild_settings_roles_table,
+)
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
-TABLES = (guild_table, guild_settings_table, guild_settings_ai_table, guild_settings_logging_table, bot_user_table)
+TABLES = (
+    guild_table,
+    guild_settings_table,
+    guild_settings_ai_table,
+    guild_settings_logging_table,
+    guild_settings_roles_table,
+    bot_user_table,
+)
 EXPECTED_TABLES = {
     "guild",
     "guild_settings",
     "guild_settings_ai",
     "guild_settings_logging",
+    "guild_settings_roles",
     "bot_user",
     "user_profile",
     "conversation",
@@ -100,10 +113,24 @@ def test_guild_settings_logging_shape() -> None:
         "member_log_channel_id",
         "message_log_channel_id",
         "voice_log_channel_id",
+        "message_log_ignored_channel_ids",
+        "voice_log_ignored_channel_ids",
         "created_at",
         "updated_at",
     }
     foreign_key = next(iter(guild_settings_logging_table.c.guild_id.foreign_keys))
+    assert foreign_key.target_fullname == "guild.guild_id"
+    assert foreign_key.ondelete == "CASCADE"
+
+
+def test_guild_settings_roles_shape() -> None:
+    assert set(guild_settings_roles_table.columns.keys()) == {
+        "guild_id",
+        "auto_role_ids",
+        "created_at",
+        "updated_at",
+    }
+    foreign_key = next(iter(guild_settings_roles_table.c.guild_id.foreign_keys))
     assert foreign_key.target_fullname == "guild.guild_id"
     assert foreign_key.ondelete == "CASCADE"
 
@@ -136,6 +163,18 @@ def test_update_guild_settings_logging_validates_fields() -> None:
     assert patch.model_dump(exclude_unset=True) == {"member_log_channel_id": None}
     with pytest.raises(ValidationError):
         UpdateGuildSettingsLogging()
+    with pytest.raises(ValidationError):
+        UpdateGuildSettingsLogging(message_log_ignored_channel_ids=None)
+
+
+def test_update_guild_settings_roles_validates_fields() -> None:
+    patch = UpdateGuildSettingsRoles(auto_role_ids=(1, 2))
+
+    assert patch.model_dump(exclude_unset=True) == {"auto_role_ids": (1, 2)}
+    with pytest.raises(ValidationError):
+        UpdateGuildSettingsRoles()
+    with pytest.raises(ValidationError):
+        UpdateGuildSettingsRoles(auto_role_ids=None)
 
 
 def test_registry_models_validate_rows() -> None:
@@ -164,6 +203,16 @@ def test_registry_models_validate_rows() -> None:
             "member_log_channel_id": None,
             "message_log_channel_id": 2,
             "voice_log_channel_id": None,
+            "message_log_ignored_channel_ids": [5],
+            "voice_log_ignored_channel_ids": [],
+            "created_at": NOW,
+            "updated_at": NOW,
+        }
+    )
+    roles = GuildSettingsRoles.model_validate(
+        {
+            "guild_id": 1,
+            "auto_role_ids": [3, 4],
             "created_at": NOW,
             "updated_at": NOW,
         }
@@ -174,4 +223,6 @@ def test_registry_models_validate_rows() -> None:
     assert settings.locale == "en"
     assert ai.reply_enabled is False
     assert logging.message_log_channel_id == 2
+    assert logging.message_log_ignored_channel_ids == [5]
+    assert roles.auto_role_ids == [3, 4]
     assert user.user_id == 2

@@ -21,6 +21,7 @@ from songbird.db.repositories.registry.guild import GuildRepository
 from songbird.db.repositories.registry.guild_settings import GuildSettingsRepository
 from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
 from songbird.db.repositories.registry.guild_settings_logging import GuildSettingsLoggingRepository
+from songbird.db.repositories.registry.guild_settings_roles import GuildSettingsRolesRepository
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class Repositories:
     guild_settings: GuildSettingsRepository
     guild_settings_ai: GuildSettingsAIRepository
     guild_settings_logging: GuildSettingsLoggingRepository
+    guild_settings_roles: GuildSettingsRolesRepository
     users: BotUserRepository
     profiles: UserProfileRepository
     conversations: ConversationRepository
@@ -49,6 +51,7 @@ def make_repositories(session: AsyncSession) -> Repositories:
         guild_settings=GuildSettingsRepository(session),
         guild_settings_ai=GuildSettingsAIRepository(session),
         guild_settings_logging=GuildSettingsLoggingRepository(session),
+        guild_settings_roles=GuildSettingsRolesRepository(session),
         users=BotUserRepository(session),
         profiles=UserProfileRepository(session),
         conversations=ConversationRepository(session),
