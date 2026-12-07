@@ -16,6 +16,7 @@ from songbird.services.image_translation import ImageTranslationService
 from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
 from songbird.services.management import ManagementService
+from songbird.services.member_roles import MemberRolesService
 from songbird.services.profiles import ProfileService
 from songbird.services.server_settings import ServerSettingsService
 from songbird.services.translation import TranslationService
@@ -46,6 +47,7 @@ class ServiceContainer:
     chat: ChatService
     guilds: GuildService
     profiles: ProfileService
+    member_roles: MemberRolesService
     server_settings: ServerSettingsService
     management: ManagementService
     blackwall: BlackwallService
@@ -77,6 +79,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
     chat = ChatService(db, llm, settings, logger=log.bind(service="chat"))
     guilds = GuildService(db, logger=log.bind(service="guilds"))
     profiles = ProfileService(db, logger=log.bind(service="profiles"))
+    member_roles = MemberRolesService(db)
     server_settings = ServerSettingsService(db, logger=log.bind(service="server_settings"))
     management = ManagementService(db, logger=log.bind(service="management"))
     blackwall = BlackwallService(db, logger=log.bind(service="blackwall"))
@@ -96,6 +99,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         chat=chat,
         guilds=guilds,
         profiles=profiles,
+        member_roles=member_roles,
         server_settings=server_settings,
         management=management,
         blackwall=blackwall,

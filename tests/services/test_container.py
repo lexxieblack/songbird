@@ -18,6 +18,7 @@ from songbird.services.image_translation import ImageTranslationService
 from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
 from songbird.services.management import ManagementService
+from songbird.services.member_roles import MemberRolesService
 from songbird.services.profiles import ProfileService
 from songbird.services.translation import TranslationService
 from songbird.services.wolfram import WolframService
@@ -38,12 +39,14 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert isinstance(container.chat, ChatService)
         assert isinstance(container.guilds, GuildService)
         assert isinstance(container.profiles, ProfileService)
+        assert isinstance(container.member_roles, MemberRolesService)
         assert isinstance(container.management, ManagementService)
         assert isinstance(container.blackwall, BlackwallService)
         assert isinstance(container.bot_settings, BotSettingsService)
         assert isinstance(container.feedback, FeedbackService)
         assert container.chat.db is container.db
         assert container.management.db is container.db
+        assert container.member_roles.db is container.db
         assert container.blackwall.db is container.db
         assert container.bot_settings.db is container.db
     finally:

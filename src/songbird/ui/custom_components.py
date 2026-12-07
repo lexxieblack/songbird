@@ -292,14 +292,14 @@ class ConfirmView(DesignerView):
             header.add_text(subtitle)
         container.add_item(header)
         container.add_separator(divider=True, spacing=SeparatorSpacingSize.large)
-        self.add_item(container)
 
-        self.add_item(
+        container.add_item(
             ActionRow(
                 _ConfirmActionButton(confirm_label, ButtonStyle.danger, confirm_callback),
                 _ConfirmActionButton(cancel_label, ButtonStyle.secondary, cancel_callback or _default_cancel),
             )
         )
+        self.add_item(container)
 
 
 async def _default_cancel(interaction: Interaction) -> None:

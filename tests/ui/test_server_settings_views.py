@@ -71,6 +71,7 @@ def _view(
         "on_change_log_channel": _noop,
         "on_change_ignored_channels": _noop,
         "on_change_auto_roles": _noop,
+        "on_change_keep_roles": _noop,
         "on_select_category": _noop,
     }
     values.update(overrides)
@@ -160,6 +161,7 @@ async def test_overview_shows_current_state() -> None:
     assert "Voice: Not set" in items[1].content
     assert "Ignored: 1 message, 0 voice" in items[1].content
     assert "Auto-roles: 2 configured" in items[2].content
+    assert "Keep roles: Off" in items[2].content
 
 
 async def test_roles_category_shows_selected_roles() -> None:
@@ -195,6 +197,21 @@ async def test_roles_category_filters_deleted_roles() -> None:
     defaults = [value.id for value in items[1].children[0].default_values]
 
     assert defaults == [7]
+
+
+async def test_keep_roles_toggle_reports_the_inverse() -> None:
+    calls: list[bool] = []
+
+    async def on_change_keep_roles(_interaction: discord.Interaction, value: bool) -> None:
+        calls.append(value)
+
+    settings = ServerSettings(roles=RolesSettings(keep_roles_enabled=False))
+    items = _container(_view(settings, SettingsCategory.ROLES, on_change_keep_roles=on_change_keep_roles)).items[2:]
+    toggle = items[2].accessory
+
+    await toggle.callback(as_interaction(FakeInteraction()))
+
+    assert calls == [True]
 
 
 async def test_toggle_button_reports_the_inverse() -> None:

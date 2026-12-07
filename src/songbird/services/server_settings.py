@@ -160,5 +160,6 @@ class ServerSettingsService:
             ),
             roles=RolesSettings(
                 auto_role_ids=list(roles.auto_role_ids) if roles is not None else [],
+                keep_roles_enabled=roles.keep_roles_enabled if roles is not None else False,
             ),
         )

@@ -15,6 +15,7 @@ from songbird.utils.text import escape_markdown, format_code_block, humanize_tim
 INLINE_DIFF_LIMIT = 1200
 _NEW_ACCOUNT_THRESHOLD = timedelta(days=7)
 _MAX_ATTACHMENTS = 10
+_MAX_ROLES = 15
 _FIELD_LIMIT = 1024
 
 
@@ -52,6 +53,9 @@ def member_left_embed(member: discord.Member, *, banned: bool) -> discord.Embed:
         embed.add_field(name="Time on server", value=humanize_timedelta(now - member.joined_at), inline=True)
     else:
         embed.add_field(name="Joined", value="Unknown", inline=True)
+    roles = _role_mentions(member)
+    if roles:
+        embed.add_field(name="Roles", value=roles, inline=False)
     if member.bot:
         embed.add_field(name="Type", value="Bot", inline=True)
     return embed
@@ -230,6 +234,16 @@ def _attachment_list(attachments: list[discord.Attachment]) -> str:
     if len(attachments) > _MAX_ATTACHMENTS:
         lines.append(f"… and {len(attachments) - _MAX_ATTACHMENTS} more")
     return truncate_text("\n".join(lines), _FIELD_LIMIT)
+
+
+def _role_mentions(member: Any) -> str:
+    roles = [role for role in getattr(member, "roles", []) if not role.is_default()]
+    if not roles:
+        return ""
+    mentions = [role.mention for role in roles[:_MAX_ROLES]]
+    if len(roles) > _MAX_ROLES:
+        mentions.append(f"… and {len(roles) - _MAX_ROLES} more")
+    return truncate_text(", ".join(mentions), _FIELD_LIMIT)
 
 
 def _names(names: list[str]) -> str:

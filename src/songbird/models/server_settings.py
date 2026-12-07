@@ -16,6 +16,7 @@ class LoggingSettings(BaseModel):
 
 class RolesSettings(BaseModel):
     auto_role_ids: list[int] = Field(default_factory=list)
+    keep_roles_enabled: bool = False
 
 
 class ServerSettings(BaseModel):

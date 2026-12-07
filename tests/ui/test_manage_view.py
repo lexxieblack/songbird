@@ -24,7 +24,7 @@ def _services(chat: Any | None = None) -> ServiceContainer:
 
 
 def _confirm_button(view: Any) -> Any:
-    row = cast(ActionRow[Any], view.children[1])
+    row = next(item for item in _container(view).items if isinstance(item, ActionRow))
     return row.children[0]
 
 
@@ -101,7 +101,7 @@ async def test_delete_last_message_failure() -> None:
 async def test_cancel_restores_manage_view() -> None:
     manage_view = ManageView(_services())
     view = manage._make_reset_confirm_view(manage_view)
-    row = cast(ActionRow[Any], view.children[1])
+    row = next(item for item in _container(view).items if isinstance(item, ActionRow))
     interaction = FakeInteraction()
 
     await row.children[1].callback(as_interaction(interaction))

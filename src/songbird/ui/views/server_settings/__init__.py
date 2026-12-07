@@ -145,6 +145,7 @@ class ServerSettingsView(DesignerView):
         on_change_log_channel: Callable[[Interaction, str, int | None], Awaitable[None]],
         on_change_ignored_channels: Callable[[Interaction, str, list[int]], Awaitable[None]],
         on_change_auto_roles: Callable[[Interaction, list[int]], Awaitable[None]],
+        on_change_keep_roles: Callable[[Interaction, bool], Awaitable[None]],
         on_select_category: Callable[[Interaction, SettingsCategory], Awaitable[None]],
         author_id: int | None = None,
     ) -> None:
@@ -171,7 +172,11 @@ class ServerSettingsView(DesignerView):
                         f"Messages: {_channel(settings.logging.message_log_channel_id)} · "
                         f"Voice: {_channel(settings.logging.voice_log_channel_id)}{ignored}"
                     ),
-                    TextDisplay(f"**Roles**\n-# Auto-roles: {len(settings.roles.auto_role_ids)} configured"),
+                    TextDisplay(
+                        f"**Roles**\n"
+                        f"-# Auto-roles: {len(settings.roles.auto_role_ids)} configured · "
+                        f"Keep roles: {_on_off(settings.roles.keep_roles_enabled)}"
+                    ),
                     TextDisplay("-# Choose a category below to change a setting. Blackwall is configured with `/blackwall`."),
                 ]
             )
@@ -270,6 +275,13 @@ class ServerSettingsView(DesignerView):
                             on_change_auto_roles,
                             author_id=author_id,
                         )
+                    ),
+                    toggle_section(
+                        "Keep roles",
+                        "Store a member's roles when they leave and restore them when they rejoin.",
+                        settings.roles.keep_roles_enabled,
+                        lambda interaction, value: on_change_keep_roles(interaction, value),
+                        author_id=author_id,
                     ),
                 ]
             )

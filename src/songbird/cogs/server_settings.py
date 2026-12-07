@@ -8,6 +8,7 @@ from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
 from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettingsLogging
 from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
 from songbird.models.server_settings import ServerSettings
+from songbird.ui.custom_components import ConfirmView
 from songbird.ui.views.server_settings import ServerSettingsView, SettingsCategory
 from songbird.utils.permissions import missing_channel_permissions
 
@@ -166,6 +167,70 @@ class ServerSettingsCog(BaseCog):
             current = updated
             await interaction.edit_original_response(view=_render(current, SettingsCategory.ROLES))
 
+        async def on_change_keep_roles(interaction: discord.Interaction, enabled: bool) -> None:
+            nonlocal current
+
+            async def apply(value: bool) -> bool:
+                nonlocal current
+                try:
+                    updated = await self.services.server_settings.update_roles(
+                        guild.id,
+                        UpdateGuildSettingsRoles(keep_roles_enabled=value),
+                    )
+                except Exception:
+                    self.logger.exception("Failed to update keep roles", guild_id=guild.id, enabled=value)
+                    return False
+                current = updated
+                return True
+
+            if enabled:
+                await interaction.response.defer()
+                if await apply(True):
+                    await interaction.edit_original_response(view=_render(current, SettingsCategory.ROLES))
+                else:
+                    await interaction.followup.send("Failed to update role keeping.", ephemeral=True)
+                return
+
+            await interaction.response.defer()
+            try:
+                stored = await self.services.member_roles.count_for_guild(guild.id)
+            except Exception:
+                self.logger.exception("Failed to count stored role snapshots", guild_id=guild.id)
+                await interaction.followup.send("Failed to load stored role snapshots.", ephemeral=True)
+                return
+
+            async def on_confirm(confirm_interaction: discord.Interaction) -> None:
+                nonlocal current
+                await confirm_interaction.response.defer()
+                if not await apply(False):
+                    await confirm_interaction.followup.send("Failed to turn off role keeping.", ephemeral=True)
+                    return
+
+                try:
+                    await self.services.member_roles.forget_guild(guild.id)
+                except Exception:
+                    self.logger.exception("Failed to delete stored role snapshots", guild_id=guild.id)
+                    await confirm_interaction.followup.send(
+                        "Role keeping is off, but the stored snapshots could not be deleted.",
+                        ephemeral=True,
+                    )
+                    await interaction.edit_original_response(view=_render(current, SettingsCategory.ROLES))
+                    return
+
+                await confirm_interaction.delete_original_response()
+                await interaction.edit_original_response(view=_render(current, SettingsCategory.ROLES))
+
+            snapshot_noun = "snapshot" if stored == 1 else "snapshots"
+            await interaction.followup.send(
+                view=ConfirmView(
+                    prompt="### Turn off role keeping?",
+                    subtitle=f"This permanently deletes {stored} stored role {snapshot_noun} for this server.",
+                    confirm_label="Turn off",
+                    confirm_callback=on_confirm,
+                ),
+                ephemeral=True,
+            )
+
         async def on_select_category(interaction: discord.Interaction, category: SettingsCategory) -> None:
             await interaction.response.edit_message(view=_render(current, category))
 
@@ -178,6 +243,7 @@ class ServerSettingsCog(BaseCog):
                 on_change_log_channel=on_change_log_channel,
                 on_change_ignored_channels=on_change_ignored_channels,
                 on_change_auto_roles=on_change_auto_roles,
+                on_change_keep_roles=on_change_keep_roles,
                 on_select_category=on_select_category,
                 author_id=ctx.author.id,
             )

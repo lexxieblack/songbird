@@ -5,7 +5,9 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import discord
+import pytest
 
+import songbird.ui.logs as logs_module
 from songbird.ui.logs import (
     bulk_deleted_embed,
     member_joined_embed,
@@ -18,6 +20,16 @@ from songbird.utils.constants import Text
 from tests.support.discord import make_channel, make_guild, make_member, make_message
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+
+
+class _FrozenDateTime(datetime):
+    @classmethod
+    def now(cls, _tz: Any = None) -> Any:
+        return NOW
+
+
+def _freeze_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(logs_module, "datetime", _FrozenDateTime)
 
 
 def _member(**overrides: Any) -> discord.Member:
@@ -57,7 +69,8 @@ def _state(channel: Any) -> discord.VoiceState:
     return cast(discord.VoiceState, SimpleNamespace(channel=channel))
 
 
-def test_new_account_join_is_flagged() -> None:
+def test_new_account_join_is_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
+    _freeze_now(monkeypatch)
     member = _member(created_at=NOW - timedelta(days=2))
 
     embed = member_joined_embed(member)
@@ -76,7 +89,8 @@ def test_bot_join_uses_the_bot_badge_and_skips_the_warning() -> None:
     assert (embed.author.name or "").startswith("<:bot:")
 
 
-def test_member_leave_shows_time_on_server() -> None:
+def test_member_leave_shows_time_on_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    _freeze_now(monkeypatch)
     embed = member_left_embed(_member(), banned=False)
 
     assert embed.title == "Member Left"
@@ -186,3 +200,39 @@ def test_voice_mute_change_is_not_logged() -> None:
     channel = SimpleNamespace(mention="#voice")
 
     assert voice_state_embed(_member(), _state(channel), _state(channel)) is None
+
+
+def _role(role_id: int, *, default: bool = False) -> Any:
+    return SimpleNamespace(
+        id=role_id,
+        mention=f"<@&{role_id}>",
+        is_default=lambda: default,
+    )
+
+
+def test_member_leave_shows_roles_without_everyone() -> None:
+    member = _member(roles=[_role(1, default=True), _role(7), _role(8)])
+
+    embed = member_left_embed(member, banned=False)
+
+    roles = _fields(embed)["Roles"]
+    assert "<@&7>" in roles
+    assert "<@&8>" in roles
+    assert "<@&1>" not in roles
+
+
+def test_member_ban_shows_roles() -> None:
+    member = _member(roles=[_role(1, default=True), _role(9)])
+
+    embed = member_left_embed(member, banned=True)
+
+    assert "<@&9>" in _fields(embed)["Roles"]
+
+
+def test_member_leave_role_list_is_capped() -> None:
+    member = _member(roles=[_role(role_id) for role_id in range(2, 20)])
+
+    embed = member_left_embed(member, banned=False)
+
+    roles = _fields(embed)["Roles"]
+    assert "… and 3 more" in roles

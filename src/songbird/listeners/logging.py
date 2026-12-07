@@ -1,11 +1,9 @@
 """Server moderation logs: members, messages, voice, and log-channel cleanup."""
 
-import asyncio
-
 import discord
-from cachetools import TTLCache
 
 from songbird.bot import SongbirdBot
+from songbird.listeners.member_events import is_ban, mark_banned
 from songbird.ui.logs import (
     attachment_names,
     bulk_deleted_embed,
@@ -18,11 +16,6 @@ from songbird.ui.logs import (
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
-
-# A ban and a member-remove can arrive in either order. Mark bans briefly and let
-# the remove handler wait so the ban wins the label instead of logging "Left".
-_BANNED: TTLCache[tuple[int, int], bool] = TTLCache(maxsize=4096, ttl=30)
-_BAN_WAIT_SECONDS = 1.0
 
 _THREAD_TYPES = {
     discord.ChannelType.public_thread,
@@ -58,7 +51,7 @@ def load_logging_listener(bot: SongbirdBot) -> None:
     async def on_member_ban(guild: discord.Guild, user: discord.User) -> None:
         if bot.user is not None and user.id == bot.user.id:
             return
-        _BANNED[(guild.id, user.id)] = True
+        mark_banned(guild.id, user.id)
 
     @bot.listen()
     async def on_member_remove(member: discord.Member) -> None:
@@ -70,8 +63,7 @@ def load_logging_listener(bot: SongbirdBot) -> None:
         if channel_id is None:
             return
 
-        await asyncio.sleep(_BAN_WAIT_SECONDS)
-        banned = _BANNED.pop((member.guild.id, member.id), False)
+        banned = await is_ban(member.guild.id, member.id)
         await _send(bot, member.guild.id, channel_id, member_left_embed(member, banned=banned))
 
     @bot.listen()

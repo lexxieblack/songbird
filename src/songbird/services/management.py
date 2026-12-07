@@ -53,6 +53,7 @@ class ManagementService:
                 )
             )
             await repos.users.delete(user_id)
+            await repos.guild_member_roles.delete_for_user(user_id)
 
         self._user_cache[user_id] = True
         return ban

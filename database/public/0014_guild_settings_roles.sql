@@ -1,10 +1,11 @@
 -- Roles granted automatically to humans who join the guild. Rows are created
 -- lazily on first /server-settings use; an empty array means auto-roles are off.
 CREATE TABLE guild_settings_roles (
-    guild_id      BIGINT NOT NULL,
-    auto_role_ids BIGINT[] NOT NULL DEFAULT '{}',
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    guild_id           BIGINT NOT NULL,
+    auto_role_ids      BIGINT[] NOT NULL DEFAULT '{}',
+    keep_roles_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT guild_settings_roles_pkey PRIMARY KEY (guild_id),
     CONSTRAINT guild_settings_roles_guild_id_fkey

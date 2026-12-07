@@ -11,6 +11,7 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.listeners import logging as logging_listener
+from songbird.listeners import member_events
 from songbird.models.server_settings import LoggingSettings, ServerSettings
 from tests.support.discord import make_channel, make_guild, make_member, make_message
 
@@ -76,7 +77,7 @@ def _install(
     monkeypatch.setattr(bot.services, "server_settings", service)
     if channel is not None:
         monkeypatch.setattr(bot, "get_channel", lambda _channel_id: channel)
-    monkeypatch.setattr(logging_listener, "_BAN_WAIT_SECONDS", 0)
+    monkeypatch.setattr(member_events, "BAN_WAIT_SECONDS", 0)
     logging_listener.load_logging_listener(bot)
     return service
 
@@ -284,3 +285,33 @@ async def test_voice_move_involving_an_ignored_channel_is_not_logged(
     )
 
     channel.send.assert_not_awaited()
+
+
+def _role(role_id: int, *, default: bool = False) -> Any:
+    return SimpleNamespace(id=role_id, mention=f"<@&{role_id}>", is_default=lambda: default)
+
+
+async def test_member_leave_log_includes_roles(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(member_log_channel_id=50), channel=channel)
+    member = _member(roles=[_role(1, default=True), _role(7)])
+
+    await _listener(fake_bot, "on_member_remove")(member)
+
+    embed = _sent_embed(channel)
+    roles = next(field.value for field in embed.fields if field.name == "Roles")
+    assert "<@&7>" in roles
+    assert "<@&1>" not in roles
+
+
+async def test_member_ban_log_includes_roles(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(member_log_channel_id=50), channel=channel)
+    member = _member(roles=[_role(1, default=True), _role(9)])
+
+    await _listener(fake_bot, "on_member_ban")(member.guild, make_member(id=member.id))
+    await _listener(fake_bot, "on_member_remove")(member)
+
+    embed = _sent_embed(channel)
+    assert embed.title == "Member Banned"
+    assert "<@&9>" in next(field.value for field in embed.fields if field.name == "Roles")

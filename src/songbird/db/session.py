@@ -18,6 +18,7 @@ from songbird.db.repositories.management.guild_ban import GuildBanRepository
 from songbird.db.repositories.management.user_ban import UserBanRepository
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
+from songbird.db.repositories.registry.guild_member_roles import GuildMemberRolesRepository
 from songbird.db.repositories.registry.guild_settings import GuildSettingsRepository
 from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
 from songbird.db.repositories.registry.guild_settings_logging import GuildSettingsLoggingRepository
@@ -28,6 +29,7 @@ from songbird.db.repositories.registry.guild_settings_roles import GuildSettings
 class Repositories:
     session: AsyncSession
     guilds: GuildRepository
+    guild_member_roles: GuildMemberRolesRepository
     guild_settings: GuildSettingsRepository
     guild_settings_ai: GuildSettingsAIRepository
     guild_settings_logging: GuildSettingsLoggingRepository
@@ -48,6 +50,7 @@ def make_repositories(session: AsyncSession) -> Repositories:
     return Repositories(
         session=session,
         guilds=GuildRepository(session),
+        guild_member_roles=GuildMemberRolesRepository(session),
         guild_settings=GuildSettingsRepository(session),
         guild_settings_ai=GuildSettingsAIRepository(session),
         guild_settings_logging=GuildSettingsLoggingRepository(session),

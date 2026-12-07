@@ -15,6 +15,7 @@ from songbird.db.repositories.management.guild_ban import GuildBanRepository
 from songbird.db.repositories.management.user_ban import UserBanRepository
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
+from songbird.db.repositories.registry.guild_member_roles import GuildMemberRolesRepository
 from songbird.db.session import Database
 from songbird.services.management import ManagementService
 
@@ -43,6 +44,7 @@ async def test_ban_user_cascades_and_keeps_the_ban(db: Database, public_session:
     await MessageRepository(public_session).create(
         CreateMessage(conversation_id=guild_conversation.id, role=MessageRole.USER, content="theirs", author_id=2)
     )
+    await GuildMemberRolesRepository(public_session).record(1, 1, (5,))
     await public_session.commit()
 
     service = ManagementService(db)
@@ -55,6 +57,7 @@ async def test_ban_user_cascades_and_keeps_the_ban(db: Database, public_session:
         assert await repos.feedback.find(1) is None
         assert await repos.conversations.find(dm.id) is None
         assert await repos.user_bans.is_banned(1) is True
+        assert await repos.guild_member_roles.count_for_guild(1) == 0
         assert await repos.conversations.find(guild_conversation.id) is not None
         entries = await repos.audit.list_entries(global_only=True)
         assert entries[0].action is AuditLogAction.USER_BAN

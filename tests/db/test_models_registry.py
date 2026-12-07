@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from songbird.db.models.base import metadata
 from songbird.db.models.registry.bot_user import BotUser, bot_user_table
 from songbird.db.models.registry.guild import Guild, guild_table
+from songbird.db.models.registry.guild_member_roles import GuildMemberRoles, guild_member_roles_table
 from songbird.db.models.registry.guild_settings import GuildSettings, UpdateGuildSettings, guild_settings_table
 from songbird.db.models.registry.guild_settings_ai import (
     GuildSettingsAI,
@@ -32,6 +33,7 @@ TABLES = (
     guild_settings_ai_table,
     guild_settings_logging_table,
     guild_settings_roles_table,
+    guild_member_roles_table,
     bot_user_table,
 )
 EXPECTED_TABLES = {
@@ -40,6 +42,7 @@ EXPECTED_TABLES = {
     "guild_settings_ai",
     "guild_settings_logging",
     "guild_settings_roles",
+    "guild_member_roles",
     "bot_user",
     "user_profile",
     "conversation",
@@ -127,10 +130,25 @@ def test_guild_settings_roles_shape() -> None:
     assert set(guild_settings_roles_table.columns.keys()) == {
         "guild_id",
         "auto_role_ids",
+        "keep_roles_enabled",
         "created_at",
         "updated_at",
     }
     foreign_key = next(iter(guild_settings_roles_table.c.guild_id.foreign_keys))
+    assert foreign_key.target_fullname == "guild.guild_id"
+    assert foreign_key.ondelete == "CASCADE"
+
+
+def test_guild_member_roles_shape() -> None:
+    assert set(guild_member_roles_table.columns.keys()) == {
+        "guild_id",
+        "user_id",
+        "role_ids",
+        "left_at",
+    }
+    assert list(guild_member_roles_table.primary_key.columns.keys()) == ["guild_id", "user_id"]
+    assert {index.name for index in guild_member_roles_table.indexes} == {"guild_member_roles_left_at_idx"}
+    foreign_key = next(iter(guild_member_roles_table.c.guild_id.foreign_keys))
     assert foreign_key.target_fullname == "guild.guild_id"
     assert foreign_key.ondelete == "CASCADE"
 
@@ -175,6 +193,8 @@ def test_update_guild_settings_roles_validates_fields() -> None:
         UpdateGuildSettingsRoles()
     with pytest.raises(ValidationError):
         UpdateGuildSettingsRoles(auto_role_ids=None)
+    with pytest.raises(ValidationError):
+        UpdateGuildSettingsRoles(keep_roles_enabled=None)
 
 
 def test_registry_models_validate_rows() -> None:
@@ -213,8 +233,17 @@ def test_registry_models_validate_rows() -> None:
         {
             "guild_id": 1,
             "auto_role_ids": [3, 4],
+            "keep_roles_enabled": True,
             "created_at": NOW,
             "updated_at": NOW,
+        }
+    )
+    snapshot = GuildMemberRoles.model_validate(
+        {
+            "guild_id": 1,
+            "user_id": 2,
+            "role_ids": [3],
+            "left_at": NOW,
         }
     )
     user = BotUser.model_validate({"user_id": 2, "first_seen_at": NOW, "last_seen_at": NOW})
@@ -225,4 +254,6 @@ def test_registry_models_validate_rows() -> None:
     assert logging.message_log_channel_id == 2
     assert logging.message_log_ignored_channel_ids == [5]
     assert roles.auto_role_ids == [3, 4]
+    assert roles.keep_roles_enabled is True
+    assert snapshot.role_ids == [3]
     assert user.user_id == 2

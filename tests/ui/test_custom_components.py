@@ -5,7 +5,7 @@ from typing import Any, cast
 
 import discord
 import pytest
-from discord.ui import BaseView, TextDisplay
+from discord.ui import ActionRow, BaseView, TextDisplay
 
 from songbird.ui.custom_components import (
     BackButton,
@@ -21,7 +21,8 @@ pytestmark = pytest.mark.discord
 
 
 def _row(view: ConfirmView) -> Any:
-    return cast(Any, view).children[1]
+    container = cast(Any, view).children[0]
+    return next(item for item in container.items if isinstance(item, ActionRow))
 
 
 # def _container(view: object) -> Any:

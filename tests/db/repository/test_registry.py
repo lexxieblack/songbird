@@ -1,6 +1,7 @@
 """Integration tests for the guild/user registry repositories."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +12,7 @@ from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettin
 from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
+from songbird.db.repositories.registry.guild_member_roles import GuildMemberRolesRepository
 from songbird.db.repositories.registry.guild_settings import GuildSettingsRepository
 from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
 from songbird.db.repositories.registry.guild_settings_logging import GuildSettingsLoggingRepository
@@ -146,6 +148,7 @@ async def test_guild_settings_roles_defaults_and_update(public_session: AsyncSes
     await public_session.commit()
 
     assert created.auto_role_ids == []
+    assert created.keep_roles_enabled is False
 
     await asyncio.sleep(0.01)
     updated = await repo.update(1, UpdateGuildSettingsRoles(auto_role_ids=(7, 8)))
@@ -153,3 +156,52 @@ async def test_guild_settings_roles_defaults_and_update(public_session: AsyncSes
 
     assert updated.auto_role_ids == [7, 8]
     assert updated.updated_at > created.updated_at
+
+    enabled = await repo.update(1, UpdateGuildSettingsRoles(keep_roles_enabled=True))
+    await public_session.commit()
+
+    assert enabled.keep_roles_enabled is True
+
+
+async def test_guild_member_roles_record_take_and_cleanup(public_session: AsyncSession) -> None:
+    await GuildRepository(public_session).mark_joined(1)
+    await GuildRepository(public_session).mark_joined(2)
+    await public_session.commit()
+
+    repo = GuildMemberRolesRepository(public_session)
+    await repo.record(1, 7, (2, 3))
+    await public_session.commit()
+
+    assert await repo.count_for_guild(1) == 1
+    snapshot = await repo.take(1, 7)
+    await public_session.commit()
+
+    assert snapshot is not None
+    assert snapshot.role_ids == [2, 3]
+    assert await repo.take(1, 7) is None
+
+    await repo.record(1, 7, (2,))
+    await repo.record(1, 8, (3,))
+    await repo.record(2, 7, (4,))
+    await public_session.commit()
+
+    assert await repo.count_for_guild(1) == 2
+    assert await repo.delete_for_guild(1) == 2
+    assert await repo.count_for_guild(1) == 0
+    assert await repo.delete_for_user(7) == 1
+    assert await repo.delete_for_user(7) == 0
+
+
+async def test_guild_member_roles_delete_before(public_session: AsyncSession) -> None:
+    await GuildRepository(public_session).mark_joined(1)
+    await public_session.commit()
+
+    repo = GuildMemberRolesRepository(public_session)
+    await repo.record(1, 7, (2,))
+    await repo.record(1, 8, (3,))
+    await public_session.commit()
+
+    cutoff = datetime.now(UTC) - timedelta(days=30)
+
+    assert await repo.delete_before(cutoff) == 0
+    assert await repo.delete_before(datetime.now(UTC) + timedelta(days=1)) == 2

@@ -30,6 +30,7 @@ async def test_missing_rows_return_defaults(db: Database, public_session: AsyncS
     assert settings.logging.member_log_channel_id is None
     assert settings.logging.message_log_ignored_channel_ids == []
     assert settings.roles.auto_role_ids == []
+    assert settings.roles.keep_roles_enabled is False
 
 
 async def test_ensure_creates_defaults(db: Database, public_session: AsyncSession) -> None:
@@ -92,6 +93,10 @@ async def test_update_roles_and_clear_deleted_role(db: Database, public_session:
 
     assert updated.roles.auto_role_ids == [7, 8]
     assert (await service.get(1)).roles.auto_role_ids == [7, 8]
+
+    enabled = await service.update_roles(1, UpdateGuildSettingsRoles(keep_roles_enabled=True))
+
+    assert enabled.roles.keep_roles_enabled is True
 
     cleared = await service.clear_role(1, 7)
 

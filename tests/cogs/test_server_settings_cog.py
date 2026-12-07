@@ -6,13 +6,17 @@ from unittest.mock import AsyncMock
 
 import discord
 import pytest
+from discord.ui import ActionRow
 
 from songbird.bot import SongbirdBot
 from songbird.cogs.server_settings import ServerSettingsCog, validate_auto_roles
-from songbird.models.server_settings import ServerSettings
+from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
+from songbird.models.server_settings import RolesSettings, ServerSettings
+from songbird.ui.custom_components import ConfirmView
 from songbird.ui.views.server_settings import ServerSettingsView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
+from tests.ui.fakes import FakeInteraction, as_interaction
 
 pytestmark = pytest.mark.discord
 
@@ -179,3 +183,44 @@ def test_validate_auto_roles_accepts_assignable_roles() -> None:
     guild = _role_guild({7: _role(7), 8: _role(8, position=9)}, me=_me(top_position=10))
 
     assert validate_auto_roles(guild, [7, 8]) is None
+
+
+async def test_turning_off_keep_roles_requires_confirmation(
+    cog: ServerSettingsCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _admin_ctx(fake_ctx)
+    cast(Any, ctx.author).id = 7
+    service = cast(Any, fake_bot.services).server_settings
+    service.ensure = AsyncMock(return_value=ServerSettings(roles=RolesSettings(keep_roles_enabled=True)))
+    service.update_roles = AsyncMock(return_value=ServerSettings(roles=RolesSettings(keep_roles_enabled=False)))
+    member_roles = cast(Any, fake_bot.services).member_roles
+    member_roles.count_for_guild = AsyncMock(return_value=3)
+
+    await invoke(cog, "server_settings", fake_ctx)
+
+    panel = ctx.respond_calls[0]["view"]
+    category_select = cast(Any, panel.children[1]).children[0]
+    category_select._selected_values = ["roles"]
+    category_select._interaction = SimpleNamespace(data={"values": ["roles"]})
+    select_interaction = FakeInteraction()
+    await category_select.callback(as_interaction(select_interaction))
+
+    roles_view = select_interaction.response.edits[-1]["view"]
+    toggle = cast(Any, roles_view).children[0].items[4].accessory
+    toggle_interaction = FakeInteraction()
+
+    await toggle.callback(as_interaction(toggle_interaction))
+
+    member_roles.count_for_guild.assert_awaited_once_with(1)
+    confirm = toggle_interaction.followup.messages[-1]["view"]
+    assert isinstance(confirm, ConfirmView)
+
+    confirm_interaction = FakeInteraction()
+    row = next(item for item in cast(Any, confirm).children[0].items if isinstance(item, ActionRow))
+    await row.children[0].callback(as_interaction(confirm_interaction))
+
+    service.update_roles.assert_awaited_once_with(1, UpdateGuildSettingsRoles(keep_roles_enabled=False))
+    member_roles.forget_guild.assert_awaited_once_with(1)
+    assert confirm_interaction.deleted_original is True
