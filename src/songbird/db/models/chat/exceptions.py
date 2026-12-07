@@ -19,3 +19,15 @@ class ChatUnavailableError(ChatError):
 
 class ChatSaveError(ChatError):
     default_message = "Failed to save the conversation"
+
+
+class MemoryNotFoundError(SongbirdException):
+    default_message = "Memory not found"
+
+
+class MemoryDuplicateError(SongbirdException):
+    default_message = "That memory already exists"
+
+
+class MemoryLimitError(SongbirdException):
+    default_message = "Memory limit reached"

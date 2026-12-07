@@ -10,7 +10,7 @@ from sqlalchemy import CheckConstraint, Table
 from songbird.db.models.chat.conversation import Conversation, ConversationScope, conversation_table
 from songbird.db.models.chat.exceptions import ConversationNotFoundError
 from songbird.db.models.chat.message import CreateMessage, Message, MessageRole, message_table
-from songbird.db.models.chat.user_profile import UserProfile, user_profile_table
+from songbird.db.models.chat.user_memory import MemorySource, UserMemory, user_memory_table
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 
@@ -31,8 +31,8 @@ def test_conversation_table_shape() -> None:
     assert _check_names(conversation_table) == {"conversation_scope_check", "conversation_owner_check"}
 
     indexes = {str(index.name): index for index in conversation_table.indexes}
-    assert set(indexes) == {"conversation_dm_key_idx", "conversation_guild_key_idx"}
-    assert indexes["conversation_dm_key_idx"].unique is True
+    assert set(indexes) == {"conversation_user_key_idx", "conversation_guild_key_idx"}
+    assert indexes["conversation_user_key_idx"].unique is True
     assert indexes["conversation_guild_key_idx"].unique is True
 
 
@@ -43,35 +43,55 @@ def test_message_table_shape() -> None:
         "author_id",
         "role",
         "content",
+        "reply_to_id",
         "created_at",
     }
     assert list(message_table.primary_key.columns.keys()) == ["id"]
     assert message_table.c.author_id.nullable is True
-    assert _check_names(message_table) == {"message_author_check", "message_content_check", "message_role_check"}
+    assert _check_names(message_table) == {
+        "message_author_check",
+        "message_content_check",
+        "message_reply_to_check",
+        "message_role_check",
+    }
 
     indexes = {index.name for index in message_table.indexes}
-    assert indexes == {"message_author_idx", "message_conversation_idx"}
+    assert indexes == {"message_author_idx", "message_conversation_idx", "message_reply_to_idx"}
 
     conversation_fk = next(iter(message_table.c.conversation_id.foreign_keys))
     author_fk = next(iter(message_table.c.author_id.foreign_keys))
+    reply_fk = next(iter(message_table.c.reply_to_id.foreign_keys))
     assert conversation_fk.target_fullname == "conversation.id"
     assert conversation_fk.ondelete == "CASCADE"
     assert author_fk.target_fullname == "bot_user.user_id"
     assert author_fk.ondelete == "CASCADE"
+    assert reply_fk.target_fullname == "message.id"
+    assert reply_fk.ondelete == "SET NULL"
 
 
-def test_user_profile_cascades_from_bot_user() -> None:
-    assert set(user_profile_table.columns.keys()) == {"user_id", "memory", "created_at", "updated_at"}
+def test_user_memory_cascades_from_bot_user() -> None:
+    assert set(user_memory_table.columns.keys()) == {
+        "id",
+        "user_id",
+        "content",
+        "source",
+        "created_at",
+        "updated_at",
+    }
 
-    foreign_key = next(iter(user_profile_table.c.user_id.foreign_keys))
+    foreign_key = next(iter(user_memory_table.c.user_id.foreign_keys))
     assert foreign_key.target_fullname == "bot_user.user_id"
     assert foreign_key.ondelete == "CASCADE"
+    assert {index.name for index in user_memory_table.indexes} == {
+        "user_memory_content_key_idx",
+        "user_memory_user_idx",
+    }
 
 
 def test_conversation_requires_exactly_one_owner() -> None:
     dm = Conversation(
         id=uuid4(),
-        scope=ConversationScope.DM,
+        scope=ConversationScope.USER,
         user_id=1,
         guild_id=None,
         created_at=NOW,
@@ -84,11 +104,11 @@ def test_conversation_requires_exactly_one_owner() -> None:
         created_at=NOW,
     )
 
-    assert dm.scope is ConversationScope.DM
+    assert dm.scope is ConversationScope.USER
     assert guild.scope is ConversationScope.GUILD
 
     with pytest.raises(ValidationError):
-        Conversation(id=uuid4(), scope=ConversationScope.DM, user_id=None, guild_id=2, created_at=NOW)
+        Conversation(id=uuid4(), scope=ConversationScope.USER, user_id=None, guild_id=2, created_at=NOW)
     with pytest.raises(ValidationError):
         Conversation(id=uuid4(), scope=ConversationScope.GUILD, user_id=1, guild_id=2, created_at=NOW)
 
@@ -102,15 +122,18 @@ def test_create_message_enforces_role_and_author() -> None:
         content="hello",
         author_id=1,
     )
-    model_message = CreateMessage(conversation_id=conversation_id, role=MessageRole.MODEL, content="hi")
+    model_message = CreateMessage(conversation_id=conversation_id, role=MessageRole.MODEL, content="hi", reply_to_id=uuid4())
 
     assert user_message.author_id == 1
     assert model_message.author_id is None
+    assert model_message.reply_to_id is not None
 
     with pytest.raises(ValidationError):
         CreateMessage(conversation_id=conversation_id, role=MessageRole.USER, content="hello")
     with pytest.raises(ValidationError):
         CreateMessage(conversation_id=conversation_id, role=MessageRole.MODEL, content="hi", author_id=1)
+    with pytest.raises(ValidationError):
+        CreateMessage(conversation_id=conversation_id, role=MessageRole.USER, content="hi", author_id=1, reply_to_id=uuid4())
     with pytest.raises(ValidationError):
         CreateMessage(conversation_id=conversation_id, role=MessageRole.USER, content="", author_id=1)
 
@@ -122,7 +145,7 @@ def test_create_message_is_frozen() -> None:
         message.content = "changed"
 
 
-def test_message_and_profile_read_legacy_null_author_and_memory() -> None:
+def test_message_and_memory_models() -> None:
     message = Message.model_validate(
         {
             "id": uuid4(),
@@ -130,14 +153,24 @@ def test_message_and_profile_read_legacy_null_author_and_memory() -> None:
             "author_id": None,
             "role": "user",
             "content": "legacy",
+            "reply_to_id": None,
             "created_at": NOW,
         }
     )
-    profile = UserProfile.model_validate({"user_id": 1, "memory": None, "created_at": NOW, "updated_at": NOW})
+    memory = UserMemory.model_validate(
+        {
+            "id": 1,
+            "user_id": 1,
+            "content": "likes tea",
+            "source": "user",
+            "created_at": NOW,
+            "updated_at": NOW,
+        }
+    )
 
     assert message.role is MessageRole.USER
     assert message.author_id is None
-    assert profile.memory is None
+    assert memory.source is MemorySource.USER
 
 
 def test_chat_exceptions_have_default_messages() -> None:

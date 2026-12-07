@@ -20,18 +20,18 @@ class ConversationRepository:
         row = result.mappings().one_or_none()
         return Conversation.model_validate(row) if row is not None else None
 
-    async def find_dm(self, user_id: int) -> Conversation | None:
-        return await self._find(ConversationScope.DM, conversation_table.c.user_id, user_id)
+    async def find_user(self, user_id: int) -> Conversation | None:
+        return await self._find(ConversationScope.USER, conversation_table.c.user_id, user_id)
 
     async def find_guild(self, guild_id: int) -> Conversation | None:
         return await self._find(ConversationScope.GUILD, conversation_table.c.guild_id, guild_id)
 
-    async def get_or_create_dm(self, user_id: int) -> Conversation:
-        """Return the user's DM conversation, creating it if needed.
+    async def get_or_create_user(self, user_id: int) -> Conversation:
+        """Return the user's shared DM and /chat conversation, creating it if needed.
 
         The caller must have inserted the ``bot_user`` row first, because the FK requires it.
         """
-        return await self._get_or_create(ConversationScope.DM, conversation_table.c.user_id, user_id)
+        return await self._get_or_create(ConversationScope.USER, conversation_table.c.user_id, user_id)
 
     async def get_or_create_guild(self, guild_id: int) -> Conversation:
         """Return the guild conversation, creating it if needed.
@@ -48,7 +48,7 @@ class ConversationRepository:
     async def delete_for_user(self, user_id: int) -> bool:
         stmt = (
             delete(conversation_table)
-            .where(conversation_table.c.user_id == user_id, conversation_table.c.scope == ConversationScope.DM.value)
+            .where(conversation_table.c.user_id == user_id, conversation_table.c.scope == ConversationScope.USER.value)
             .returning(conversation_table.c.id)
         )
         result = await self.session.execute(stmt)

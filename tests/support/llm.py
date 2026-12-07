@@ -11,10 +11,12 @@ class FakeLLMService:
     def __init__(self, *responses: str) -> None:
         self._responses = list(responses)
         self.requests: list[LLMRequest] = []
+        self.toolsets: list[object | None] = []
         self.error: Exception | None = None
 
-    async def call(self, request: LLMRequest) -> str:
+    async def call(self, request: LLMRequest, *, toolset: object | None = None) -> str:
         self.requests.append(request)
+        self.toolsets.append(toolset)
         if self.error is not None:
             raise self.error
         return self._responses.pop(0) if self._responses else ""

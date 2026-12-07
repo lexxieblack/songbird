@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from songbird.db.models.chat.conversation import ConversationScope, conversation_table
 from songbird.db.models.chat.message import CreateMessage, Message, message_table
 from songbird.utils.id_factory import make_id
 
@@ -22,6 +23,7 @@ class MessageRepository:
                 author_id=message.author_id,
                 role=message.role.value,
                 content=message.content,
+                reply_to_id=message.reply_to_id,
             )
             .returning(message_table)
         )
@@ -88,3 +90,24 @@ class MessageRepository:
         )
         result = await self.session.execute(stmt)
         return int(result.rowcount)  # type: ignore[attr-defined]
+
+    async def get_authored_in_guild(self, user_id: int) -> list[tuple[Message, int]]:
+        """The user's messages in guild conversations, paired with their guild id."""
+        stmt = (
+            select(message_table, conversation_table.c.guild_id)
+            .join(conversation_table, message_table.c.conversation_id == conversation_table.c.id)
+            .where(
+                conversation_table.c.scope == ConversationScope.GUILD.value,
+                message_table.c.author_id == user_id,
+            )
+            .order_by(message_table.c.id)
+        )
+        result = await self.session.execute(stmt)
+        return [(Message.model_validate(row), int(row["guild_id"])) for row in result.mappings()]
+
+    async def get_replies_to(self, message_ids: list[UUID]) -> list[Message]:
+        if not message_ids:
+            return []
+        stmt = select(message_table).where(message_table.c.reply_to_id.in_(message_ids)).order_by(message_table.c.id)
+        result = await self.session.execute(stmt)
+        return [Message.model_validate(row) for row in result.mappings()]

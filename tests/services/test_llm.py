@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from google.genai.types import Content, FunctionDeclaration, Part
 
 from songbird.config import Settings
 from songbird.models.llm import LLMContextMessage, LLMRequest
@@ -44,6 +45,7 @@ async def test_call_builds_context_and_config(settings: Settings) -> None:
     assert [content.role for content in sent["contents"]] == ["user", "model", "user"]
     assert sent["config"].system_instruction == "system"
     assert sent["config"].tools[0].google_search is not None
+    assert sent["config"].tool_config is None
 
 
 async def test_empty_response_becomes_empty_string(settings: Settings) -> None:
@@ -128,3 +130,65 @@ def _raise(error: Exception) -> Any:
         raise error
 
     return handler
+
+
+class _Toolset:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    @property
+    def declarations(self) -> list[Any]:
+        return [FunctionDeclaration(name="save_memory", description="save")]
+
+    async def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append((name, args))
+        return {"status": "saved", "id": 1}
+
+
+async def test_tool_call_runs_and_feeds_the_result_back(settings: Settings) -> None:
+    responses = [
+        SimpleNamespace(
+            function_calls=[SimpleNamespace(name="save_memory", args={"content": "likes tea"}, id="call-1")],
+            candidates=[SimpleNamespace(content=Content(role="model", parts=[Part(text="")]))],
+            text=None,
+        ),
+        SimpleNamespace(function_calls=None, candidates=[], text="remembered"),
+    ]
+    seen: list[dict[str, Any]] = []
+
+    def handler(**kwargs: Any) -> SimpleNamespace:
+        seen.append(kwargs)
+        return responses.pop(0)
+
+    toolset = _Toolset()
+    service = _service(settings, handler)
+
+    assert await service.call(LLMRequest(user_prompt="hi"), toolset=toolset) == "remembered"
+
+    assert toolset.calls == [("save_memory", {"content": "likes tea"})]
+    assert len(seen) == 2
+    assert seen[0]["config"].tools[0].google_search is not None
+    assert seen[0]["config"].tools[1].function_declarations is not None
+    assert seen[0]["config"].tool_config.include_server_side_tool_invocations is True
+    assert seen[1]["contents"][-1].parts[0].function_response is not None
+
+
+async def test_search_plus_tools_retries_without_search(settings: Settings) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(**kwargs: Any) -> SimpleNamespace:
+        seen.append(kwargs)
+        if len(kwargs["config"].tools) == 2:
+            raise RuntimeError("preview combination rejected")
+        return SimpleNamespace(function_calls=None, candidates=[], text="answer")
+
+    service = _service(settings, handler)
+
+    assert await service.call(LLMRequest(user_prompt="hi"), toolset=_Toolset()) == "answer"
+
+    assert len(seen) == 2
+    assert len(seen[0]["config"].tools) == 2
+    assert seen[0]["config"].tool_config.include_server_side_tool_invocations is True
+    assert len(seen[1]["config"].tools) == 1
+    assert seen[1]["config"].tool_config is None
+    assert seen[1]["config"].tools[0].function_declarations is not None

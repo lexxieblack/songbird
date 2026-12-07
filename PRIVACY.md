@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** 2026-11-30
+**Last updated:** 2026-12-07
 **Bot:** Songbird
 **Contact:** Open an issue at https://github.com/lexxieblack/songbird/issues or message the bot owner on Discord.
 
@@ -12,8 +12,10 @@
 
 | Data | Where it's stored | Purpose |
 |---|---|---|
-| Message content sent to the bot (DMs and @mentions) | PostgreSQL (`chat.message`, `chat.guild_message` tables) | To power AI conversations with memory |
-| Optional information you set via `/manage` | PostgreSQL (`chat.user_info` table) | To let you provide context the AI can reference |
+| Message content sent to the bot (DMs, `/chat`, and @mentions) | PostgreSQL (`message`, `conversation` tables) | To power AI conversations with memory and history |
+| Optional facts you add in `/user-settings` | PostgreSQL (`user_memory` table) | To let you provide context the AI can reference |
+| Facts Songbird saves about you | PostgreSQL (`user_memory` table) | To remember durable preferences and context across conversations |
+| Per-user settings | PostgreSQL (`user_settings` table) | To remember chat visibility, search, memory, and hint state |
 | Feedback you submit via `/feedback` | Discord forum threads (not in our database beyond the thread mapping) | To receive and respond to user feedback |
 | Slash command inputs | Not stored long-term; processed in memory | To execute the command you requested |
 
@@ -21,8 +23,8 @@
 
 | Data | Where it's stored | Purpose |
 |---|---|---|
-| Discord User ID | PostgreSQL (all chat/user_info/management tables) | To associate conversations with your account; to enforce user bans |
-| Discord Guild ID | PostgreSQL (`chat.guild_message`, `management.guild_ban` tables) | To associate server conversations with that guild; to enforce guild bans |
+| Discord User ID | PostgreSQL (chat, user, and management tables) | To associate conversations with your account; to enforce user bans |
+| Discord Guild ID | PostgreSQL (`conversation`, `management.guild_ban` tables) | To associate server conversations with that guild; to enforce guild bans |
 | Ban reason text (if provided by bot owner) | PostgreSQL (`management.user_ban`, `management.guild_ban` tables) | To document why a user or guild was banned |
 | Blackwall config (server ID, configured channel IDs, whitelisted role IDs, punishment mode, ban counter) | PostgreSQL (`management.blackwall` table) | To enforce the server-admin-configured blackwall channel |
 | Blackwall audit events (action, target user ID, server ID, channel ID, timestamp) | PostgreSQL (`management.audit_log` table) | To record blackwall events for moderation auditing |
@@ -67,10 +69,11 @@ When you chat with Songbird, your messages (including conversation history) are 
 - Your current message
 - Your Discord username and display name
 - The server and channel name the conversation happens in
-- Any user info you've provided via `/manage`
+- Any memories or facts you or the model have saved
+- Your shared conversation history, including DM and `/chat` messages
 - Content of a message you reply to, when the bot can read it
 
-The model may use Google Search grounding when it decides a live search would help — this is how `/quickchat` answers factual questions, and the same tool is available to the other AI commands. When that happens, the search query is also processed by Google Search. `/summary` sends the text you provide to the same API.
+The model may use Google Search grounding when you enable web search for `/chat`, and `/quickchat` and `/summary` keep grounding on. When that happens, the search query is also processed by Google Search. `/summary` sends the text you provide to the same API.
 
 Songbird uses Google's **paid tier**. Google states that on the paid tier, prompts and responses are not used to improve its products. Google's processing is otherwise governed by [Google's Privacy Policy](https://policies.google.com/privacy) and [Google's AI Terms](https://ai.google.dev/terms). Songbird does not control how Google handles data sent to their API.
 
@@ -101,7 +104,7 @@ When you use `/convert`, only the currency pair is sent to [Frankfurter](https:/
 - **Database:** PostgreSQL, hosted on the bot operator's infrastructure (chat, feedback, and management schemas)
 - **Encryption:** Standard database-level security practices are followed
 - **Logs:** Message content may appear in application logs (stdout) for debugging. Logs are not publicly accessible.
-- **In-memory caches:** These hold no message content and are cleared on restart: ban-check results (user and guild IDs, 60 seconds), per-server settings (server ID, log channel IDs, ignored channel IDs, and auto-role IDs, 60 seconds), member-removal ban markers (user and guild IDs, 30 seconds), recently fixed message IDs (dropped when the message is edited or its Restore button times out after a minute), and a per-server/user blackwall warning cooldown (5 minutes).
+- **In-memory caches:** These hold no message content and are cleared on restart: ban-check results (user and guild IDs, 60 seconds), per-server settings (server ID, log channel IDs, ignored channel IDs, and auto-role IDs, 60 seconds), per-user settings (user ID and the four preference flags, 60 seconds), member-removal ban markers (user and guild IDs, 30 seconds), recently fixed message IDs (dropped when the message is edited or its Restore button times out after a minute), and a per-server/user blackwall warning cooldown (5 minutes).
 - **No third-party analytics:** We do not use Google Analytics, Sentry, or similar services
 
 ### Security measures
@@ -114,8 +117,9 @@ When you use `/convert`, only the currency pair is sent to [Frankfurter](https:/
 
 ## 5. Data retention
 
-- **Conversation messages:** Each conversation keeps only its newest 200 messages by default; older messages are trimmed after each exchange. The cap is configurable via `DB__RETENTION_COUNT`.
-- **User info:** Stored indefinitely until overwritten or your user data is erased.
+- **Conversation messages:** Your shared DM and `/chat` conversation keeps only its newest 200 messages by default; older messages are trimmed after each exchange. Guild conversations keep their own 200-message history. The cap is configurable via `DB__RETENTION_COUNT`.
+- **Memories:** Stored indefinitely until you edit or delete them, or erase your data.
+- **User settings:** Stored indefinitely until your data is erased.
 - **Ban records (user/guild):** Stored indefinitely until the bot owner removes them (see section 6.5).
 - **Management and blackwall audit events:** Ban/unban and blackwall punishment events are stored indefinitely until the bot owner cleans up the records.
 - **Server moderation logs:** Posted to the server admin's chosen Discord channel; retained according to that server's Discord settings. Songbird does not store the logged content in its database.
@@ -130,18 +134,19 @@ Conversation history is bounded by the retention cap, not by a time limit. You c
 
 ### 6.1 Export your data
 
-Use `/export` to download your DM conversation history as a JSON file. This includes every message you and the bot have exchanged in DMs that is still within the retention cap, ordered by timestamp.
+Use `/user-settings` → **Data** → **Export data** to download one JSON file containing your shared DM and `/chat` conversation, your messages in guild conversations with the replies they received, and every memory stored about you.
 
-**What's included:** Your DM conversation messages from the `conversation` and `message` tables (role, content, timestamp), up to the configured retention limit.
-**What's not included:** Guild/server conversations (these are associated with the guild, not your user ID), user info biographical data.
+**What's included:** Your shared conversation messages (role, content, timestamp), your authored guild messages and their paired replies, and your memories (content, source, timestamps).
+**What's not included:** Model replies in guild conversations that were not linked to one of your messages, and other users' messages.
 
 ### 6.2 Delete your data
 
 | Action | Command | What it does |
 |---|---|---|
-| Reset all conversations | `/manage` → "Reset Conversation" | Deletes all your DM messages from the database |
-| Delete last message | `/manage` → "Delete Last Message" | Deletes only your most recent DM message |
-| Overwrite user info | `/manage` → "Edit User Info" | Replaces your stored biographical info |
+| Reset conversation | `/user-settings` → Data → Reset conversation | Deletes your shared DM and `/chat` messages from the database |
+| Delete last message | `/user-settings` → Data → Delete last message | Deletes the newest message in your shared conversation |
+| Forget a memory | `/user-settings` → AI → Manage memories | Deletes one stored fact |
+| Erase everything | `/user-settings` → Data → Erase everything | Deletes your settings, memories, shared conversation, authored messages, and feedback pointer. Discord messages, audit records, and ban records stay |
 
 ### 6.3 Request manual deletion
 
@@ -155,7 +160,7 @@ If you do not want your data processed by the LLM, do not use the chat features.
 
 Ban records (user ID or guild ID plus optional reason) are stored for moderation enforcement. These records are **not user-deletable** — they are managed exclusively by the bot owner. If you believe you have been incorrectly banned, open an issue at https://github.com/lexxieblack/songbird/issues.
 
-When a ban is issued, the user's profile, DM conversation, feedback pointer, every message they authored in DMs and guilds, and any stored role snapshots are permanently deleted from the database. When a guild is banned, its conversation history is deleted while the guild registry and settings remain. Only the ban record itself (ID, reason, timestamp) is retained. If the ban is later lifted, no prior data is restored.
+When a ban is issued, the user's settings, memories, shared conversation, feedback pointer, every message they authored in DMs and guilds, and any stored role snapshots are permanently deleted from the database. When a guild is banned, its conversation history is deleted while the guild registry and settings remain. Only the ban record itself (ID, reason, timestamp) is retained. If the ban is later lifted, no prior data is restored.
 
 User and guild bans, and blackwall punishments, are recorded in the bot's audit log. These log entries (actor ID, target user or guild ID, server ID, channel ID, action, timestamp, and reason where applicable) are **not user-deletable** and are managed by the bot owner (the server admin controls the blackwall channel itself via `/blackwall`).
 

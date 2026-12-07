@@ -3,8 +3,10 @@ from contextlib import suppress
 from discord import AllowedMentions, DeletedReferencedMessage, DMChannel, HTTPException, Message, TextChannel, Thread
 
 from songbird.bot import SongbirdBot
+from songbird.db.models.chat.conversation import ConversationScope
 from songbird.listeners.common import send_messages
-from songbird.models.conversation import ConversationContext
+from songbird.models.conversation import ChatResult, ChatSource, ConversationContext
+from songbird.ui.views.memory import MemoryButtonView
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -87,7 +89,7 @@ async def _get_reply_context(
     return user_message
 
 
-async def _handle_dm_message(bot: SongbirdBot, message: Message, user_message: str) -> str | None:
+async def _handle_dm_message(bot: SongbirdBot, message: Message, user_message: str) -> ChatResult | None:
     if not user_message.strip():
         return None
 
@@ -104,6 +106,8 @@ async def _handle_dm_message(bot: SongbirdBot, message: Message, user_message: s
         username=message.author.name,
         display_name=message.author.display_name,
         channel_name=f"DM with {message.author.name}",
+        scope=ConversationScope.USER,
+        source=ChatSource.DM,
     )
 
     try:
@@ -113,7 +117,12 @@ async def _handle_dm_message(bot: SongbirdBot, message: Message, user_message: s
     return None
 
 
-async def _handle_guild_message(bot: SongbirdBot, message: Message, user_message: str) -> str | None:
+async def _handle_guild_message(
+    bot: SongbirdBot,
+    message: Message,
+    user_message: str,
+    source: ChatSource,
+) -> ChatResult | None:
     if not user_message.strip():
         return None
 
@@ -132,6 +141,8 @@ async def _handle_guild_message(bot: SongbirdBot, message: Message, user_message
         guild_id=message.guild.id if message.guild else None,
         guild_name=message.guild.name if message.guild else None,
         channel_name=message.channel.name,  # type: ignore[union-attr]
+        scope=ConversationScope.GUILD,
+        source=source,
     )
 
     try:
@@ -160,17 +171,33 @@ def load_chat(bot: SongbirdBot) -> None:
         if isinstance(message.channel, DMChannel):
             response = await _handle_dm_message(bot, message, user_message)
         else:
-            response = await _handle_guild_message(bot, message, user_message)
+            is_reply_to_bot = isinstance(reference, Message) and bot.user is not None and reference.author.id == bot.user.id
+            response = await _handle_guild_message(
+                bot,
+                message,
+                user_message,
+                ChatSource.REPLY if is_reply_to_bot else ChatSource.MENTION,
+            )
 
-        if not response:
+        if not response or not response.text:
             logger.info("No response generated", user_id=message.author.id, username=message.author.name)
             await message.channel.send("My neural pathways got a bit scrambled.", allowed_mentions=AllowedMentions.none())
             return
 
-        logger.info("Response received", user_id=message.author.id, username=message.author.name, response_length=len(response))
+        logger.info(
+            "Response received",
+            user_id=message.author.id,
+            username=message.author.name,
+            response_length=len(response.text),
+        )
 
         try:
-            await send_messages(message.channel, response)
+            view = (
+                MemoryButtonView(response.memory_id, message.author.id, bot.services.memory)
+                if response.memory_id is not None
+                else None
+            )
+            await send_messages(message.channel, response.text, view=view)
             logger.info("Response sent successfully", user_id=message.author.id, username=message.author.name)
         except Exception:
             logger.exception("Response send failed", user_id=message.author.id, username=message.author.name)

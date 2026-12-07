@@ -305,3 +305,23 @@ class ConfirmView(DesignerView):
 async def _default_cancel(interaction: Interaction) -> None:
     await interaction.response.defer()
     await _delete_interaction_message(interaction)
+
+
+class CallbackButton(Button[Any]):
+    """A button that runs a caller-owned async callback after the owner check."""
+
+    def __init__(
+        self,
+        label: str,
+        callback_fn: Callable[[Interaction], Awaitable[None]],
+        *,
+        style: ButtonStyle = ButtonStyle.secondary,
+        author_id: int | None = None,
+    ) -> None:
+        super().__init__(label=label, style=style)
+        self._callback_fn = callback_fn
+        self._author_id = author_id
+
+    async def callback(self, interaction: Interaction) -> None:
+        if await can_interact(interaction, self._author_id):
+            await self._callback_fn(interaction)

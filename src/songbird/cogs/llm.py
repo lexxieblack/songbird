@@ -1,16 +1,14 @@
-import json
 from typing import TYPE_CHECKING
 
 import discord
-from discord.ext import commands
 
 from songbird.cogs.base import BaseCog
 from songbird.commands.llm.handler import LLMHandler
+from songbird.db.models.chat.conversation import ConversationScope
+from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.listeners.common import send_messages
-from songbird.models.conversation import ConversationContext
-from songbird.ui.views.manage import ManageView
-from songbird.utils.cooldown import check_cooldown
-from songbird.utils.discord import create_file_text
+from songbird.models.conversation import ChatSource, ConversationContext
+from songbird.ui.views.memory import MemoryButtonView
 from songbird.utils.text import truncate_text
 
 if TYPE_CHECKING:
@@ -28,10 +26,6 @@ class LLMCog(BaseCog):
             error_result="Error: failed to generate summary",
         )
         self.quickchat_handler = LLMHandler(self.services.llm, self.settings.llm.quickchat_system_prompt)
-        # Decorator cooldowns are fixed at import time, so /export enforces the configured window itself.
-        self._export_cooldown: commands.CooldownMapping = commands.CooldownMapping.from_cooldown(
-            1, self.settings.llm.export_cooldown_seconds, commands.BucketType.user
-        )
 
         self.logger.debug("LLM handlers initialized")
 
@@ -92,7 +86,9 @@ class LLMCog(BaseCog):
         ctx: discord.ApplicationContext,
         message: str = discord.Option(str, description="The message to send to Songbird"),  # type: ignore[assignment]
     ) -> None:
-        await ctx.defer()
+        user_settings = await self.services.user_settings.get(ctx.author.id)
+        ephemeral = ctx.guild is not None and user_settings.chat_ephemeral
+        await ctx.defer(ephemeral=ephemeral)
 
         self.logger.info("Chat command", user_id=ctx.author.id, username=ctx.author.name, message=message)
 
@@ -113,13 +109,21 @@ class LLMCog(BaseCog):
                 guild_id=ctx.guild.id if ctx.guild else None,
                 guild_name=ctx.guild.name if ctx.guild else None,
                 channel_name=channel_name,
+                scope=ConversationScope.USER,
+                source=ChatSource.COMMAND,
             )
 
-            answer = await self.services.chat.reply(context=context, message=message)
+            result = await self.services.chat.reply(context=context, message=message)
 
-            if answer:
-                await send_messages(ctx.followup, answer)
+            if result.text:
+                view = (
+                    MemoryButtonView(result.memory_id, ctx.author.id, self.services.memory)
+                    if result.memory_id is not None
+                    else None
+                )
+                await send_messages(ctx.followup, result.text, view=view, ephemeral=ephemeral)
                 self.logger.info("Chat success", user_id=ctx.author.id, username=ctx.author.name)
+                await self._maybe_send_chat_hint(ctx, user_settings.chat_hint_seen)
             else:
                 await ctx.delete()
 
@@ -127,48 +131,23 @@ class LLMCog(BaseCog):
             self.logger.exception("Chat failed", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Chat failed.")
 
-    @discord.slash_command(
-        name="manage",
-        description="Manage your conversation settings",
-    )
-    async def manage(self, ctx: discord.ApplicationContext) -> None:
-        main_view = ManageView(self.services)
-        await ctx.respond(view=main_view, allowed_mentions=discord.AllowedMentions.none())
-
-    @discord.slash_command(
-        name="export",
-        description="Export your private conversation history as JSON",
-    )
-    async def export(self, ctx: discord.ApplicationContext) -> None:
-        await check_cooldown(self._export_cooldown, ctx.author, self.bot)
-
-        await ctx.defer(ephemeral=True)
-
-        self.logger.info("Export command", user_id=ctx.author.id, username=ctx.author.name)
+    async def _maybe_send_chat_hint(
+        self,
+        ctx: discord.ApplicationContext,
+        hint_seen: bool,
+    ) -> None:
+        if hint_seen:
+            return
 
         try:
-            messages = await self.services.chat.history(user_id=ctx.author.id)
-
-            if not messages:
-                await self.send_error(ctx, "No conversation history found.")
-                return
-
-            messages_data = [{"role": m.role.value, "content": m.content, "created_at": m.created_at.isoformat()} for m in messages]
-
-            json_str = json.dumps(messages_data, indent=2)
-            file = create_file_text(json_str, "conversation_export.json")
-            await ctx.followup.send(file=file, allowed_mentions=discord.AllowedMentions.none())
-
-            self.logger.info(
-                "Export command success",
-                user_id=ctx.author.id,
-                username=ctx.author.name,
-                message_count=len(messages),
+            await ctx.followup.send(
+                "Heads up: `/chat` replies are private by default in servers. You can change that in `/user-settings` → AI.",
+                ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none(),
             )
-
+            await self.services.user_settings.update(ctx.author.id, UpdateUserSettings(chat_hint_seen=True))
         except Exception as e:
-            self.logger.exception("Export failed", user_id=ctx.author.id, username=ctx.author.name, error=e)
-            await self.send_error(ctx, "Export failed.")
+            self.logger.exception("Chat hint failed", user_id=ctx.author.id, username=ctx.author.name, error=e)
 
 
 def setup(bot: "SongbirdBot") -> None:

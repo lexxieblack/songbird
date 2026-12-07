@@ -58,6 +58,12 @@ class ManagementService:
         self._user_cache[user_id] = True
         return ban
 
+    async def erase_user(self, user_id: int) -> bool:
+        """Erase the user and every cascading row; ban and audit records stay."""
+        async with self.db.session() as repos:
+            await repos.guild_member_roles.delete_for_user(user_id)
+            return await repos.users.delete(user_id)
+
     async def unban_user(self, *, actor_id: int, user_id: int) -> bool:
         async with self.db.session() as repos:
             deleted = await repos.user_bans.delete_ban(user_id)

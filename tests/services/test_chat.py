@@ -5,17 +5,28 @@ from typing import cast
 import pytest
 
 from songbird.config import Settings
+from songbird.db.models.chat.conversation import ConversationScope
 from songbird.db.models.chat.exceptions import ChatUnavailableError, EmptyMessageError
 from songbird.db.models.chat.message import MessageRole
+from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.db.session import Database
-from songbird.models.conversation import ConversationContext
+from songbird.models.conversation import ChatSource, ConversationContext
 from songbird.services.chat import ChatService
 from songbird.services.llm import LLMService
+from songbird.services.memory import MemoryService
+from songbird.services.user_settings import UserSettingsService
 from tests.support.llm import FakeLLMService
 
 pytestmark = pytest.mark.db
 
-DM_CONTEXT = ConversationContext(user_id=1, username="alice", display_name="Alice", channel_name="DM with alice")
+DM_CONTEXT = ConversationContext(
+    user_id=1,
+    username="alice",
+    display_name="Alice",
+    channel_name="DM with alice",
+    scope=ConversationScope.USER,
+    source=ChatSource.DM,
+)
 GUILD_CONTEXT = ConversationContext(
     user_id=7,
     username="bob",
@@ -23,21 +34,36 @@ GUILD_CONTEXT = ConversationContext(
     guild_id=10,
     guild_name="Test Guild",
     channel_name="general",
+    scope=ConversationScope.GUILD,
+    source=ChatSource.MENTION,
+)
+COMMAND_CONTEXT = ConversationContext(
+    user_id=1,
+    username="alice",
+    display_name="Alice",
+    guild_id=10,
+    guild_name="Test Guild",
+    channel_name="general",
+    scope=ConversationScope.USER,
+    source=ChatSource.COMMAND,
 )
 
 
 def _service(db: Database, llm: FakeLLMService, settings: Settings) -> ChatService:
-    return ChatService(db, cast(LLMService, llm), settings)
+    user_settings = UserSettingsService(db)
+    memory = MemoryService(db)
+    return ChatService(db, cast(LLMService, llm), settings, user_settings, memory)
 
 
-async def test_dm_chat_saves_both_messages_with_authors(db: Database, settings: Settings) -> None:
+async def test_dm_chat_saves_both_messages_with_authors_and_reply_link(db: Database, settings: Settings) -> None:
     llm = FakeLLMService("hello")
     service = _service(db, llm, settings)
 
-    assert await service.reply(context=DM_CONTEXT, message="hi") == "hello"
+    result = await service.reply(context=DM_CONTEXT, message="hi")
 
+    assert result.text == "hello"
     async with db.session() as repos:
-        conversation = await repos.conversations.find_dm(1)
+        conversation = await repos.conversations.find_user(1)
         assert conversation is not None
         messages = await repos.messages.get_all(conversation.id)
         assert await repos.users.find(1) is not None
@@ -46,14 +72,16 @@ async def test_dm_chat_saves_both_messages_with_authors(db: Database, settings: 
         (MessageRole.USER, "hi", 1),
         (MessageRole.MODEL, "hello", None),
     ]
+    assert messages[1].reply_to_id == messages[0].id
 
 
-async def test_guild_chat_formats_the_author_into_the_user_message(db: Database, settings: Settings) -> None:
+async def test_guild_chat_formats_the_author_and_stays_in_the_guild_conversation(db: Database, settings: Settings) -> None:
     llm = FakeLLMService("hello bob")
     service = _service(db, llm, settings)
 
-    assert await service.reply(context=GUILD_CONTEXT, message="hi") == "hello bob"
+    result = await service.reply(context=GUILD_CONTEXT, message="hi")
 
+    assert result.text == "hello bob"
     async with db.session() as repos:
         conversation = await repos.conversations.find_guild(10)
         assert conversation is not None
@@ -62,6 +90,23 @@ async def test_guild_chat_formats_the_author_into_the_user_message(db: Database,
 
     assert messages[0].content == "Bobby (ID: 7, username: bob) in channel general said:\nhi"
     assert messages[0].author_id == 7
+    assert llm.toolsets == [None]
+
+
+async def test_dm_and_chat_command_share_one_user_conversation(db: Database, settings: Settings) -> None:
+    llm = FakeLLMService("dm reply", "command reply")
+    service = _service(db, llm, settings)
+
+    await service.reply(context=DM_CONTEXT, message="from dm")
+    await service.reply(context=COMMAND_CONTEXT, message="from command")
+
+    async with db.session() as repos:
+        conversation = await repos.conversations.find_user(1)
+        assert conversation is not None
+        messages = await repos.messages.get_all(conversation.id)
+
+    assert [message.content for message in messages] == ["from dm", "dm reply", "from command", "command reply"]
+    assert all(message.content != "Alice (ID: 1, username: alice) in channel general said:\nfrom command" for message in messages)
 
 
 async def test_blank_message_is_rejected(db: Database, settings: Settings) -> None:
@@ -86,10 +131,10 @@ async def test_empty_llm_response_saves_nothing(db: Database, settings: Settings
     llm = FakeLLMService("   ")
     service = _service(db, llm, settings)
 
-    assert await service.reply(context=DM_CONTEXT, message="hi") == ""
+    assert (await service.reply(context=DM_CONTEXT, message="hi")).text == ""
 
     async with db.session() as repos:
-        conversation = await repos.conversations.find_dm(1)
+        conversation = await repos.conversations.find_user(1)
         assert conversation is not None
         assert await repos.messages.get_all(conversation.id) == []
 
@@ -103,7 +148,7 @@ async def test_retention_trims_the_conversation(db: Database, settings: Settings
         await service.reply(context=DM_CONTEXT, message=message)
 
     async with db.session() as repos:
-        conversation = await repos.conversations.find_dm(1)
+        conversation = await repos.conversations.find_user(1)
         assert conversation is not None
         messages = await repos.messages.get_all(conversation.id)
 
@@ -125,10 +170,8 @@ async def test_history_clear_and_delete_last(db: Database, settings: Settings) -
     assert await service.history(user_id=1) == []
 
 
-async def test_private_prompt_contains_profile_memory(db: Database, settings: Settings) -> None:
-    async with db.session() as repos:
-        await repos.users.ensure(1)
-        await repos.profiles.upsert(1, "likes cats")
+async def test_memory_is_injected_for_the_user_conversation(db: Database, settings: Settings) -> None:
+    await MemoryService(db).create(1, "likes cats")
     llm = FakeLLMService("hello alice")
     service = _service(db, llm, settings)
 
@@ -137,12 +180,39 @@ async def test_private_prompt_contains_profile_memory(db: Database, settings: Se
     request = llm.requests[0]
     assert "likes cats" in (request.system_prompt or "")
     assert request.context_messages is None
+    assert llm.toolsets[0] is not None
+
+
+async def test_memory_switch_off_stops_injection_and_tools(db: Database, settings: Settings) -> None:
+    await MemoryService(db).create(1, "likes cats")
+    await UserSettingsService(db).update(1, UpdateUserSettings(memory_enabled=False))
+    llm = FakeLLMService("hello alice")
+    service = _service(db, llm, settings)
+
+    await service.reply(context=DM_CONTEXT, message="hi")
+
+    request = llm.requests[0]
+    assert "likes cats" not in (request.system_prompt or "")
+    assert llm.toolsets[0] is None
+
+
+async def test_guild_chat_does_not_use_memory(db: Database, settings: Settings) -> None:
+    await MemoryService(db).create(7, "likes cats")
+    llm = FakeLLMService("hello bob")
+    service = _service(db, llm, settings)
+
+    await service.reply(context=GUILD_CONTEXT, message="hi")
+
+    request = llm.requests[0]
+    assert "likes cats" not in (request.system_prompt or "")
+    assert llm.toolsets[0] is None
+    assert request.search_enabled is True
 
 
 async def test_context_messages_are_oldest_first(db: Database, settings: Settings) -> None:
     async with db.session() as repos:
         await repos.users.ensure(1)
-        conversation = await repos.conversations.get_or_create_dm(1)
+        conversation = await repos.conversations.get_or_create_user(1)
         from songbird.db.models.chat.message import CreateMessage
 
         await repos.messages.create(
@@ -157,3 +227,17 @@ async def test_context_messages_are_oldest_first(db: Database, settings: Setting
     context = llm.requests[0].context_messages
     assert context is not None
     assert [(message.role, message.content) for message in context] == [("user", "one"), ("model", "two")]
+
+
+async def test_export_pairs_guild_messages_with_replies(db: Database, settings: Settings) -> None:
+    service = _service(db, FakeLLMService("guild reply"), settings)
+    await service.reply(context=GUILD_CONTEXT, message="guild question")
+    await MemoryService(db).create(7, "likes tea")
+
+    data = await service.export_data(user_id=7)
+
+    assert data["version"] == 1
+    assert data["guild_messages"][0]["message"]["content"].endswith("guild question")
+    assert data["guild_messages"][0]["reply"] is not None
+    assert data["guild_messages"][0]["reply"]["content"] == "guild reply"
+    assert data["memories"][0]["content"] == "likes tea"

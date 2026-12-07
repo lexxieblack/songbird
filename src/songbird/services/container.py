@@ -17,9 +17,10 @@ from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
 from songbird.services.management import ManagementService
 from songbird.services.member_roles import MemberRolesService
-from songbird.services.profiles import ProfileService
+from songbird.services.memory import MemoryService
 from songbird.services.server_settings import ServerSettingsService
 from songbird.services.translation import TranslationService
+from songbird.services.user_settings import UserSettingsService
 from songbird.services.wolfram import WolframService
 from songbird.utils.logging import get_logger
 
@@ -46,7 +47,8 @@ class ServiceContainer:
     gif: GifService
     chat: ChatService
     guilds: GuildService
-    profiles: ProfileService
+    user_settings: UserSettingsService
+    memory: MemoryService
     member_roles: MemberRolesService
     server_settings: ServerSettingsService
     management: ManagementService
@@ -76,9 +78,17 @@ async def create_container(settings: "Settings") -> ServiceContainer:
     currency = CurrencyService(logger=log.bind(service="currency"))
     gif = GifService(settings.gif, logger=log.bind(service="gif"))
 
-    chat = ChatService(db, llm, settings, logger=log.bind(service="chat"))
+    user_settings = UserSettingsService(db, logger=log.bind(service="user_settings"))
+    memory = MemoryService(db, logger=log.bind(service="memory"))
+    chat = ChatService(
+        db,
+        llm,
+        settings,
+        user_settings,
+        memory,
+        logger=log.bind(service="chat"),
+    )
     guilds = GuildService(db, logger=log.bind(service="guilds"))
-    profiles = ProfileService(db, logger=log.bind(service="profiles"))
     member_roles = MemberRolesService(db)
     server_settings = ServerSettingsService(db, logger=log.bind(service="server_settings"))
     management = ManagementService(db, logger=log.bind(service="management"))
@@ -98,7 +108,8 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         gif=gif,
         chat=chat,
         guilds=guilds,
-        profiles=profiles,
+        user_settings=user_settings,
+        memory=memory,
         member_roles=member_roles,
         server_settings=server_settings,
         management=management,

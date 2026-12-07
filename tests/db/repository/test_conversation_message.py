@@ -25,11 +25,11 @@ async def test_get_or_create_is_idempotent(public_session: AsyncSession) -> None
     await _setup(public_session)
 
     repo = ConversationRepository(public_session)
-    dm = await repo.get_or_create_dm(1)
+    dm = await repo.get_or_create_user(1)
     guild = await repo.get_or_create_guild(1)
     await public_session.commit()
 
-    assert (await repo.get_or_create_dm(1)).id == dm.id
+    assert (await repo.get_or_create_user(1)).id == dm.id
     assert (await repo.get_or_create_guild(1)).id == guild.id
     assert dm.user_id == 1
     assert dm.guild_id is None
@@ -37,13 +37,13 @@ async def test_get_or_create_is_idempotent(public_session: AsyncSession) -> None
     assert guild.user_id is None
 
 
-async def test_concurrent_get_or_create_dm_returns_one_row(public_engine: AsyncEngine, public_session: AsyncSession) -> None:
+async def test_concurrent_get_or_create_user_returns_one_row(public_engine: AsyncEngine, public_session: AsyncSession) -> None:
     await BotUserRepository(public_session).ensure(1)
     await public_session.commit()
 
     async def create() -> UUID:
         async with async_sessionmaker(public_engine, expire_on_commit=False)() as session:
-            conversation = await ConversationRepository(session).get_or_create_dm(1)
+            conversation = await ConversationRepository(session).get_or_create_user(1)
             await session.commit()
             return conversation.id
 
@@ -56,7 +56,7 @@ async def test_conversation_deletes(public_session: AsyncSession) -> None:
     await _setup(public_session)
 
     repo = ConversationRepository(public_session)
-    dm = await repo.get_or_create_dm(1)
+    dm = await repo.get_or_create_user(1)
     guild = await repo.get_or_create_guild(1)
     await public_session.commit()
 
@@ -72,7 +72,7 @@ async def test_conversation_deletes(public_session: AsyncSession) -> None:
 
 async def test_message_history_and_limits(public_session: AsyncSession) -> None:
     await _setup(public_session)
-    dm = await ConversationRepository(public_session).get_or_create_dm(1)
+    dm = await ConversationRepository(public_session).get_or_create_user(1)
     await public_session.commit()
 
     repo = MessageRepository(public_session)
@@ -92,7 +92,7 @@ async def test_message_history_and_limits(public_session: AsyncSession) -> None:
 
 async def test_trim_boundaries(public_session: AsyncSession) -> None:
     await _setup(public_session)
-    dm = await ConversationRepository(public_session).get_or_create_dm(1)
+    dm = await ConversationRepository(public_session).get_or_create_user(1)
 
     repo = MessageRepository(public_session)
     for i in range(10):
@@ -109,7 +109,7 @@ async def test_trim_boundaries(public_session: AsyncSession) -> None:
 
 async def test_delete_last_and_delete_all(public_session: AsyncSession) -> None:
     await _setup(public_session)
-    dm = await ConversationRepository(public_session).get_or_create_dm(1)
+    dm = await ConversationRepository(public_session).get_or_create_user(1)
 
     repo = MessageRepository(public_session)
     assert await repo.delete_last(dm.id) is False

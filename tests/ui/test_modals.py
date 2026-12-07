@@ -1,7 +1,7 @@
 """Modal callbacks: feedback, file upload, user info and translation."""
 
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import cast
 from unittest.mock import AsyncMock
 
 import discord
@@ -13,7 +13,6 @@ from songbird.models.image_translation import ImageTranslationError, ImageTransl
 from songbird.services.container import ServiceContainer
 from songbird.ui.modals.feedback import FeedbackModal
 from songbird.ui.modals.file import FileModal
-from songbird.ui.modals.info import UserInfoModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
 from songbird.ui.views.translate import TranslateView
 from tests.ui.fakes import FakeInteraction, as_interaction
@@ -132,64 +131,6 @@ async def test_file_modal_defaults_to_txt() -> None:
     file = interaction.response.messages[0]["file"]
     assert isinstance(file, discord.File)
     assert file.filename == "file.txt"
-
-
-class _ProfileService:
-    def __init__(self, memory: str | None = None) -> None:
-        self.memory = memory
-        self.saved: list[tuple[int, str]] = []
-
-    async def find(self, _user_id: int) -> Any:
-        return SimpleNamespace(memory=self.memory) if self.memory is not None else None
-
-    async def save(self, user_id: int, memory: str) -> None:
-        self.saved.append((user_id, memory))
-
-
-def _info_services(profile: _ProfileService) -> ServiceContainer:
-    return cast(ServiceContainer, SimpleNamespace(profiles=profile))
-
-
-async def test_user_info_modal_create_loads_existing() -> None:
-    profile = _ProfileService(memory="likes tea")
-
-    modal = await UserInfoModal.create(5, _info_services(profile))
-
-    assert modal.info_text.value == "likes tea"
-    assert profile.saved == []
-
-
-async def test_user_info_modal_create_without_record() -> None:
-    profile = _ProfileService()
-
-    modal = await UserInfoModal.create(5, _info_services(profile))
-
-    assert modal.info_text.value is None
-    assert profile.saved == []
-
-
-async def test_user_info_modal_callback_saves() -> None:
-    profile = _ProfileService()
-    modal = UserInfoModal(_info_services(profile))
-    modal.info_text.value = "new info"
-    interaction = FakeInteraction(user_id=3)
-
-    await modal.callback(as_interaction(interaction))
-
-    assert profile.saved == [(3, "new info")]
-    assert interaction.response.messages == [{"args": ("Information saved successfully!",), "ephemeral": True}]
-
-
-async def test_user_info_modal_callback_requires_user() -> None:
-    profile = _ProfileService()
-    modal = UserInfoModal(_info_services(profile))
-    interaction = FakeInteraction()
-    interaction.user = None  # type: ignore[assignment]
-
-    await modal.callback(as_interaction(interaction))
-
-    assert profile.saved == []
-    assert interaction.response.messages == [{"args": ("Error: user not found",), "ephemeral": True}]
 
 
 async def test_translate_modal_passes_trimmed_values() -> None:

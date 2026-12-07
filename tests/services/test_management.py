@@ -5,17 +5,19 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from songbird.db.models.chat.message import CreateMessage, MessageRole
+from songbird.db.models.chat.user_memory import CreateUserMemory
 from songbird.db.models.management.audit_log import AuditLogAction
 from songbird.db.models.management.exceptions import GuildBanAlreadyExistsError, UserBanAlreadyExistsError
 from songbird.db.repositories.chat.conversation import ConversationRepository
 from songbird.db.repositories.chat.message import MessageRepository
-from songbird.db.repositories.chat.user_profile import UserProfileRepository
+from songbird.db.repositories.chat.user_memory import UserMemoryRepository
 from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
 from songbird.db.repositories.management.guild_ban import GuildBanRepository
 from songbird.db.repositories.management.user_ban import UserBanRepository
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
 from songbird.db.repositories.registry.guild_member_roles import GuildMemberRolesRepository
+from songbird.db.repositories.registry.user_settings import UserSettingsRepository
 from songbird.db.session import Database
 from songbird.services.management import ManagementService
 
@@ -31,9 +33,10 @@ async def _seed(session: AsyncSession, *, guild_id: int = 1, user_id: int = 1) -
 async def test_ban_user_cascades_and_keeps_the_ban(db: Database, public_session: AsyncSession) -> None:
     await _seed(public_session)
     await BotUserRepository(public_session).ensure(2)
-    dm = await ConversationRepository(public_session).get_or_create_dm(1)
+    dm = await ConversationRepository(public_session).get_or_create_user(1)
     guild_conversation = await ConversationRepository(public_session).get_or_create_guild(1)
-    await UserProfileRepository(public_session).upsert(1, "memory")
+    await UserSettingsRepository(public_session).ensure(1)
+    await UserMemoryRepository(public_session).create(CreateUserMemory(user_id=1, content="memory"))
     await FeedbackThreadRepository(public_session).upsert(1, 100)
     await MessageRepository(public_session).create(
         CreateMessage(conversation_id=dm.id, role=MessageRole.USER, content="dm", author_id=1)
@@ -53,7 +56,8 @@ async def test_ban_user_cascades_and_keeps_the_ban(db: Database, public_session:
     assert ban.user_id == 1
     async with db.session() as repos:
         assert await repos.users.find(1) is None
-        assert await repos.profiles.find(1) is None
+        assert await repos.user_settings.find(1) is None
+        assert await repos.user_memory.count(1) == 0
         assert await repos.feedback.find(1) is None
         assert await repos.conversations.find(dm.id) is None
         assert await repos.user_bans.is_banned(1) is True

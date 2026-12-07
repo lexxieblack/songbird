@@ -11,7 +11,7 @@ from songbird.db.models.base import BaseDBModel, metadata
 
 
 class ConversationScope(StrEnum):
-    DM = "dm"
+    USER = "user"
     GUILD = "guild"
 
 
@@ -34,19 +34,19 @@ conversation_table = Table(
     ),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     PrimaryKeyConstraint("id", name="conversation_pkey"),
-    CheckConstraint("scope IN ('dm', 'guild')", name="conversation_scope_check"),
+    CheckConstraint("scope IN ('user', 'guild')", name="conversation_scope_check"),
     CheckConstraint(
-        "(scope = 'dm' AND user_id IS NOT NULL AND guild_id IS NULL)"
+        "(scope = 'user' AND user_id IS NOT NULL AND guild_id IS NULL)"
         " OR (scope = 'guild' AND guild_id IS NOT NULL AND user_id IS NULL)",
         name="conversation_owner_check",
     ),
 )
 
 Index(
-    "conversation_dm_key_idx",
+    "conversation_user_key_idx",
     conversation_table.c.user_id,
     unique=True,
-    postgresql_where=conversation_table.c.scope == ConversationScope.DM.value,
+    postgresql_where=conversation_table.c.scope == ConversationScope.USER.value,
 )
 Index(
     "conversation_guild_key_idx",
@@ -65,9 +65,9 @@ class Conversation(BaseDBModel):
 
     @model_validator(mode="after")
     def _exactly_one_owner(self) -> Self:
-        is_dm = self.scope is ConversationScope.DM
-        if is_dm and (self.user_id is None or self.guild_id is not None):
-            raise ValueError("a dm conversation requires user_id and no guild_id")
-        if not is_dm and (self.guild_id is None or self.user_id is not None):
+        is_user = self.scope is ConversationScope.USER
+        if is_user and (self.user_id is None or self.guild_id is not None):
+            raise ValueError("a user conversation requires user_id and no guild_id")
+        if not is_user and (self.guild_id is None or self.user_id is not None):
             raise ValueError("a guild conversation requires guild_id and no user_id")
         return self

@@ -12,7 +12,7 @@ A Discord bot that embodies the persona of **Song So Mi (Songbird)** from Cyberp
 ## Features
 
 ### AI Chat (`/chat`)
-Conversational AI driven by Google Gemini, with per-user conversation memory stored in PostgreSQL. The bot roleplays Songbird's personality — dry, sarcastic, intelligent, and refreshingly unfiltered. Chat via slash commands, DMs, @mention the bot in any server, or reply to one of its messages. Server admins can toggle mention and reply responses independently with `/server-settings`.
+Conversational AI driven by Google Gemini, with per-user memory and a shared conversation history stored in PostgreSQL. DMs and `/chat` are one conversation: what you say in a DM is available when you use `/chat` in a server, and vice versa. `/chat` replies are private by default in servers and can be made public in `/user-settings`. Songbird can save durable facts about you and update them when you correct them. Server admins can toggle passive mention and reply responses independently with `/server-settings`.
 
 ### Quick Chat (`/quickchat`)
 One-off AI queries with Google Search grounding — no context, no history saved.
@@ -48,11 +48,8 @@ Query Wolfram Alpha for computational knowledge, math, and factual answers — r
 ### Convert (`/convert`)
 Convert between currencies using ECB reference rates.
 
-### Manage (`/manage`)
-Reset your conversation history, delete the last message, or edit your user info that the AI references.
-
-### Export (`/export`)
-Download your DM conversation history as JSON (up to the newest 200 messages per conversation, 2-hour cooldown by default). The retention cap is configurable via `DB__RETENTION_COUNT`; the cooldown is configurable via `LLM__EXPORT_COOLDOWN_SECONDS`.
+### User settings (`/user-settings`)
+Your personal panel, split into Overview, AI, and Data. Under AI you can make `/chat` replies private or public in servers, toggle Google Search in chat, turn memory on or off, and manage the facts Songbird remembers. Under Data you can reset your shared conversation, delete the last message, export everything as JSON (two-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`), or erase all of your stored data. Conversation retention is 200 messages by default and configurable via `DB__RETENTION_COUNT`.
 
 ### Feedback (`/feedback`)
 Send feedback through a modal — creates a forum thread for follow-up discussion.
@@ -64,7 +61,7 @@ Configure the current channel as a honeypot for unauthorised bots. Non-whitelist
 Configure passive AI chat, moderation logs, and roles for one server. AI mentions and replies can be toggled independently. Separate log channels can be set for member joins/leaves, deleted/edited messages, and voice joins/leaves/moves; setting a channel enables that log, and clearing it disables the log. Message and voice logs can also ignore specific channels, including a channel's threads for message events. Auto-roles are granted to humans who join after the configuration is saved; selected roles must sit below Songbird's highest role. “Keep roles” can remember a leaving member's roles for up to 30 days and restore them if they rejoin. Leave and ban logs include the member's roles. Logs are posted as embeds and are not stored in Songbird's database.
 
 ### Moderation (bot owner)
-`/ban-user`, `/unban-user`, `/list-user-bans`, `/ban-guild`, `/unban-guild`, `/list-guild-bans` — ban enforcement also removes the banned user's or guild's stored conversation data.
+`/ban-user`, `/unban-user`, `/list-user-bans`, `/ban-guild`, `/unban-guild`, `/list-guild-bans` — ban enforcement also removes the banned user's or guild's stored data.
 
 `/bot-settings` — opens a panel for the bot's availability status and custom status message; changes apply immediately.
 
@@ -74,11 +71,10 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 
 | Command | Description |
 |---|---|
-| `/chat` | Conversational AI with memory |
+| `/chat` | Conversational AI with shared memory and history |
 | `/quickchat` | One-off AI query (no history) |
 | `/summary` | Summarize text or a URL |
-| `/manage` | Reset/delete/edit your conversation data |
-| `/export` | Export conversation history as JSON |
+| `/user-settings` | Memory, chat visibility, search, and your data |
 | `/translate` | Translate text between languages |
 | Translate (context menu) | Translate a message, or an image in it |
 | `/wolfram` | Query Wolfram Alpha |

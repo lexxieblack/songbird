@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last updated:** 2026-12-01
+**Last updated:** 2026-12-07
 **Bot:** Songbird
 **Contact:** Open an issue at https://github.com/lexxieblack/songbird/issues or message the bot owner on Discord.
 
@@ -15,7 +15,7 @@ By inviting Songbird to your Discord server, adding it to your user, or using th
 ## 2. Description of service
 
 Songbird is an AI-powered Discord bot that provides:
-- Persona-driven conversational AI with conversation memory
+- Persona-driven conversational AI with shared memory and conversation history
 - Link fixing for better embeds and tracker removal
 - Text translation
 - Wolfram Alpha computational queries
@@ -65,7 +65,7 @@ Songbird uses the following third-party services:
 | Service | Purpose |
 |---|---|
 | Google Gemini API | AI conversation processing |
-| Google Search (via Gemini grounding) | Answering `/quickchat` queries |
+| Google Search (via Gemini grounding) | Answering `/quickchat` queries and `/chat` when web search is enabled |
 | Wolfram Alpha | Computational query answering |
 | Google Translate | Text translation |
 | Frankfurter | Currency exchange rates |
@@ -107,7 +107,7 @@ You agree to indemnify and hold harmless the bot operator from any claims, damag
 
 ### 10.1 Rate limits
 
-Songbird enforces rate limits and cooldowns on certain commands (e.g., `/export` has a cooldown of 2 hours per user by default, configurable by the operator). These are designed to prevent abuse and ensure fair access.
+Songbird enforces rate limits and cooldowns on certain commands (e.g., the data export in `/user-settings` has a cooldown of 2 hours per user by default, configurable by the operator). These are designed to prevent abuse and ensure fair access.
 
 ### 10.2 Blacklisting
 

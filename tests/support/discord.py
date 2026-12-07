@@ -15,6 +15,7 @@ import pytest
 from songbird.bot import SongbirdBot
 from songbird.config import Settings
 from songbird.models.server_settings import ServerSettings
+from songbird.models.user_settings import UserSettings
 from songbird.utils.logging import get_logger
 
 
@@ -113,7 +114,20 @@ class FakeBot:
             management=SimpleNamespace(is_user_banned=_not_banned, is_guild_banned=_not_banned),
             guilds=None,
             chat=None,
-            profiles=None,
+            user_settings=SimpleNamespace(
+                get=AsyncMock(return_value=UserSettings(chat_hint_seen=True)),
+                ensure=AsyncMock(return_value=UserSettings(chat_hint_seen=True)),
+                update=AsyncMock(return_value=UserSettings(chat_hint_seen=True)),
+            ),
+            memory=SimpleNamespace(
+                count=AsyncMock(return_value=0),
+                list=AsyncMock(return_value=[]),
+                find=AsyncMock(return_value=None),
+                create=AsyncMock(return_value=None),
+                update=AsyncMock(return_value=None),
+                delete=AsyncMock(return_value=True),
+                delete_all=AsyncMock(return_value=0),
+            ),
             server_settings=SimpleNamespace(
                 get=AsyncMock(return_value=ServerSettings()),
                 ensure=AsyncMock(return_value=ServerSettings()),

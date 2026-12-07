@@ -44,7 +44,8 @@ EXPECTED_TABLES = {
     "guild_settings_roles",
     "guild_member_roles",
     "bot_user",
-    "user_profile",
+    "user_settings",
+    "user_memory",
     "conversation",
     "message",
     "feedback_thread",
@@ -257,3 +258,29 @@ def test_registry_models_validate_rows() -> None:
     assert roles.keep_roles_enabled is True
     assert snapshot.role_ids == [3]
     assert user.user_id == 2
+
+
+def test_user_settings_defaults_and_update_validation() -> None:
+    from songbird.db.models.registry.user_settings import UpdateUserSettings, user_settings_table
+    from songbird.models.user_settings import UserSettings
+
+    assert set(user_settings_table.columns.keys()) == {
+        "user_id",
+        "chat_ephemeral",
+        "chat_search_enabled",
+        "memory_enabled",
+        "chat_hint_seen",
+        "created_at",
+        "updated_at",
+    }
+    assert UserSettings() == UserSettings(
+        chat_ephemeral=True,
+        chat_search_enabled=True,
+        memory_enabled=True,
+        chat_hint_seen=False,
+    )
+
+    with pytest.raises(ValidationError):
+        UpdateUserSettings()
+    with pytest.raises(ValidationError):
+        UpdateUserSettings(chat_ephemeral=None)

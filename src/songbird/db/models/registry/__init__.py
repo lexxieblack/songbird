@@ -8,6 +8,7 @@ from . import (
     guild_settings_ai,
     guild_settings_logging,
     guild_settings_roles,
+    user_settings,
 )
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "guild_settings_ai",
     "guild_settings_logging",
     "guild_settings_roles",
+    "user_settings",
 ]

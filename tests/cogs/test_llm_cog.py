@@ -1,17 +1,15 @@
 """`LLMCog` slash commands: deferral, ban checks, handlers and follow-ups."""
 
-from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import discord
 import pytest
-from discord.ext import commands
 
 from songbird.bot import SongbirdBot
 from songbird.cogs.llm import LLMCog
-from songbird.ui.views.manage import ManageView
+from songbird.models.conversation import ChatResult
+from songbird.models.user_settings import UserSettings
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
 
@@ -63,20 +61,17 @@ class FakeQuickchat:
 
 
 class FakeChatService:
-    def __init__(self, answer: str | None = None, history: list[Any] | None = None) -> None:
+    def __init__(self, answer: str | None = None, memory_id: int | None = None) -> None:
         self.answer = answer
+        self.memory_id = memory_id
         self.error: Exception | None = None
         self.calls: list[dict[str, Any]] = []
-        self.messages = history or []
 
-    async def reply(self, *, context: Any, message: str) -> str | None:
+    async def reply(self, *, context: Any, message: str) -> ChatResult:
         if self.error is not None:
             raise self.error
         self.calls.append({"context": context, "message": message})
-        return self.answer
-
-    async def history(self, *, user_id: int) -> list[Any]:  # noqa: ARG002
-        return list(self.messages)
+        return ChatResult(text=self.answer or "", memory_id=self.memory_id)
 
 
 @pytest.fixture
@@ -185,7 +180,7 @@ async def test_chat_passes_guild_and_channel_context(
 
     await invoke(cog, "chat", fake_ctx, message="hello")
 
-    assert ctx.defer_calls == [{}]
+    assert ctx.defer_calls == [{"ephemeral": True}]
     call = conversation.calls[0]
     assert call["context"].user_id == 7
     assert call["message"] == "hello"
@@ -229,65 +224,40 @@ async def test_chat_failure_sends_error(
     assert ctx.last_embed.description == "Chat failed."
 
 
-async def test_manage_responds_with_view(cog: LLMCog, fake_ctx: discord.ApplicationContext) -> None:
-    ctx = _fake(fake_ctx)
-
-    await invoke(cog, "manage", fake_ctx)
-
-    assert isinstance(ctx.respond_calls[0]["view"], ManageView)
-
-
-async def test_export_sends_json_file(
+async def test_chat_attaches_the_memory_button(
     monkeypatch: pytest.MonkeyPatch,
     cog: LLMCog,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
     ctx = _fake(fake_ctx)
-    message = SimpleNamespace(
-        role=SimpleNamespace(value="user"),
-        content="hello",
-        created_at=datetime(2024, 1, 2, 3, 4, tzinfo=UTC),
-    )
-    conversation = FakeChatService(history=[message])
+    _set_author_names(ctx)
+    conversation = FakeChatService("hi there", memory_id=12)
     monkeypatch.setattr(cog.bot.services, "chat", conversation)
+    send = _capture_send(ctx)
 
-    await invoke(cog, "export", fake_ctx)
+    await invoke(cog, "chat", fake_ctx, message="hello")
 
-    assert ctx.defer_calls == [{"ephemeral": True}]
-    method, kwargs = ctx.followup.calls[0]
-    assert method == "send"
-    assert kwargs["file"].filename == "conversation_export.json"
-    assert isinstance(kwargs["allowed_mentions"], discord.AllowedMentions)
+    assert send.await_args is not None
+    assert send.await_args.kwargs["view"] is not None
 
 
-async def test_export_without_history_sends_error(
+async def test_chat_sends_the_one_time_hint(
     monkeypatch: pytest.MonkeyPatch,
     cog: LLMCog,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
     ctx = _fake(fake_ctx)
-    monkeypatch.setattr(cog.bot.services, "chat", FakeChatService(history=[]))
+    _set_author_names(ctx)
+    conversation = FakeChatService("hi there")
+    monkeypatch.setattr(cog.bot.services, "chat", conversation)
+    monkeypatch.setattr(cog.bot.services.user_settings, "get", AsyncMock(return_value=UserSettings(chat_hint_seen=False)))
+    update = AsyncMock(return_value=UserSettings(chat_hint_seen=True))
+    monkeypatch.setattr(cog.bot.services.user_settings, "update", update)
+    send = _capture_send(ctx)
 
-    await invoke(cog, "export", fake_ctx)
+    await invoke(cog, "chat", fake_ctx, message="hello")
 
-    assert ctx.last_embed is not None
-    assert ctx.last_embed.description == "No conversation history found."
-
-
-async def test_export_uses_the_configured_cooldown(
-    monkeypatch: pytest.MonkeyPatch,
-    fake_bot: SongbirdBot,
-    fake_ctx: discord.ApplicationContext,
-) -> None:
-    # Regression: the decorator hardcoded 43200s and llm.export_cooldown_seconds was dead config.
-    fake_bot.settings.llm.export_cooldown_seconds = 60
-    cog = LLMCog(fake_bot)
-    _fake(fake_ctx)
-    monkeypatch.setattr(cog.bot.services, "chat", FakeChatService(history=[]))
-
-    await invoke(cog, "export", fake_ctx)
-
-    with pytest.raises(commands.CommandOnCooldown) as exc_info:
-        await invoke(cog, "export", fake_ctx)
-
-    assert exc_info.value.retry_after <= 60
+    assert send.await_count == 2
+    assert send.await_args is not None
+    assert "private by default" in send.await_args.args[0]
+    update.assert_awaited_once()

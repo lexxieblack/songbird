@@ -11,6 +11,7 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.listeners import chat
+from songbird.models.conversation import ChatResult
 from songbird.models.server_settings import AISettings, ServerSettings
 from tests.support.discord import make_channel, make_guild, make_member, make_message
 
@@ -29,7 +30,7 @@ def _listener(bot: SongbirdBot) -> Listener:
 
 
 def _install_handler(bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch, response: str | None = "reply") -> SimpleNamespace:
-    service = SimpleNamespace(reply=AsyncMock(return_value=response))
+    service = SimpleNamespace(reply=AsyncMock(return_value=ChatResult(text=response or "")))
     monkeypatch.setattr(bot.services, "chat", service)
     return service
 

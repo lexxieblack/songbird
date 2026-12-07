@@ -15,3 +15,7 @@ class GuildSettingsLoggingNotFoundError(SongbirdException):
 
 class GuildSettingsRolesNotFoundError(SongbirdException):
     default_message = "Guild role settings not found"
+
+
+class UserSettingsNotFoundError(SongbirdException):
+    default_message = "User settings not found"

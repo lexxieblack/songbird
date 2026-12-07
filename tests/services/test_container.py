@@ -19,8 +19,9 @@ from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
 from songbird.services.management import ManagementService
 from songbird.services.member_roles import MemberRolesService
-from songbird.services.profiles import ProfileService
+from songbird.services.memory import MemoryService
 from songbird.services.translation import TranslationService
+from songbird.services.user_settings import UserSettingsService
 from songbird.services.wolfram import WolframService
 
 
@@ -38,7 +39,8 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert isinstance(container.gif, GifService)
         assert isinstance(container.chat, ChatService)
         assert isinstance(container.guilds, GuildService)
-        assert isinstance(container.profiles, ProfileService)
+        assert isinstance(container.user_settings, UserSettingsService)
+        assert isinstance(container.memory, MemoryService)
         assert isinstance(container.member_roles, MemberRolesService)
         assert isinstance(container.management, ManagementService)
         assert isinstance(container.blackwall, BlackwallService)
@@ -112,13 +114,13 @@ async def test_close_container_swallows_cleanup_errors(
 async def test_database_session_commits_and_rolls_back(db: Database) -> None:
     async with db.session() as repos:
         await repos.users.ensure(5)
-        conversation = await repos.conversations.get_or_create_dm(5)
+        conversation = await repos.conversations.get_or_create_user(5)
         await repos.messages.create(
             CreateMessage(conversation_id=conversation.id, role=MessageRole.USER, content="kept", author_id=5)
         )
 
     async with db.session() as repos:
-        found = await repos.conversations.find_dm(5)
+        found = await repos.conversations.find_user(5)
         assert found is not None
         conversation = found
         assert [message.content for message in await repos.messages.get_all(conversation.id)] == ["kept"]

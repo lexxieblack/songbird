@@ -5,4 +5,5 @@ EXTENSIONS = [
     "songbird.cogs.management",
     "songbird.cogs.blackwall",
     "songbird.cogs.server_settings",
+    "songbird.cogs.user_settings",
 ]

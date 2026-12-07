@@ -28,6 +28,7 @@ _CATEGORY_BY_COG: dict[str, CategoryDef] = {
     "BotCog": CategoryDef(label="Bot", emoji="ℹ️", description="General bot information and feedback"),
     "BlackwallCog": CategoryDef(label="Moderation", emoji="🛡️", description="Server configuration and moderation commands"),
     "ServerSettingsCog": CategoryDef(label="Settings", emoji="⚙️", description="Server configuration"),
+    "UserSettingsCog": CategoryDef(label="Personal", emoji="👤", description="Your own Songbird settings"),
 }
 # Owner-only cogs are never listed, not even for the owner: there is nothing to browse.
 _HIDDEN_COGS = frozenset({"ManagementCog"})
@@ -39,7 +40,6 @@ _EMOJI: dict[str, str] = {
     "file": "📄",
     "fix": "🔧",
     "blackwall": "🛡️",
-    "manage": "⚙️",
     "ping": "🏓",
     "quickchat": "⚡",
     "summary": "📝",
@@ -50,15 +50,15 @@ _EMOJI: dict[str, str] = {
     "feedback": "💌",
     "help": "❓",
     "convert": "💱",
-    "export": "📤",
+    "user-settings": "👤",
     "server-settings": "⚙️",
 }
 
 # Hints the registry cannot know. Usage, options and descriptions are generated.
 _NOTES: dict[str, str] = {
     "chat": (
-        "Conversation stays private to you. DMs to Songbird join the same conversation. "
-        "Use `/manage` to reset history or edit what the AI knows about you."
+        "DMs and `/chat` share one conversation. Replies are private by default in servers; "
+        "change that, manage memories, or reset your data in `/user-settings`."
     ),
     "quickchat": "One-off answer, not saved to your conversation history.",
     "translate": (
@@ -72,7 +72,7 @@ _NOTES: dict[str, str] = {
         "so whitelist roles that need legitimate access."
     ),
     "summary": "Paste long text or a URL and get a short version back.",
-    "export": "Sends your conversation as a JSON file, visible only to you.",
+    "user-settings": "Your memory, chat visibility, web search, and data controls.",
     "server-settings": "Server admins only. Configure passive AI chat and moderation log channels.",
 }
 

@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from songbird.db.models.chat.message import CreateMessage, MessageRole
+from songbird.db.models.chat.user_memory import CreateUserMemory
 from songbird.db.models.management.audit_log import (
     BLACKWALL_PUNISHMENT_ACTIONS,
     AuditLogAction,
@@ -22,7 +23,7 @@ from songbird.db.models.management.exceptions import (
 )
 from songbird.db.repositories.chat.conversation import ConversationRepository
 from songbird.db.repositories.chat.message import MessageRepository
-from songbird.db.repositories.chat.user_profile import UserProfileRepository
+from songbird.db.repositories.chat.user_memory import UserMemoryRepository
 from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
 from songbird.db.repositories.management.audit_log import AuditLogRepository
 from songbird.db.repositories.management.blackwall import BlackwallRepository
@@ -31,6 +32,7 @@ from songbird.db.repositories.management.guild_ban import GuildBanRepository
 from songbird.db.repositories.management.user_ban import UserBanRepository
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
+from songbird.db.repositories.registry.user_settings import UserSettingsRepository
 
 pytestmark = pytest.mark.db
 
@@ -189,11 +191,12 @@ async def test_user_erasure_cascades_but_ban_survives(public_session: AsyncSessi
     await BotUserRepository(public_session).ensure(2)
     await public_session.commit()
 
-    dm = await ConversationRepository(public_session).get_or_create_dm(1)
+    dm = await ConversationRepository(public_session).get_or_create_user(1)
     guild_conversation = await ConversationRepository(public_session).get_or_create_guild(1)
     await public_session.commit()
 
-    await UserProfileRepository(public_session).upsert(1, "memory")
+    await UserSettingsRepository(public_session).ensure(1)
+    await UserMemoryRepository(public_session).create(CreateUserMemory(user_id=1, content="memory"))
     await FeedbackThreadRepository(public_session).upsert(1, 100)
     await MessageRepository(public_session).create(
         CreateMessage(conversation_id=dm.id, role=MessageRole.USER, content="dm", author_id=1)
@@ -211,7 +214,8 @@ async def test_user_erasure_cascades_but_ban_survives(public_session: AsyncSessi
     await public_session.commit()
 
     assert await BotUserRepository(public_session).find(1) is None
-    assert await UserProfileRepository(public_session).find(1) is None
+    assert await UserSettingsRepository(public_session).find(1) is None
+    assert await UserMemoryRepository(public_session).count(1) == 0
     assert await FeedbackThreadRepository(public_session).find(1) is None
     assert await ConversationRepository(public_session).find(dm.id) is None
     assert await UserBanRepository(public_session).is_banned(1) is True

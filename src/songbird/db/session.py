@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from songbird.config import DatabaseSettings
 from songbird.db.repositories.chat.conversation import ConversationRepository
 from songbird.db.repositories.chat.message import MessageRepository
-from songbird.db.repositories.chat.user_profile import UserProfileRepository
+from songbird.db.repositories.chat.user_memory import UserMemoryRepository
 from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
 from songbird.db.repositories.management.audit_log import AuditLogRepository
 from songbird.db.repositories.management.blackwall import BlackwallRepository
@@ -23,6 +23,7 @@ from songbird.db.repositories.registry.guild_settings import GuildSettingsReposi
 from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
 from songbird.db.repositories.registry.guild_settings_logging import GuildSettingsLoggingRepository
 from songbird.db.repositories.registry.guild_settings_roles import GuildSettingsRolesRepository
+from songbird.db.repositories.registry.user_settings import UserSettingsRepository
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,8 @@ class Repositories:
     guild_settings_logging: GuildSettingsLoggingRepository
     guild_settings_roles: GuildSettingsRolesRepository
     users: BotUserRepository
-    profiles: UserProfileRepository
+    user_settings: UserSettingsRepository
+    user_memory: UserMemoryRepository
     conversations: ConversationRepository
     messages: MessageRepository
     feedback: FeedbackThreadRepository
@@ -56,7 +58,8 @@ def make_repositories(session: AsyncSession) -> Repositories:
         guild_settings_logging=GuildSettingsLoggingRepository(session),
         guild_settings_roles=GuildSettingsRolesRepository(session),
         users=BotUserRepository(session),
-        profiles=UserProfileRepository(session),
+        user_settings=UserSettingsRepository(session),
+        user_memory=UserMemoryRepository(session),
         conversations=ConversationRepository(session),
         messages=MessageRepository(session),
         feedback=FeedbackThreadRepository(session),
