@@ -26,6 +26,16 @@ if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
 
 _URL_ONLY = re.compile(r"https?://\S+")
+_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".avif", ".gif"}
+_VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
+
+
+def _is_image(attachment: discord.Attachment) -> bool:
+    return (attachment.content_type or "").startswith("image/") or Path(attachment.filename or "").suffix.lower() in _IMAGE_SUFFIXES
+
+
+def _is_video(attachment: discord.Attachment) -> bool:
+    return (attachment.content_type or "").startswith("video/") or Path(attachment.filename or "").suffix.lower() in _VIDEO_SUFFIXES
 
 
 class ToolsCog(BaseCog):
@@ -263,7 +273,7 @@ class ToolsCog(BaseCog):
 
     @discord.slash_command(
         name="gif",
-        description="Turn a short video into a GIF",
+        description="Turn a short video or still image into a GIF",
     )
     async def gif(
         self,
@@ -272,7 +282,7 @@ class ToolsCog(BaseCog):
             str, description="Video link (X, Bluesky, TikTok, Instagram, YouTube, or Reddit)", required=False, default=None
         ),
         video: discord.Attachment | None = discord.Option(  # type: ignore[assignment]
-            discord.Attachment, description="Or upload a video", required=False, default=None
+            discord.Attachment, description="Or upload a video or image", required=False, default=None
         ),
         start: int = discord.Option(  # type: ignore[assignment]
             int, description="Seconds into the video to start", required=False, default=0, min_value=0
@@ -283,21 +293,21 @@ class ToolsCog(BaseCog):
     ) -> None:
         link = (link or "").strip()
         if bool(link) == (video is not None):
-            await self.send_error(ctx, "Give me either a link or an uploaded video, not both.")
+            await self.send_error(ctx, "Give me either a link or an uploaded file, not both.")
             return
 
         duration = duration or self.settings.gif.default_duration_seconds
-        if duration > self.settings.gif.max_duration_seconds:
+        is_image = video is not None and _is_image(video)
+        if not is_image and duration > self.settings.gif.max_duration_seconds:
             await self.send_error(ctx, f"A GIF can be at most {self.settings.gif.max_duration_seconds} seconds.")
             return
 
         if video is not None:
-            suffix = Path(video.filename or "").suffix.lower()
-            if not (video.content_type or "").startswith("video/") and suffix not in {".mp4", ".mov", ".webm", ".mkv", ".m4v"}:
-                await self.send_error(ctx, "That attachment isn't a video.")
+            if not is_image and not _is_video(video):
+                await self.send_error(ctx, "That attachment isn't a video or an image.")
                 return
             if video.size > self.settings.gif.max_source_bytes:
-                await self.send_error(ctx, "That video is larger than the limit.")
+                await self.send_error(ctx, f"That {'image' if is_image else 'video'} is larger than the limit.")
                 return
 
         await check_cooldown(self._gif_cooldown, ctx.author, self.bot)
@@ -320,7 +330,10 @@ class ToolsCog(BaseCog):
         try:
             if video is not None:
                 data = await video.read()
-                result = await self.services.gif.from_bytes(data, start, duration, max_bytes)
+                if is_image:
+                    result = await self.services.gif.from_image(data, max_bytes)
+                else:
+                    result = await self.services.gif.from_bytes(data, start, duration, max_bytes)
             else:
                 result = await self.services.gif.from_link(link, start, duration, max_bytes)
         except GifError as e:

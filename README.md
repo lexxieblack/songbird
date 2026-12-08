@@ -37,6 +37,8 @@ Turn a short video into a GIF from a link (X, Bluesky, TikTok, Instagram, YouTub
 - `/gif link:https://x.com/... start:2 duration:5`
 - `/gif` with a video attachment instead of a link
 
+Upload an image and the bot returns it as a single-frame GIF, which Discord's GIF picker can save as a favorite. Start time and length are ignored for images.
+
 Conversion runs on the bot's host with the ffmpeg binary bundled by `imageio-ffmpeg`, so there is nothing to install. GIFs are scaled and re-encoded down a quality ladder until they fit Discord's upload limit, and the result is posted inline. Long videos need an explicit `start`; only the requested window is downloaded. Supported sites come from `gif.sources` in `config.toml`.
 
 ### Translation (`/translate`)
@@ -80,7 +82,7 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/wolfram` | Query Wolfram Alpha |
 | `/convert` | Convert between currencies (ECB rates) |
 | `/fix` | Fix social media links for better embeds |
-| `/gif` | Turn a short video link or upload into a GIF |
+| `/gif` | Turn a short video link, video, or image upload into a GIF |
 | `/file` | Send text as a file attachment |
 | `/ping` | Bot latency check |
 | `/help` | Interactive help menu |

@@ -1,4 +1,4 @@
-"""Turn short videos into GIFs with the ffmpeg binary bundled by imageio-ffmpeg."""
+"""Turn short videos or still images into GIFs with the ffmpeg binary bundled by imageio-ffmpeg."""
 
 import asyncio
 import os
@@ -75,6 +75,19 @@ class GifService:
                 source.write_bytes(data)
                 return await self._convert(source, Path(tmp), seek=start, duration=duration, max_bytes=max_bytes)
 
+    async def from_image(self, data: bytes, max_bytes: int) -> bytes:
+        """Encode a still image as a one-frame GIF, which Discord's GIF picker accepts."""
+        if not data:
+            raise GifError("That attachment was empty.")
+        if len(data) > self.settings.max_source_bytes:
+            raise GifError("That image is larger than the limit.")
+
+        async with self._semaphore:
+            with tempfile.TemporaryDirectory(prefix="songbird-gif-") as tmp:
+                source = Path(tmp) / "source"
+                source.write_bytes(data)
+                return await self._convert(source, Path(tmp), seek=0, duration=1, max_bytes=max_bytes, still=True)
+
     def _check_link(self, url: str) -> None:
         parsed = urlparse(url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -129,17 +142,19 @@ class GifService:
             raise GifError("I couldn't find a video in that post.")
         return max(files, key=lambda path: path.stat().st_size)
 
-    async def _convert(self, source: Path, tmp: Path, seek: int, duration: int, max_bytes: int) -> bytes:
+    async def _convert(self, source: Path, tmp: Path, seek: int, duration: int, max_bytes: int, *, still: bool = False) -> bytes:
         max_bytes = min(max_bytes, self.settings.max_output_bytes)
         for index, (side, fps) in enumerate(self._ladder()):
             output = tmp / f"out-{index}.gif"
-            await self._run_ffmpeg(source, output, seek=seek, duration=duration, side=side, fps=fps)
+            await self._run_ffmpeg(source, output, seek=seek, duration=duration, side=side, fps=fps, still=still)
             data = output.read_bytes()
             self.logger.debug("GIF rung encoded", side=side, fps=fps, bytes=len(data))
             if len(data) <= max_bytes:
                 return data
 
         limit_mb = max_bytes // (1024 * 1024)
+        if still:
+            raise GifError(f"That image won't fit as a GIF under {limit_mb} MB. Try a smaller one.")
         raise GifError(f"That clip won't fit as a GIF under {limit_mb} MB. Try a shorter one.")
 
     def _ladder(self) -> list[tuple[int, int]]:
@@ -151,15 +166,15 @@ class GifService:
             (side // 2, max(8, fps // 2)),
         ]
 
-    async def _run_ffmpeg(self, source: Path, output: Path, seek: int, duration: int, side: int, fps: int) -> None:
+    async def _run_ffmpeg(
+        self, source: Path, output: Path, seek: int, duration: int, side: int, fps: int, *, still: bool = False
+    ) -> None:
         args = [self.ffmpeg_path, "-nostdin", "-y", "-v", "error"]
         if seek:
             args += ["-ss", str(seek)]
+        args += ["-i", str(source)]
+        args += ["-frames:v", "1"] if still else ["-t", str(duration)]
         args += [
-            "-i",
-            str(source),
-            "-t",
-            str(duration),
             "-map",
             "0:v:0",
             "-an",
@@ -186,4 +201,4 @@ class GifService:
 
         if process.returncode != 0:
             self.logger.warning("ffmpeg failed", code=process.returncode, stderr=stderr.decode(errors="replace")[-500:])
-            raise GifError("I couldn't convert that video.")
+            raise GifError("I couldn't convert that image." if still else "I couldn't convert that video.")

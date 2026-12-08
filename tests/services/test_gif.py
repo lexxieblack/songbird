@@ -132,6 +132,38 @@ def test_bundled_ffmpeg_is_exposed_on_path_as_ffmpeg(service: GifService) -> Non
     assert Path(found).resolve() == Path(service.ffmpeg_path).resolve()
 
 
+async def test_from_image_rejects_empty_and_oversized_input(service: GifService) -> None:
+    with pytest.raises(GifError, match="empty"):
+        await service.from_image(b"", 10_000)
+
+    with pytest.raises(GifError, match="larger than the limit"):
+        await service.from_image(b"x" * (service.settings.max_source_bytes + 1), 10_000)
+
+
+async def test_from_image_encodes_a_single_still(
+    service: GifService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[int, int, bool]] = []
+
+    async def fake_convert(
+        _source: Path,
+        _tmp: Path,
+        *,
+        seek: int,
+        duration: int,
+        max_bytes: int,  # noqa: ARG001
+        still: bool = False,
+    ) -> bytes:
+        calls.append((seek, duration, still))
+        return b"GIF89a"
+
+    monkeypatch.setattr(service, "_convert", fake_convert)
+
+    assert await service.from_image(b"png", 10_000) == b"GIF89a"
+    assert calls == [(0, 1, True)]
+
+
 async def test_convert_walks_down_until_the_gif_fits(
     service: GifService,
     monkeypatch: pytest.MonkeyPatch,
@@ -140,7 +172,16 @@ async def test_convert_walks_down_until_the_gif_fits(
     sizes = [30_000, 20_000, 5_000]
     rungs: list[tuple[int, int]] = []
 
-    async def fake_ffmpeg(source: Path, output: Path, *, seek: int, duration: int, side: int, fps: int) -> None:  # noqa: ARG001
+    async def fake_ffmpeg(
+        _source: Path,
+        output: Path,
+        *,
+        seek: int,  # noqa: ARG001
+        duration: int,  # noqa: ARG001
+        side: int,
+        fps: int,
+        still: bool = False,  # noqa: ARG001
+    ) -> None:
         rungs.append((side, fps))
         output.write_bytes(b"g" * sizes[len(rungs) - 1])
 
@@ -190,3 +231,49 @@ async def test_real_ffmpeg_encodes_a_gif(service: GifService, tmp_path: Path) ->
     data = await service.from_bytes(source.read_bytes(), 1, 1, 5_000_000)
 
     assert data.startswith(b"GIF8")
+
+
+async def test_real_ffmpeg_encodes_an_image_as_a_single_frame_gif(service: GifService, tmp_path: Path) -> None:
+    source = tmp_path / "source.png"
+    subprocess.run(
+        [
+            service.ffmpeg_path,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:size=32x48:rate=1:duration=1",
+            "-frames:v",
+            "1",
+            str(source),
+        ],
+        check=True,
+    )
+
+    data = await service.from_image(source.read_bytes(), 5_000_000)
+
+    assert data.startswith(b"GIF8")
+    width = int.from_bytes(data[6:8], "little")
+    height = int.from_bytes(data[8:10], "little")
+    raw = subprocess.run(
+        [
+            service.ffmpeg_path,
+            "-v",
+            "error",
+            "-i",
+            "pipe:0",
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ],
+        input=data,
+        capture_output=True,
+        check=True,
+    ).stdout
+    assert len(raw) == width * height * 3

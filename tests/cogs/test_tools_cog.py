@@ -103,6 +103,7 @@ class FakeGif:
         self.error: Exception | None = None
         self.links: list[tuple[str, int, int, int]] = []
         self.files: list[tuple[bytes, int, int, int]] = []
+        self.images: list[tuple[bytes, int]] = []
 
     async def from_link(self, link: str, start: int, duration: int, max_bytes: int) -> bytes:
         if self.error is not None:
@@ -114,6 +115,12 @@ class FakeGif:
         if self.error is not None:
             raise self.error
         self.files.append((data, start, duration, max_bytes))
+        return b"GIF89a"
+
+    async def from_image(self, data: bytes, max_bytes: int) -> bytes:
+        if self.error is not None:
+            raise self.error
+        self.images.append((data, max_bytes))
         return b"GIF89a"
 
 
@@ -486,7 +493,7 @@ async def test_gif_requires_exactly_one_source(cog: ToolsCog, fake_ctx: discord.
 
     await invoke(cog, "gif", fake_ctx, link=None, video=None, start=0, duration=None)
     assert ctx.last_embed is not None
-    assert ctx.last_embed.description == "Give me either a link or an uploaded video, not both."
+    assert ctx.last_embed.description == "Give me either a link or an uploaded file, not both."
 
     await invoke(
         cog,
@@ -498,7 +505,7 @@ async def test_gif_requires_exactly_one_source(cog: ToolsCog, fake_ctx: discord.
         duration=None,
     )
     assert ctx.last_embed is not None
-    assert ctx.last_embed.description == "Give me either a link or an uploaded video, not both."
+    assert ctx.last_embed.description == "Give me either a link or an uploaded file, not both."
     assert ctx.defer_calls == []
 
 
@@ -549,8 +556,15 @@ async def test_gif_converts_an_uploaded_attachment(
     assert ctx.followup.calls[0][1]["file"].filename == "songbird.gif"
 
 
-async def test_gif_rejects_a_non_video_attachment(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+async def test_gif_converts_an_uploaded_image_to_a_one_frame_gif(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeGif()
+    monkeypatch.setattr(cog.services, "gif", service)
     ctx = _fake(fake_ctx)
+    _with_filesize_limit(ctx)
 
     await invoke(
         cog,
@@ -558,12 +572,30 @@ async def test_gif_rejects_a_non_video_attachment(cog: ToolsCog, fake_ctx: disco
         fake_ctx,
         link=None,
         video=_video_attachment(content_type="image/png", filename="screenshot.png"),
+        start=3,
+        duration=30,
+    )
+
+    assert service.images == [(b"video", cog.settings.gif.max_output_bytes)]
+    assert service.files == []
+    assert ctx.followup.calls[0][1]["file"].filename == "songbird.gif"
+
+
+async def test_gif_rejects_an_unsupported_attachment(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(
+        cog,
+        "gif",
+        fake_ctx,
+        link=None,
+        video=_video_attachment(content_type="application/pdf", filename="notes.pdf"),
         start=0,
         duration=None,
     )
 
     assert ctx.last_embed is not None
-    assert ctx.last_embed.description == "That attachment isn't a video."
+    assert ctx.last_embed.description == "That attachment isn't a video or an image."
     assert ctx.defer_calls == []
 
 
