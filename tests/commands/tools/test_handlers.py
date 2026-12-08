@@ -135,6 +135,14 @@ def test_currency_format_result_keeps_sub_cent_amounts() -> None:
     assert handler.format_result(result).splitlines()[0] == "**0.001 BTC = 100 USD**"
 
 
+def test_currency_format_result_keeps_tiny_rates() -> None:
+    # Regression: a rate below 0.0001 used to render as "0".
+    handler = CurrencyHandler(cast(Any, FakeCurrencyService()))
+    result = _conversion(rate="0.000020567")
+
+    assert handler.format_result(result).splitlines()[1] == "Rate: 1 USD = 0.00002057 EUR"
+
+
 def test_currency_format_amount_trims_and_keeps_precision() -> None:
     handler = CurrencyHandler(cast(Any, FakeCurrencyService()))
 
