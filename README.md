@@ -51,13 +51,13 @@ Query Wolfram Alpha for computational knowledge, math, and factual answers — r
 Convert between currencies using ECB reference rates.
 
 ### User settings (`/user-settings`)
-Your personal panel, split into Overview, AI, and Data. Under AI you can make `/chat` replies private or public in servers, toggle Google Search in chat, turn memory on or off, and manage the facts Songbird remembers. Under Data you can reset your shared conversation, delete the last message, export everything as JSON (two-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`), or erase all of your stored data. Conversation retention is 200 messages by default and configurable via `DB__RETENTION_COUNT`.
+Your personal panel, split into Overview, AI, and Data. Under AI you can make `/chat` replies private or public in servers, toggle Google Search in chat, turn memory on or off, and manage the facts Songbird remembers. Under Data you can reset your shared conversation, delete the last exchange, export everything as JSON (two-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`), or erase all of your stored data. Conversation retention is 200 messages by default and configurable via `DB__RETENTION_COUNT`.
 
 ### Feedback (`/feedback`)
 Send feedback through a modal — creates a forum thread for follow-up discussion.
 
 ### Blackwall (`/blackwall`, server admins)
-Configure the current channel as a honeypot for unauthorised bots. Non-whitelisted members who post there are logged, warned, kicked or banned depending on the configured punishment, and the triggering message is deleted.
+Configure a channel as a honeypot for unauthorised bots. Non-whitelisted, non-admin members who post there are logged, warned, kicked, or banned depending on the configured punishment, and the triggering message is deleted.
 
 ### Server settings (`/server-settings`, server admins)
 Configure passive AI chat, moderation logs, and roles for one server. AI mentions and replies can be toggled independently. Separate log channels can be set for member joins/leaves, deleted/edited messages, and voice joins/leaves/moves; setting a channel enables that log, and clearing it disables the log. Message and voice logs can also ignore specific channels, including a channel's threads for message events. Auto-roles are granted to humans who join after the configuration is saved; selected roles must sit below Songbird's highest role. “Keep roles” can remember a leaving member's roles for up to 30 days and restore them if they rejoin. Leave and ban logs include the member's roles. Logs are posted as embeds and are not stored in Songbird's database.
@@ -189,7 +189,7 @@ uv run mypy src tests
 uv run pytest
 ```
 
-Tests that need PostgreSQL are marked `db`: they start a throwaway container via Docker, or use `TEST_DATABASE_URL` when set (that database is wiped and re-migrated). Without either they are skipped.
+Tests that need PostgreSQL are marked `db`: they start a throwaway container via Docker, or use `TEST_PUBLIC_DATABASE_URL` when set (that database is wiped and re-migrated from `database/public/`). Without either they are skipped.
 
 ---
 

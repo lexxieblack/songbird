@@ -1,189 +1,194 @@
 # Privacy Policy
 
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-08
 **Bot:** Songbird
 **Contact:** Open an issue at https://github.com/lexxieblack/songbird/issues or message the bot owner on Discord.
 
+This policy explains what Songbird collects, why it needs it, who sees it, and what you can do about it. It is written in plain language. If you want the exact database tables and code-level details, they are in the source code and README.
+
+In this policy, “we” means the person or people who run Songbird.
+
 ---
 
-## 1. What data we collect
+## 1. What we collect
 
-### 1.1 Data you actively provide
+### 1.1 What you give us
 
-| Data | Where it's stored | Purpose |
+| What | Where it goes | Why |
 |---|---|---|
-| Message content sent to the bot (DMs, `/chat`, and @mentions) | PostgreSQL (`message`, `conversation` tables) | To power AI conversations with memory and history |
-| Optional facts you add in `/user-settings` | PostgreSQL (`user_memory` table) | To let you provide context the AI can reference |
-| Facts Songbird saves about you | PostgreSQL (`user_memory` table) | To remember durable preferences and context across conversations |
-| Per-user settings | PostgreSQL (`user_settings` table) | To remember chat visibility, search, memory, and hint state |
-| Feedback you submit via `/feedback` | Discord forum threads (not in our database beyond the thread mapping) | To receive and respond to user feedback |
-| Slash command inputs | Not stored long-term; processed in memory | To execute the command you requested |
+| Messages you send to Songbird, including DMs, `/chat`, mentions, and replies | Our database | So conversations can have memory and history |
+| Facts you ask Songbird to remember, or that it saves about you | Our database | So the AI can remember useful context |
+| Your personal settings | Our database | To remember whether `/chat` is private, whether web search and memory are on, and whether you have seen the `/chat` privacy hint |
+| Feedback you send with `/feedback` | A Discord forum thread, plus a small record in our database linking that thread to you | So we can reply to your feedback |
+| Other command inputs, such as `/quickchat`, `/summary`, `/wolfram`, `/convert`, and `/translate` | Used to answer you; not saved to our database | To run the command you asked for |
 
-### 1.2 Data collected automatically
+Some command text may still appear in logs while we debug problems. See section 4.
 
-| Data | Where it's stored | Purpose |
+### 1.2 What we collect automatically
+
+| What | Where it goes | Why |
 |---|---|---|
-| Discord User ID | PostgreSQL (chat, user, and management tables) | To associate conversations with your account; to enforce user bans |
-| Discord Guild ID | PostgreSQL (`conversation`, `management.guild_ban` tables) | To associate server conversations with that guild; to enforce guild bans |
-| Ban reason text (if provided by bot owner) | PostgreSQL (`management.user_ban`, `management.guild_ban` tables) | To document why a user or guild was banned |
-| Blackwall config (server ID, configured channel IDs, whitelisted role IDs, punishment mode, ban counter) | PostgreSQL (`management.blackwall` table) | To enforce the server-admin-configured blackwall channel |
-| Blackwall audit events (action, target user ID, server ID, channel ID, timestamp) | PostgreSQL (`management.audit_log` table) | To record blackwall events for moderation auditing |
-| Server settings (server ID, AI toggle values, moderation log channel IDs, ignored channel IDs, auto-role IDs, keep-roles toggle) | PostgreSQL (`guild_settings_ai`, `guild_settings_logging`, `guild_settings_roles` tables) | To remember the server admin's configuration |
-| Role snapshots (server ID, user ID, role IDs, leave time) | PostgreSQL (`guild_member_roles` table) | To restore a member's roles if they rejoin; retained for up to 30 days, then deleted |
-| Discord username and display name | Sent to the LLM provider as context; not stored separately | To give the AI awareness of who it's talking to |
-| Message timestamps | PostgreSQL (all chat tables) | To maintain conversation ordering |
+| Your Discord user ID, and when you first and last used the bot | Our database | To link conversations to your account and enforce user bans |
+| Discord server ID, and when Songbird joined or left | Our database | To link server conversations to that server, keep settings if Songbird rejoins, and enforce server bans |
+| Ban reasons, if the bot owner bans a user or server | Our database | To record why the ban happened |
+| Blackwall setup, such as the chosen channel, log channel, allowed roles, and punishment | Our database | To run the server’s blackwall channel |
+| Blackwall events, such as log-only events, warnings, kicks, and bans | Our database | To keep a moderation record |
+| Server settings, such as AI toggles, log channels, ignored channels, auto-roles, and role keeping | Our database | To remember what the server admin configured |
+| Role snapshots, if a server uses role keeping | Our database | To restore a member’s roles if they rejoin within 30 days |
+| Your Discord username, and your display name in passive server conversations | Sent to the AI as context; passive server messages also include them in the stored message text | So the AI knows who it is talking to |
+| Message IDs and timestamps | Our database | To keep conversation history in the right order |
 
-> **Note on the blackwall:** When a server moderator configures the blackwall channel and a non-whitelisted, non-admin member posts there, Songbird deletes that message and applies the mode configured by the server admin: it may DM the member a warning, kick them, ban them (Discord also removes their recent messages), or only log the event. The event is counted and written to the audit log (user ID, server ID, channel ID, timestamp). If a log channel is configured, identifying details are posted there — the user's username, avatar, account age, join date, server roles, and the triggering message content. This information is surfaced within that server's own log channel for moderation purposes; it is not sent to any third party, nor is it saved by Songbird beyond the audit record.
+**Blackwall:** A server admin can turn a channel into a blackwall. If a member who is not an admin and not on the allowed-role list posts there, Songbird deletes the message and applies the configured punishment: a warning DM, a kick, a ban, or log only. Songbird ignores bot accounts. Successful actions are recorded in our moderation records. If a log channel is set, the log shows the user’s username, avatar, account age, join date, roles, message content, and attachment names. That log stays in the server’s Discord channel; we do not save it in our database.
 
-> **Note on server moderation logs:** A server admin can choose channels for member joins/leaves, message edits/deletes, and voice joins/leaves/moves, and can exclude specific channels from the message and voice logs. When enabled, Songbird posts those events to the chosen Discord channel, including the author or member mention, the member's roles on leave and ban, message content or a diff for edits, attachment names, and account/join timing. Logging is off by default. Songbird does not store the logged message content in its database; the log exists only in that server's Discord channel and follows the server's retention settings. Deleted messages that were not cached by the bot are logged with metadata only, and bulk-delete files include only cached messages.
+**Server moderation logs:** A server admin can choose channels for member joins and leaves, message edits and deletions, and voice activity. They can also exclude specific channels. When enabled, these logs can include mentions, roles, message content or a diff, attachment names, and account or join timing. Logging is off by default. We do not save the log messages in our database; they live in the server’s Discord channel and follow that server’s retention settings.
 
-### 1.3 Data we do NOT collect
+### 1.3 What we do not collect
 
 - Your IP address
 - Your email address
 - Your Discord password or token
-- Your direct messages with other users (only messages sent to the bot)
+- Your direct messages with other people, unless you send them to Songbird
 - Voice or video data
-- Files or images you attach (unless explicitly processed by a command)
+- Files or images you attach, unless a command explicitly processes them
 
 ---
 
 ## 2. How we use your data
 
-- To generate AI responses in conversations
-- To maintain conversation history across sessions
-- To improve the bot's responses by providing the LLM with relevant context
-- To respond to feedback and support requests
-- To debug and fix issues (via structured logs)
-- To enforce server-admin-configured moderation (the blackwall), including banning unauthorized members and logging the event
-- To provide server-admin-configured moderation logs for member, message, and voice events
+- To generate AI responses and keep conversation history
+- To give the AI relevant context, such as your memories, the server name, and the channel name
+- To remember your settings and preferences
+- To deliver and respond to feedback
+- To debug and fix problems
+- To run the blackwall and server moderation tools a server admin has configured
+- To enforce user and server bans
+
+We do not use third-party analytics.
 
 ---
 
-## 3. Data shared with third parties
+## 3. Who we share it with
 
-### 3.1 Google Gemini API
+### 3.1 Google’s AI services
 
-When you chat with Songbird, your messages (including conversation history) are sent to **Google's Gemini API** for AI processing. The bot currently uses `gemini-3.5-flash-lite`, with `gemma-4-31b-it` as a fallback when the primary model is unavailable. This includes:
-- The conversation history (up to 30 prior messages)
+When you use chat, summary, or quick chat, your messages and related context are sent to Google’s AI services. Songbird currently uses Google’s Gemini models, with a smaller fallback model from the same provider. This can include:
+
+- Up to 30 previous messages from the conversation
 - Your current message
-- Your Discord username and display name
-- The server and channel name the conversation happens in
-- Any memories or facts you or the model have saved
-- Your shared conversation history, including DM and `/chat` messages
-- Content of a message you reply to, when the bot can read it
+- Your Discord username, and your display name in passive server conversations
+- The server and channel name
+- Memories, when memory is on
+- The content of a message you reply to, when Songbird can read it
 
-The model may use Google Search grounding for `/quickchat` and `/chat` when web search is enabled. `/quickchat`, `/chat`, and `/summary` may also use Google's URL context tool: when a message contains a link, the page content is retrieved and processed by Google alongside the text you provide. `/summary` sends the text you provide to the same API.
+If web search is on, Google may search the web for an answer. If a message contains a link, Google may read that page. `/summary` sends the text you provide to the same service.
 
-Songbird uses Google's **paid tier**. Google states that on the paid tier, prompts and responses are not used to improve its products. Google's processing is otherwise governed by [Google's Privacy Policy](https://policies.google.com/privacy) and [Google's AI Terms](https://ai.google.dev/terms). Songbird does not control how Google handles data sent to their API.
+We use Google’s paid tier. Google says paid-tier prompts and responses are not used to improve its products. Google’s own privacy policy and AI terms govern how Google handles the data.
 
 ### 3.2 Wolfram Alpha
 
-When you use `/wolfram`, your query text is sent to Wolfram Alpha for processing. See [Wolfram's Privacy Policy](https://www.wolfram.com/legal/privacy/).
+When you use `/wolfram`, your query is sent to Wolfram Alpha. Wolfram’s privacy policy applies.
 
 ### 3.3 Google Cloud Translation
 
-When you use `/translate`, your text is sent to Google Cloud Translation. When you translate an image, the picture is read on Songbird's host by Tesseract and only the extracted text is sent to Google Cloud Translation; the image itself is not uploaded to Google. See [Google's Privacy Policy](https://policies.google.com/privacy).
+When you use `/translate`, your text is sent to Google Cloud Translation. If you translate text inside an image, Songbird reads the image on its own server with Tesseract and sends only the extracted text to Google. The image itself is not uploaded.
 
-### 3.4 Link resolution
+### 3.4 Link fixing
 
-When you use `/fix` or the auto link-fixer processes a message, requests may be sent to the URL's host and to the configured embed provider (for example `api.vxtwitter.com`) to resolve redirects and count gallery images. No identifying information beyond standard HTTP headers is sent.
+When you use `/fix`, or when the automatic link fixer sees a link in a message, Songbird may contact the linked site and the services used to improve embeds, such as vxtwitter. This is used to follow redirects and count gallery items. No account information is sent.
 
 ### 3.5 GIF conversion
 
-When you use `/gif`, the linked video (or your uploaded attachment) is downloaded to Songbird's host, converted with ffmpeg, and posted back as a GIF. The source video and the GIF are transient: they live in a temporary directory that is deleted as soon as the reply is sent, and are never stored in the database. Requests go to the video's host; Instagram and age-gated videos may use a cookies file configured by the bot operator. No user data beyond the link itself is sent.
+When you use `/gif`, Songbird downloads the linked video, or receives your uploaded file, converts it on its own server, and posts the GIF back. The source file and the GIF are temporary and deleted shortly afterwards. They are not saved in our database. For a link, requests go to the video’s host. Instagram and age-gated videos may use a cookies file configured by the bot operator. For a link, no user data beyond the link is sent.
 
 ### 3.6 Currency conversion
 
-When you use `/convert`, only the currency pair is sent to [Frankfurter](https://frankfurter.dev) for European Central Bank reference rates. No user data is sent.
+When you use `/convert`, Songbird sends the currency pair to Frankfurter for European Central Bank reference rates. No user data is sent.
+
+### 3.7 Discord
+
+Songbird runs on Discord. Messages, forum threads, and moderation logs that exist in Discord are also stored and governed by Discord and by the server’s own settings.
 
 ---
 
-## 4. Data storage and security
+## 4. How we store and protect it
 
-- **Database:** PostgreSQL, hosted on the bot operator's infrastructure (chat, feedback, and management schemas)
-- **Encryption:** Standard database-level security practices are followed
-- **Logs:** Message content may appear in application logs (stdout) for debugging. Logs are not publicly accessible.
-- **In-memory caches:** These hold no message content and are cleared on restart: ban-check results (user and guild IDs, 60 seconds), per-server settings (server ID, log channel IDs, ignored channel IDs, and auto-role IDs, 60 seconds), per-user settings (user ID and the four preference flags, 60 seconds), member-removal ban markers (user and guild IDs, 30 seconds), recently fixed message IDs (dropped when the message is edited or its Restore button times out after a minute), and a per-server/user blackwall warning cooldown (5 minutes).
-- **No third-party analytics:** We do not use Google Analytics, Sentry, or similar services
-
-### Security measures
-
-- Database access is restricted to the bot application only
-- API keys are stored in environment variables, never in code
-- The bot token is kept confidential and not shared
+- **Database:** Songbird uses a private database on its own infrastructure.
+- **Access:** Database access is limited to the bot’s own account.
+- **Logs:** Message content, user IDs, usernames, and server IDs may appear in the bot’s logs while we debug problems. These logs are not public.
+- **Temporary memory:** Songbird keeps short-lived information in memory to stay responsive, such as ban checks, server and user settings, blackwall settings, warning cooldowns, and recent fixed-message IDs. This does not include message text, and it is cleared when the bot restarts.
+- **No analytics:** We do not use Google Analytics, Sentry, or similar tracking services.
+- **Secrets:** API keys and the bot token are kept in environment variables, not in code.
 
 ---
 
-## 5. Data retention
+## 5. How long we keep it
 
-- **Conversation messages:** Your shared DM and `/chat` conversation keeps only its newest 200 messages by default; older messages are trimmed after each exchange. Guild conversations keep their own 200-message history. The cap is configurable via `DB__RETENTION_COUNT`.
-- **Memories:** Stored indefinitely until you edit or delete them, or erase your data.
-- **User settings:** Stored indefinitely until your data is erased.
-- **Ban records (user/guild):** Stored indefinitely until the bot owner removes them (see section 6.5).
-- **Management and blackwall audit events:** Ban/unban and blackwall punishment events are stored indefinitely until the bot owner cleans up the records.
-- **Server moderation logs:** Posted to the server admin's chosen Discord channel; retained according to that server's Discord settings. Songbird does not store the logged content in its database.
-- **Feedback threads:** Retained in Discord indefinitely.
-- **Logs:** Retained according to the hosting environment's log rotation.
+- **Conversation messages:** Each conversation keeps its newest 200 messages by default. Older messages are removed after each exchange. The bot operator can change this limit.
+- **Memories:** Kept until you edit or delete them, or erase your data.
+- **Your settings:** Kept until you erase your data.
+- **Ban records:** Kept until the bot owner removes them.
+- **Moderation records:** Kept until the bot owner cleans them up.
+- **Server moderation logs:** Kept in the server’s Discord channel, not in our database.
+- **Feedback threads:** The Discord thread stays in Discord. The link between the thread and your account is deleted when you erase your data or are banned.
+- **Debug logs:** Kept according to the hosting environment’s log rotation.
 
-Conversation history is bounded by the retention cap, not by a time limit. You control your data (see section 6).
+Conversation history is limited by message count, not by a time limit.
 
 ---
 
-## 6. Your rights and control
+## 6. Your choices
 
 ### 6.1 Export your data
 
-Use `/user-settings` → **Data** → **Export data** to download one JSON file containing your shared DM and `/chat` conversation, your messages in guild conversations with the replies they received, and every memory stored about you.
+Use `/user-settings` → **Data** → **Export data** to download a JSON file containing your shared DM and `/chat` conversation, your messages in server conversations and the replies they received, and every memory stored about you.
 
-**What's included:** Your shared conversation messages (role, content, timestamp), your authored guild messages and their paired replies, and your memories (content, source, timestamps).
-**What's not included:** Model replies in guild conversations that were not linked to one of your messages, and other users' messages.
+It does not include model replies in server conversations that were not linked to one of your messages, or other people’s messages.
 
 ### 6.2 Delete your data
 
-| Action | Command | What it does |
+| Action | Where to find it | What it does |
 |---|---|---|
-| Reset conversation | `/user-settings` → Data → Reset conversation | Deletes your shared DM and `/chat` messages from the database |
-| Delete last message | `/user-settings` → Data → Delete last message | Deletes the newest message in your shared conversation |
+| Reset conversation | `/user-settings` → Data → Reset conversation | Deletes your shared DM and `/chat` messages from our database |
+| Delete last exchange | `/user-settings` → Data → Delete last message | Deletes the newest user message and its reply from your shared conversation |
 | Forget a memory | `/user-settings` → AI → Manage memories | Deletes one stored fact |
-| Erase everything | `/user-settings` → Data → Erase everything | Deletes your settings, memories, shared conversation, authored messages, and feedback pointer. Discord messages, audit records, and ban records stay |
+| Erase everything | `/user-settings` → Data → Erase everything | Deletes your settings, memories, shared conversation, authored messages, feedback link, and stored role snapshots. Discord messages, moderation records, and ban records stay |
 
-### 6.3 Request manual deletion
+### 6.3 Ask us to delete something
 
-If you need data deleted that isn't covered by the commands above, open an issue at https://github.com/lexxieblack/songbird/issues.
+If you need something deleted that the commands above do not cover, open an issue at https://github.com/lexxieblack/songbird/issues.
 
 ### 6.4 Object to processing
 
-If you do not want your data processed by the LLM, do not use the chat features.
+If you do not want your data processed by the AI, do not use the chat features.
 
-### 6.5 Ban records
+### 6.5 Bans
 
-Ban records (user ID or guild ID plus optional reason) are stored for moderation enforcement. These records are **not user-deletable** — they are managed exclusively by the bot owner. If you believe you have been incorrectly banned, open an issue at https://github.com/lexxieblack/songbird/issues.
+Ban records are kept for moderation and are not user-deletable. They are managed by the bot owner. If you believe you were banned incorrectly, open an issue at https://github.com/lexxieblack/songbird/issues.
 
-When a ban is issued, the user's settings, memories, shared conversation, feedback pointer, every message they authored in DMs and guilds, and any stored role snapshots are permanently deleted from the database. When a guild is banned, its conversation history is deleted while the guild registry and settings remain. Only the ban record itself (ID, reason, timestamp) is retained. If the ban is later lifted, no prior data is restored.
+When a user is banned, their settings, memories, shared conversation, feedback link, messages they authored in DMs and servers, and stored role snapshots are permanently deleted. When a server is banned, its conversation history is deleted, while the server record and its settings remain. The ban record and its moderation record are kept. If a ban is later lifted, no previous data is restored.
 
-User and guild bans, and blackwall punishments, are recorded in the bot's audit log. These log entries (actor ID, target user or guild ID, server ID, channel ID, action, timestamp, and reason where applicable) are **not user-deletable** and are managed by the bot owner (the server admin controls the blackwall channel itself via `/blackwall`).
-
----
-
-## 7. AI-generated content disclaimer
-
-AI responses are generated by Google's Gemini models and may be inaccurate, misleading, or inappropriate. Songbird is an entertainment bot that roleplays a fictional character — AI output should not be taken as factual. No AI output constitutes advice (legal, medical, financial, or otherwise).
+User and server bans, and blackwall punishments, are recorded in our moderation records. These records are not user-deletable and are managed by the bot owner. Server admins control the blackwall channel itself with `/blackwall`.
 
 ---
 
-## 8. Children's privacy
+## 7. AI-generated content
 
-Songbird is not directed at children under 13. If you are under 13, do not use the bot. If we learn that we have collected data from a user under 13, we will delete it.
+AI responses are generated by Google’s AI models and may be inaccurate, misleading, or inappropriate. Songbird is an entertainment bot that roleplays a fictional character. Do not treat its output as fact. It is not legal, medical, financial, or other advice.
+
+---
+
+## 8. Children
+
+Songbird is not directed at children under 13. If you are under 13, do not use the bot. If we learn that we have collected data from a child under 13, we will delete it.
 
 ---
 
 ## 9. Changes to this policy
 
-If this policy changes, the "Last updated" date at the top will be revised. Continued use after changes constitutes acceptance of the updated policy.
+If this policy changes, we will update the “Last updated” date at the top. Continued use after a change means you accept the updated policy.
 
 ---
 
 ## 10. Contact
 
-For privacy-related inquiries, open an issue at https://github.com/lexxieblack/songbird/issues or DM the bot owner on Discord.
+For privacy questions, open an issue at https://github.com/lexxieblack/songbird/issues or message the bot owner on Discord.

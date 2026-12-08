@@ -1,155 +1,163 @@
 # Terms of Service
 
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-08
 **Bot:** Songbird
 **Contact:** Open an issue at https://github.com/lexxieblack/songbird/issues or message the bot owner on Discord.
+
+These terms are written in plain language. They still form an agreement between you and the people who run Songbird. In these terms, “we” means the bot operator.
+
+If you want the technical details of how Songbird is built, they are in the source code and README.
 
 ---
 
 ## 1. Acceptance
 
-By inviting Songbird to your Discord server, adding it to your user, or using the bot in any capacity (including DMs), you agree to these Terms of Service. If you do not agree, do not use the bot.
+By inviting Songbird to a server, adding it to your account, or using it in any way, including in DMs, you agree to these terms. If you do not agree, do not use the bot.
 
 ---
 
-## 2. Description of service
+## 2. What Songbird is
 
-Songbird is an AI-powered Discord bot that provides:
-- Persona-driven conversational AI with shared memory and conversation history
+Songbird is an AI-powered Discord bot. It provides:
+
+- AI chat with memory and conversation history
+- One-off AI questions and summaries
 - Link fixing for better embeds and tracker removal
-- Text translation
-- Wolfram Alpha computational queries
+- Text and image translation
+- GIF conversion for short videos and still images
+- Wolfram Alpha queries
 - Currency conversion
-- Server moderation tooling (the blackwall honeypot, user and guild bans)
-- Other utility features
+- Personal settings and data controls through `/user-settings`
+- Server settings, moderation logs, auto-roles, and role restoration through `/server-settings`
+- The blackwall honeypot and user or server bans
+- Feedback and other utility features
 
-The bot is provided "as is" for entertainment and utility purposes.
-
----
-
-## 3. Eligibility
-
-You must be at least **13 years old** to use Songbird, in compliance with [Discord's Terms of Service](https://discord.com/terms). If you are between 13 and the age of majority in your jurisdiction, you represent that your parent or guardian has reviewed and agreed to these terms.
+Songbird is provided as-is, for entertainment and practical use.
 
 ---
 
-## 4. Acceptable use
+## 3. Who can use it
 
-### 4.1 You agree NOT to:
-
-- Use the bot for any illegal purpose or in violation of [Discord's Terms of Service](https://discord.com/terms) or [Community Guidelines](https://discord.com/guidelines)
-- Attempt to extract, reverse-engineer, or abuse the bot's underlying API (including the LLM provider) beyond normal use
-- Spam, abuse, or automate interactions with the bot in a way that disrupts service for others
-- Use the bot to generate hateful, harassing, or malicious content
-- Attempt to bypass rate limits, cooldowns, or other access controls
-- Use the bot to collect data from other Discord users without their consent
-
-### 4.2 Server administrators agree to:
-
-- Provide the minimum permissions the bot requires (as documented in the invite flow)
-- Not misuse bot features to harass members
-- Ensure their server's rules are compatible with the bot's functionality
+You must be at least 13 years old, in line with Discord’s Terms of Service. If you are between 13 and the age of majority where you live, you confirm that your parent or guardian has reviewed and agreed to these terms.
 
 ---
 
-## 5. Data handling
+## 4. Rules
 
-Your use of Songbird is subject to our [Privacy Policy](./PRIVACY.md), which explains what data we collect, how it's used, and your rights regarding that data.
+### 4.1 You agree not to:
+
+- Use Songbird for anything illegal, or in breach of Discord’s Terms of Service or Community Guidelines
+- Try to extract, reverse-engineer, or abuse the bot or the services behind it beyond normal use
+- Spam, abuse, or automate the bot in a way that disrupts service for others
+- Use the bot to create hateful, harassing, or malicious content
+- Bypass rate limits, cooldowns, or other access controls
+- Use the bot to collect data about other Discord users without their consent
+
+### 4.2 Server admins agree to:
+
+- Give Songbird the permissions it needs, as described during setup
+- Not use its features to harass members
+- Make sure their server rules are compatible with how the bot works
 
 ---
 
-## 6. Third-party services
+## 5. Privacy
 
-Songbird uses the following third-party services:
+Your use of Songbird is covered by our [Privacy Policy](./PRIVACY.md). It explains what we collect, why, who sees it, how long we keep it, and what you can do about it.
 
-| Service | Purpose |
+---
+
+## 6. Other services
+
+Songbird relies on other services. These services have their own terms and privacy policies, and we are not responsible for how they operate.
+
+| Service | What it is used for |
 |---|---|
-| Google Gemini API | AI conversation processing |
-| Google Search (via Gemini grounding) | Answering `/quickchat` queries and `/chat` when web search is enabled |
-| Google URL context (via Gemini) | Reading a linked page in `/summary`, `/quickchat`, and `/chat` |
-| Wolfram Alpha | Computational query answering |
-| Google Translate | Text translation |
+| Google’s AI services | AI chat, summaries, web search, and reading linked pages |
+| Wolfram Alpha | Computational queries |
+| Google Cloud Translation | Translating text, including text read from images |
 | Frankfurter | Currency exchange rates |
-| Discord API | Bot operation |
-
-These services have their own terms and privacy policies. Songbird is not responsible for their operation.
+| Linked sites and embed services | Fixing links and downloading GIF source videos |
+| Discord | Running the bot, storing messages, threads, and logs |
 
 ---
 
-## 7. Availability and uptime
+## 7. Availability
 
-- Songbird is provided **"as is"** with **no guarantee of uptime or availability**
-- Features may change, break, or be removed at any time
-- Maintenance windows, outages, and interruptions should be expected
-- We reserve the right to temporarily or permanently discontinue the bot at any time
+- Songbird is provided **as is**, with no guarantee of uptime or availability.
+- Features may change, break, or be removed at any time.
+- Maintenance, outages, and interruptions should be expected.
+- We may temporarily or permanently discontinue the bot at any time.
 
 ---
 
 ## 8. Limitation of liability
 
-**Songbird and its operator are not liable for:**
+Songbird and its operator are not liable for:
 
-- Any damages arising from use or inability to use the bot
-- Content generated by the AI, including inaccurate, misleading, or offensive responses
-- Data loss resulting from database failures, bot outages, or operational errors
+- Any damages arising from using, or being unable to use, the bot
+- AI-generated content, including anything inaccurate, misleading, or offensive
+- Data loss caused by database failures, outages, or operational mistakes
 - Any indirect, incidental, or consequential damages
 
-**The AI is an entertainment tool roleplaying a fictional character.** Do not rely on AI-generated output for any serious purpose — it may be inaccurate, outdated, or fabricated.
+The AI is an entertainment tool roleplaying a fictional character. Do not rely on its output for anything serious. It may be inaccurate, outdated, or made up.
 
 ---
 
 ## 9. Indemnification
 
-You agree to indemnify and hold harmless the bot operator from any claims, damages, or expenses arising from your use of the bot or violation of these terms.
+You agree to indemnify and hold harmless the bot operator from any claims, damages, or expenses arising from your use of the bot or your breach of these terms.
 
 ---
 
 ## 10. Moderation and enforcement
 
-### 10.1 Rate limits
+### 10.1 Cooldowns and rate limits
 
-Songbird enforces rate limits and cooldowns on certain commands (e.g., the data export in `/user-settings` has a cooldown of 2 hours per user by default, configurable by the operator). These are designed to prevent abuse and ensure fair access.
+Some commands have cooldowns. Image translation and GIF conversion have short per-user cooldowns. The data export in `/user-settings` has a two-hour per-user cooldown by default, which the operator can change. These limits exist to prevent abuse and keep the bot fair for everyone.
 
-### 10.2 Blacklisting
+### 10.2 Bans and removal
 
-We reserve the right to:
-- Blacklist individual users from using the bot
-- Remove the bot from servers without notice
-- Block servers that violate these terms
+We may:
+
+- Ban individual users from using the bot
+- Remove the bot from a server without notice
+- Block servers that break these terms
 
 ### 10.3 Reporting
 
-To report abuse or policy violations, open an issue at https://github.com/lexxieblack/songbird/issues or DM the bot owner.
+To report abuse or a rule breach, open an issue at https://github.com/lexxieblack/songbird/issues or message the bot owner on Discord.
 
 ---
 
 ## 11. Open source
 
-Songbird is open source. The source code is available at:
+Songbird is open source and available under the MIT License:
+
 https://github.com/lexxieblack/songbird
 
-Nothing in these terms restricts your rights under applicable open source licenses.
+Nothing in these terms limits your rights under that licence.
 
 ---
 
 ## 12. Donations
 
-Songbird is free to use. Donations are voluntary gifts toward API and hosting costs. They are not payment for the service, do not unlock features, and are non-refundable.
+Songbird is free to use. Donations are voluntary gifts toward AI and hosting costs. They are not payment for the service, do not unlock features, and are non-refundable.
 
 ---
 
 ## 13. Changes to these terms
 
-We may update these terms at any time. Continued use after changes constitutes acceptance. The "Last updated" date at the top reflects the latest revision.
+We may update these terms at any time. Continued use after a change means you accept the updated terms. The “Last updated” date at the top shows when they were last revised.
 
 ---
 
 ## 14. Governing law
 
-These terms are governed by the laws of the jurisdiction in which the bot operator resides. If any provision is found unenforceable, the remaining provisions remain in full effect.
+These terms are governed by the laws of the jurisdiction where the bot operator lives. If any part is found unenforceable, the rest remains in effect.
 
 ---
 
 ## 15. Contact
 
-For questions about these terms, open an issue at https://github.com/lexxieblack/songbird/issues or DM the bot owner on Discord.
+For questions about these terms, open an issue at https://github.com/lexxieblack/songbird/issues or message the bot owner on Discord.
