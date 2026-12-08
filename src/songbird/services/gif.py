@@ -159,7 +159,7 @@ class GifService:
 
     def _ladder(self) -> list[tuple[int, int]]:
         side, fps = self.settings.max_side, self.settings.fps
-        # shortcut: three fixed rungs; add rungs below 320px if noisy footage still overshoots.
+        # shortcut: three fixed rungs, floor at side // 2; add rungs below that if noisy footage still overshoots.
         return [
             (side, fps),
             (int(side * 0.75), max(8, int(fps * 0.8))),

@@ -84,7 +84,7 @@ class LinkFixerService:
 
     async def _media_count(self, url: str, pagination: PaginationSettings) -> int:
         parsed = urlparse(url)
-        # shortcut: assumes the fixer service exposes an api.<host> media endpoint; add an explicit `api` key when a second provider needs one
+        # shortcut: defaults the media endpoint to api.<host>; set `pagination.api` per link when a provider differs.
         api = pagination.api or f"https://api.{parsed.hostname}{parsed.path}"
         try:
             response = await self._client.get(api)

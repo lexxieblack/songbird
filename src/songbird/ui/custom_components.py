@@ -60,7 +60,7 @@ class SupportRow(ActionRow[Any]):
 
     def __init__(self, links: Sequence["SupportLink"]) -> None:
         super().__init__()
-        for link in links[:5]:  # shortcut: Discord caps a row at 5 buttons; extra links are ignored
+        for link in links:
             self.add_item(Button(label=link.label, url=link.url, style=ButtonStyle.url))
 
 
