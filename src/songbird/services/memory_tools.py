@@ -74,13 +74,13 @@ class MemoryToolset:
             return {"error": "write_limit", "message": "Only one memory write is allowed per turn."}
 
         if name == "save_memory":
-            return await self._save(str(args.get("content", "")))
+            return await self._save(str(args.get("content") or ""))
         if name == "update_memory":
             try:
                 memory_id = int(args.get("memory_id", 0))
             except (TypeError, ValueError):
                 return {"error": "invalid_id", "message": "memory_id must be an integer."}
-            return await self._update(memory_id, str(args.get("content", "")))
+            return await self._update(memory_id, str(args.get("content") or ""))
         return {"error": "unknown_tool", "message": f"Unknown memory tool: {name}"}
 
     async def _save(self, content: str) -> dict[str, Any]:

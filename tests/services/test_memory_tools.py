@@ -86,6 +86,28 @@ async def test_invalid_content_is_reported() -> None:
     assert result["error"] == "invalid_content"
 
 
+async def test_null_content_is_not_saved_as_the_word_none() -> None:
+    memory = FakeMemory()
+    toolset = MemoryToolset(memory, 1)  # type: ignore[arg-type]
+
+    result = await toolset.execute("save_memory", {"content": None})
+
+    assert result["error"] == "invalid_content"
+    assert memory.items == []
+
+
+async def test_null_update_content_is_rejected() -> None:
+    memory = FakeMemory()
+    toolset = MemoryToolset(memory, 1)  # type: ignore[arg-type]
+    await toolset.execute("save_memory", {"content": "likes tea"})
+
+    update = MemoryToolset(memory, 1)  # type: ignore[arg-type]
+    result = await update.execute("update_memory", {"memory_id": 1, "content": None})
+
+    assert result["error"] == "invalid_content"
+    assert memory.items[0].content == "likes tea"
+
+
 @pytest.mark.parametrize("name", ["unknown", "delete_memory"])
 async def test_unknown_tool_is_reported(name: str) -> None:
     toolset = MemoryToolset(FakeMemory(), 1)  # type: ignore[arg-type]
