@@ -9,9 +9,9 @@
 
 __pycache__
 scripts
-prompts/system.xml
 docs
 
+.agents
 .claude
 .codex
 .copilot
@@ -21,6 +21,7 @@ docs
 .windsurf
 AGENTS.md
 CLAUDE.md
+skills-lock.json
 
 .coverage
 coverage.xml
