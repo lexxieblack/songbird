@@ -19,6 +19,7 @@ from songbird.db.models.management.blackwall import BlackwallPunishment, CreateB
 from songbird.db.models.management.bot_settings import BotStatus, UpdateBotSettings
 from songbird.db.models.management.exceptions import (
     BlackwallAlreadyExistsError,
+    BlackwallNotFoundError,
     GuildBanAlreadyExistsError,
     UserBanAlreadyExistsError,
 )
@@ -151,6 +152,11 @@ async def test_blackwall_update_requires_a_field(public_session: AsyncSession) -
 
     with pytest.raises(ValueError, match="at least one field"):
         await BlackwallRepository(public_session).update(1, UpdateBlackwall())
+
+
+async def test_blackwall_update_missing_row_raises_not_found(public_session: AsyncSession) -> None:
+    with pytest.raises(BlackwallNotFoundError):
+        await BlackwallRepository(public_session).update(404, UpdateBlackwall(channel_id=10))
 
 
 async def test_blackwall_create_requires_guild(public_session: AsyncSession) -> None:

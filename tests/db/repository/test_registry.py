@@ -2,21 +2,28 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from songbird.db.models.registry.guild_settings import UpdateGuildSettings
+from songbird.db.models.registry.exceptions import (
+    GuildSettingsAINotFoundError,
+    GuildSettingsLoggingNotFoundError,
+    GuildSettingsRolesNotFoundError,
+    UserSettingsNotFoundError,
+)
 from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
 from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettingsLogging
 from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
+from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
 from songbird.db.repositories.registry.guild_member_roles import GuildMemberRolesRepository
-from songbird.db.repositories.registry.guild_settings import GuildSettingsRepository
 from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
 from songbird.db.repositories.registry.guild_settings_logging import GuildSettingsLoggingRepository
 from songbird.db.repositories.registry.guild_settings_roles import GuildSettingsRolesRepository
+from songbird.db.repositories.registry.user_settings import UserSettingsRepository
 
 pytestmark = pytest.mark.db
 
@@ -69,97 +76,106 @@ async def test_ensure_does_not_touch_but_touch_does(public_session: AsyncSession
     assert touched.last_seen_at > first.last_seen_at
 
 
-async def test_guild_settings_defaults_and_triggered_update(public_session: AsyncSession) -> None:
+@pytest.mark.parametrize(
+    "repository_type",
+    [GuildSettingsAIRepository, GuildSettingsLoggingRepository, GuildSettingsRolesRepository],
+)
+async def test_settings_ensure_returns_the_existing_row(public_session: AsyncSession, repository_type: Any) -> None:
     await GuildRepository(public_session).mark_joined(1)
     await public_session.commit()
 
-    repo = GuildSettingsRepository(public_session)
+    first = await repository_type(public_session).ensure(1)
+    await public_session.commit()
+
+    again = await repository_type(public_session).ensure(1)
+    await public_session.commit()
+
+    assert again == first
+
+
+@pytest.mark.parametrize(
+    ("repository_type", "patch", "error_type"),
+    [
+        (GuildSettingsAIRepository, UpdateGuildSettingsAI(reply_enabled=False), GuildSettingsAINotFoundError),
+        (
+            GuildSettingsLoggingRepository,
+            UpdateGuildSettingsLogging(message_log_channel_id=99),
+            GuildSettingsLoggingNotFoundError,
+        ),
+        (GuildSettingsRolesRepository, UpdateGuildSettingsRoles(keep_roles_enabled=True), GuildSettingsRolesNotFoundError),
+    ],
+)
+async def test_settings_update_missing_row_raises_not_found(
+    public_session: AsyncSession, repository_type: Any, patch: Any, error_type: type[Exception]
+) -> None:
+    with pytest.raises(error_type):
+        await repository_type(public_session).update(404, patch)
+
+
+async def test_user_settings_update_missing_row_raises_not_found(public_session: AsyncSession) -> None:
+    with pytest.raises(UserSettingsNotFoundError):
+        await UserSettingsRepository(public_session).update(404, UpdateUserSettings(chat_ephemeral=False))
+
+
+@pytest.mark.parametrize(
+    ("repository_type", "defaults", "patch", "updated"),
+    [
+        (
+            GuildSettingsAIRepository,
+            {"mention_enabled": True, "reply_enabled": True},
+            UpdateGuildSettingsAI(reply_enabled=False),
+            {"reply_enabled": False},
+        ),
+        (
+            GuildSettingsLoggingRepository,
+            {
+                "member_log_channel_id": None,
+                "message_log_channel_id": None,
+                "voice_log_channel_id": None,
+                "message_log_ignored_channel_ids": [],
+                "voice_log_ignored_channel_ids": [],
+            },
+            UpdateGuildSettingsLogging(message_log_channel_id=99),
+            {"message_log_channel_id": 99},
+        ),
+        (
+            GuildSettingsRolesRepository,
+            {"auto_role_ids": [], "keep_roles_enabled": False},
+            UpdateGuildSettingsRoles(auto_role_ids=(7, 8)),
+            {"auto_role_ids": [7, 8]},
+        ),
+        (
+            GuildSettingsRolesRepository,
+            {"auto_role_ids": [], "keep_roles_enabled": False},
+            UpdateGuildSettingsRoles(keep_roles_enabled=True),
+            {"keep_roles_enabled": True},
+        ),
+    ],
+)
+async def test_guild_settings_defaults_and_update(
+    public_session: AsyncSession,
+    repository_type: Any,
+    defaults: dict[str, Any],
+    patch: Any,
+    updated: dict[str, Any],
+) -> None:
+    await GuildRepository(public_session).mark_joined(1)
+    await public_session.commit()
+
+    repo = repository_type(public_session)
     created = await repo.ensure(1)
     await public_session.commit()
 
-    assert created.locale == "en"
-    assert created.timezone == "UTC"
+    for field, value in defaults.items():
+        assert getattr(created, field) == value
 
     await asyncio.sleep(0.01)
-    updated = await repo.update(1, UpdateGuildSettings(locale="sv"))
+    result = await repo.update(1, patch)
     await public_session.commit()
 
-    assert updated.locale == "sv"
-    assert updated.updated_at > created.updated_at
-
-
-async def test_guild_settings_update_requires_a_field(public_session: AsyncSession) -> None:
-    await GuildRepository(public_session).mark_joined(1)
-    await GuildSettingsRepository(public_session).ensure(1)
-    await public_session.commit()
-
-    with pytest.raises(ValueError, match="at least one field"):
-        await GuildSettingsRepository(public_session).update(1, UpdateGuildSettings())
-
-
-async def test_guild_settings_ai_defaults_and_update(public_session: AsyncSession) -> None:
-    await GuildRepository(public_session).mark_joined(1)
-    await public_session.commit()
-
-    repo = GuildSettingsAIRepository(public_session)
-    created = await repo.ensure(1)
-    await public_session.commit()
-
-    assert created.mention_enabled is True
-    assert created.reply_enabled is True
-
-    await asyncio.sleep(0.01)
-    updated = await repo.update(1, UpdateGuildSettingsAI(reply_enabled=False))
-    await public_session.commit()
-
-    assert updated.reply_enabled is False
-    assert updated.updated_at > created.updated_at
-
-
-async def test_guild_settings_logging_defaults_and_update(public_session: AsyncSession) -> None:
-    await GuildRepository(public_session).mark_joined(1)
-    await public_session.commit()
-
-    repo = GuildSettingsLoggingRepository(public_session)
-    created = await repo.ensure(1)
-    await public_session.commit()
-
-    assert created.member_log_channel_id is None
-    assert created.message_log_channel_id is None
-    assert created.voice_log_channel_id is None
-    assert created.message_log_ignored_channel_ids == []
-    assert created.voice_log_ignored_channel_ids == []
-
-    await asyncio.sleep(0.01)
-    updated = await repo.update(1, UpdateGuildSettingsLogging(message_log_channel_id=99))
-    await public_session.commit()
-
-    assert updated.message_log_channel_id == 99
-    assert updated.updated_at > created.updated_at
-
-
-async def test_guild_settings_roles_defaults_and_update(public_session: AsyncSession) -> None:
-    await GuildRepository(public_session).mark_joined(1)
-    await public_session.commit()
-
-    repo = GuildSettingsRolesRepository(public_session)
-    created = await repo.ensure(1)
-    await public_session.commit()
-
-    assert created.auto_role_ids == []
-    assert created.keep_roles_enabled is False
-
-    await asyncio.sleep(0.01)
-    updated = await repo.update(1, UpdateGuildSettingsRoles(auto_role_ids=(7, 8)))
-    await public_session.commit()
-
-    assert updated.auto_role_ids == [7, 8]
-    assert updated.updated_at > created.updated_at
-
-    enabled = await repo.update(1, UpdateGuildSettingsRoles(keep_roles_enabled=True))
-    await public_session.commit()
-
-    assert enabled.keep_roles_enabled is True
+    for field, value in updated.items():
+        assert getattr(result, field) == value
+    assert result.updated_at > created.updated_at
 
 
 async def test_guild_member_roles_record_take_and_cleanup(public_session: AsyncSession) -> None:

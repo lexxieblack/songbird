@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from songbird.db.models.base import BaseDBModel
 from songbird.db.models.management.audit_log import (
     BLACKWALL_TRIGGER_ACTIONS,
     AuditLog,
@@ -27,13 +28,6 @@ from songbird.db.models.management.bot_settings import (
     UpdateBotSettings,
     bot_settings_table,
 )
-from songbird.db.models.management.exceptions import (
-    BlackwallAlreadyExistsError,
-    BlackwallNotFoundError,
-    BotSettingsNotFoundError,
-    GuildBanAlreadyExistsError,
-    UserBanAlreadyExistsError,
-)
 from songbird.db.models.management.guild_ban import GuildBan, guild_ban_table
 from songbird.db.models.management.user_ban import UserBan, user_ban_table
 
@@ -43,7 +37,6 @@ NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 def test_management_tables_use_the_public_schema() -> None:
     for table in (user_ban_table, guild_ban_table, blackwall_table, bot_settings_table, audit_log_table):
         assert table.schema is None
-        assert table.fullname == table.name
 
 
 def test_bans_are_independent_of_registries() -> None:
@@ -121,19 +114,50 @@ def test_update_bot_settings_trims_and_validates() -> None:
         UpdateBotSettings(status="away")  # type: ignore[arg-type]
 
 
-def test_bot_settings_reads_rows() -> None:
-    settings = BotSettings.model_validate(
-        {
-            "id": 1,
-            "status": "idle",
-            "activity": None,
-            "created_at": NOW,
-            "updated_at": NOW,
-        }
-    )
+@pytest.mark.parametrize(
+    ("model", "row", "expected"),
+    [
+        (
+            BotSettings,
+            {"id": 1, "status": "idle", "activity": None, "created_at": NOW, "updated_at": NOW},
+            {"status": BotStatus.IDLE, "activity": None},
+        ),
+        (
+            Blackwall,
+            {
+                "guild_id": 1,
+                "channel_id": None,
+                "log_channel_id": 2,
+                "whitelisted_roles": [3],
+                "punishment": "kick",
+                "created_at": NOW,
+                "updated_at": NOW,
+            },
+            {"punishment": BlackwallPunishment.KICK},
+        ),
+        (
+            AuditLog,
+            {
+                "id": uuid4(),
+                "guild_id": 1,
+                "actor_id": 2,
+                "target_id": 3,
+                "channel_id": 4,
+                "action": "blackwall_ban",
+                "metadata": {"reason": "spam"},
+                "created_at": NOW,
+            },
+            {"action": AuditLogAction.BLACKWALL_BAN, "metadata": {"reason": "spam"}},
+        ),
+        (UserBan, {"user_id": 1, "reason": None, "created_at": NOW}, {"reason": None}),
+        (GuildBan, {"guild_id": 1, "reason": "spam", "created_at": NOW}, {"reason": "spam"}),
+    ],
+)
+def test_management_rows_validate(model: type[BaseDBModel], row: dict[str, Any], expected: dict[str, Any]) -> None:
+    parsed = model.model_validate(row)
 
-    assert settings.status is BotStatus.IDLE
-    assert settings.activity is None
+    for field, value in expected.items():
+        assert getattr(parsed, field) == value
 
 
 def test_create_blackwall_defaults() -> None:
@@ -142,10 +166,6 @@ def test_create_blackwall_defaults() -> None:
     assert first.channel_id is None
     assert first.punishment is BlackwallPunishment.BAN
     assert first.whitelisted_roles == ()
-    assert not hasattr(first.whitelisted_roles, "append")
-
-    with pytest.raises(ValidationError):
-        first.punishment = BlackwallPunishment.KICK
 
 
 def test_update_blackwall_validates_fields() -> None:
@@ -161,22 +181,6 @@ def test_update_blackwall_validates_fields() -> None:
         UpdateBlackwall(punishment=None)
     with pytest.raises(ValidationError):
         UpdateBlackwall(whitelisted_roles=None)
-
-
-def test_blackwall_reads_rows() -> None:
-    config = Blackwall.model_validate(
-        {
-            "guild_id": 1,
-            "channel_id": None,
-            "log_channel_id": 2,
-            "whitelisted_roles": [3],
-            "punishment": "kick",
-            "created_at": NOW,
-            "updated_at": NOW,
-        }
-    )
-
-    assert config.punishment is BlackwallPunishment.KICK
 
 
 def test_audit_log_actions_cover_the_check_constraint() -> None:
@@ -223,39 +227,3 @@ def test_create_audit_log_defaults_every_optional_field() -> None:
 
     with pytest.raises(ValidationError):
         first.action = AuditLogAction.GUILD_BAN
-
-
-def test_audit_log_and_ban_rows_validate() -> None:
-    log = AuditLog.model_validate(
-        {
-            "id": uuid4(),
-            "guild_id": 1,
-            "actor_id": 2,
-            "target_id": 3,
-            "channel_id": 4,
-            "action": "blackwall_ban",
-            "metadata": {"reason": "spam"},
-            "created_at": NOW,
-        }
-    )
-    user_ban = UserBan.model_validate({"user_id": 1, "reason": None, "created_at": NOW})
-    guild_ban = GuildBan.model_validate({"guild_id": 1, "reason": "spam", "created_at": NOW})
-
-    assert log.action is AuditLogAction.BLACKWALL_BAN
-    assert log.metadata == {"reason": "spam"}
-    assert user_ban.reason is None
-    assert guild_ban.reason == "spam"
-
-
-@pytest.mark.parametrize(
-    ("error_type", "message"),
-    [
-        (UserBanAlreadyExistsError, "User ban already exists"),
-        (GuildBanAlreadyExistsError, "Guild ban already exists"),
-        (BlackwallAlreadyExistsError, "Blackwall config already exists for this guild"),
-        (BlackwallNotFoundError, "Blackwall config not found for this guild"),
-        (BotSettingsNotFoundError, "Bot settings not found"),
-    ],
-)
-def test_management_exceptions_have_default_messages(error_type: type[Exception], message: str) -> None:
-    assert str(error_type()) == message

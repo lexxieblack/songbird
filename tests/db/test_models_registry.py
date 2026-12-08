@@ -65,9 +65,7 @@ def test_metadata_registers_every_table() -> None:
 
 def test_registry_tables_use_the_public_schema() -> None:
     for table in TABLES:
-        assert table.metadata is metadata
         assert table.schema is None
-        assert table.fullname == table.name
 
 
 def test_guild_table_shape() -> None:

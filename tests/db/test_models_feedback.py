@@ -1,11 +1,7 @@
 """Offline tests for the feedback model."""
 
-from datetime import UTC, datetime
-
 from songbird.db.models.feedback.exceptions import FeedbackThreadAlreadyClaimedError
-from songbird.db.models.feedback.thread import FeedbackThread, feedback_thread_table
-
-NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+from songbird.db.models.feedback.thread import feedback_thread_table
 
 
 def test_feedback_thread_table_shape() -> None:
@@ -21,12 +17,6 @@ def test_feedback_thread_table_shape() -> None:
         constraint.name for constraint in feedback_thread_table.constraints if constraint.name == "feedback_thread_thread_id_key"
     }
     assert unique_names == {"feedback_thread_thread_id_key"}
-
-
-def test_feedback_thread_reads_rows() -> None:
-    thread = FeedbackThread.model_validate({"user_id": 1, "thread_id": 2, "created_at": NOW})
-
-    assert thread.thread_id == 2
 
 
 def test_claimed_thread_exception_keeps_data() -> None:

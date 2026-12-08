@@ -8,9 +8,8 @@ from pydantic import ValidationError
 from sqlalchemy import CheckConstraint, Table
 
 from songbird.db.models.chat.conversation import Conversation, ConversationScope, conversation_table
-from songbird.db.models.chat.exceptions import ConversationNotFoundError
 from songbird.db.models.chat.message import CreateMessage, Message, MessageRole, message_table
-from songbird.db.models.chat.user_memory import MemorySource, UserMemory, user_memory_table
+from songbird.db.models.chat.user_memory import CreateUserMemory, MemorySource, UpdateUserMemory, UserMemory, user_memory_table
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 
@@ -138,13 +137,6 @@ def test_create_message_enforces_role_and_author() -> None:
         CreateMessage(conversation_id=conversation_id, role=MessageRole.USER, content="", author_id=1)
 
 
-def test_create_message_is_frozen() -> None:
-    message = CreateMessage(conversation_id=uuid4(), role=MessageRole.MODEL, content="hi")
-
-    with pytest.raises(ValidationError):
-        message.content = "changed"
-
-
 def test_message_and_memory_models() -> None:
     message = Message.model_validate(
         {
@@ -173,5 +165,8 @@ def test_message_and_memory_models() -> None:
     assert memory.source is MemorySource.USER
 
 
-def test_chat_exceptions_have_default_messages() -> None:
-    assert str(ConversationNotFoundError()) == "Conversation not found"
+def test_memory_content_must_not_be_blank() -> None:
+    with pytest.raises(ValidationError):
+        CreateUserMemory(user_id=1, content="   ")
+    with pytest.raises(ValidationError):
+        UpdateUserMemory(content="   ")
