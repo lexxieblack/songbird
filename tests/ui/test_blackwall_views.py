@@ -205,7 +205,10 @@ async def test_default_message_posts_warning_to_channel() -> None:
 
 def _member() -> discord.Member:
     now = datetime.now(UTC)
-    roles = [SimpleNamespace(id=1, mention="<@&1>"), SimpleNamespace(id=2, mention="<@&2>")]
+    roles = [
+        SimpleNamespace(id=1, mention="<@&1>", is_default=lambda: False),
+        SimpleNamespace(id=2, mention="<@&2>", is_default=lambda: False),
+    ]
     fake = SimpleNamespace(
         mention="<@99>",
         name="tester",
@@ -241,6 +244,24 @@ async def test_log_view_truncates_long_message() -> None:
     message_item = next(item for item in items if "**Message:**" in getattr(item, "content", ""))
     assert len(message_item.content) < 4000
     assert message_item.content.endswith("```")
+
+
+async def test_log_view_neutralizes_user_code_fences() -> None:
+    items = _container(BlackwallLogView(_member(), _log_message("```python\nprint(1)\n```"))).items
+
+    message_item = next(item for item in items if "**Message:**" in getattr(item, "content", ""))
+    # The outer wrapper is the only intact run of three backticks left.
+    assert message_item.content.count("```") == 2
+
+
+async def test_log_view_caps_the_role_list() -> None:
+    roles = [SimpleNamespace(id=index, mention=f"<@&{index}>", is_default=lambda: False) for index in range(1, 31)]
+    member = cast(discord.Member, SimpleNamespace(**{**vars(_member()), "roles": roles}))
+
+    items = _container(BlackwallLogView(member, _log_message("hi"))).items
+
+    roles_item = next(item for item in items if "**Roles:**" in getattr(item, "content", ""))
+    assert "and 15 more" in roles_item.content
 
 
 async def test_log_view_skips_empty_message_and_missing_join_date() -> None:
