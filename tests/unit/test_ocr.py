@@ -1,7 +1,19 @@
+from types import SimpleNamespace
+
 import pytest
+from PIL import Image
 
 from songbird.models.image_translation import ImageTranslationError
-from songbird.utils.ocr import is_cjk, join_words, looks_translatable, parse_tsv, resolve_languages, tesseract_language
+from songbird.utils.ocr import (
+    available_languages,
+    is_cjk,
+    join_words,
+    looks_translatable,
+    parse_tsv,
+    read_text,
+    resolve_languages,
+    tesseract_language,
+)
 
 HEADER = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
 
@@ -16,8 +28,9 @@ def _row(
     conf: int = 95,
     line: int = 1,
     word: int = 1,
+    level: int = 5,
 ) -> str:
-    return f"5\t1\t1\t1\t{line}\t{word}\t{left}\t{top}\t{width}\t{height}\t{conf}\t{text}"
+    return f"{level}\t1\t1\t1\t{line}\t{word}\t{left}\t{top}\t{width}\t{height}\t{conf}\t{text}"
 
 
 def test_parse_tsv_groups_words_into_one_line() -> None:
@@ -89,6 +102,46 @@ def test_parse_tsv_orders_boxes_top_to_bottom() -> None:
     assert [box.text for box in parse_tsv(tsv)] == ["first", "second"]
 
 
+def test_parse_tsv_ignores_non_word_levels() -> None:
+    tsv = "\n".join(
+        [
+            HEADER,
+            _row(10, 20, 40, 20, "Hello", level=4),
+            _row(10, 20, 40, 20, "Hello"),
+        ]
+    )
+
+    assert [box.text for box in parse_tsv(tsv)] == ["Hello"]
+
+
+def test_read_text_returns_boxes_from_tesseract_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
+    tsv = "\n".join([HEADER, _row(10, 20, 40, 20, "Hello")])
+    output = SimpleNamespace(returncode=0, stdout=tsv.encode(), stderr=b"")
+    monkeypatch.setattr("songbird.utils.ocr.subprocess.run", lambda *_args, **_kwargs: output)
+
+    boxes = read_text(Image.new("RGB", (20, 20), "white"), "eng", "tesseract")
+
+    assert [box.text for box in boxes] == ["Hello"]
+
+
+def test_read_text_reports_a_missing_tesseract_binary(monkeypatch: pytest.MonkeyPatch) -> None:
+    def raise_missing(*_args: object, **_kwargs: object) -> None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr("songbird.utils.ocr.subprocess.run", raise_missing)
+
+    with pytest.raises(ImageTranslationError, match="not installed"):
+        read_text(Image.new("RGB", (20, 20), "white"), "eng", "tesseract")
+
+
+def test_read_text_surfaces_stderr_when_tesseract_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    failed = SimpleNamespace(returncode=1, stdout=b"", stderr=b"bad lang")
+    monkeypatch.setattr("songbird.utils.ocr.subprocess.run", lambda *_args, **_kwargs: failed)
+
+    with pytest.raises(ImageTranslationError, match="bad lang"):
+        read_text(Image.new("RGB", (20, 20), "white"), "eng", "tesseract")
+
+
 def test_tesseract_language_accepts_short_codes() -> None:
     assert tesseract_language("en") == "eng"
     assert tesseract_language("ko") == "kor"
@@ -142,3 +195,35 @@ def test_resolve_languages_filters_the_configured_set(monkeypatch: pytest.Monkey
     monkeypatch.setattr("songbird.utils.ocr.available_languages", lambda _binary: frozenset({"eng", "swe", "jpn"}))
 
     assert resolve_languages("eng+swe+chi_sim", "auto", "tesseract") == "eng+swe"
+
+
+def test_resolve_languages_falls_back_when_no_configured_pack_is_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("songbird.utils.ocr.available_languages", lambda _binary: frozenset({"eng"}))
+    assert resolve_languages("deu", "auto", "tesseract") == "eng"
+
+    monkeypatch.setattr("songbird.utils.ocr.available_languages", lambda _binary: frozenset({"jpn"}))
+    assert resolve_languages("deu", "auto", "tesseract") == "jpn"
+
+    monkeypatch.setattr("songbird.utils.ocr.available_languages", lambda _binary: frozenset())
+    assert resolve_languages("deu", "auto", "tesseract") == "deu"
+
+
+def test_available_languages_returns_empty_when_the_binary_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    def raise_missing(*_args: object, **_kwargs: object) -> None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr("songbird.utils.ocr.subprocess.run", raise_missing)
+
+    assert available_languages("tesseract") == frozenset()
+
+
+def test_available_languages_ignores_the_report_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    output = SimpleNamespace(
+        stdout="List of available languages in /usr/share/tessdata (2):\neng\nswe\n",
+        stderr="",
+    )
+    monkeypatch.setattr("songbird.utils.ocr.subprocess.run", lambda *_args, **_kwargs: output)
+
+    assert available_languages("tesseract") == frozenset({"eng", "swe"})

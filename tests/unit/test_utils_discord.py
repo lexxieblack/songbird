@@ -34,3 +34,15 @@ def test_existing_helpers_drop_deleted_channels_and_roles() -> None:
     assert existing_channel_id(guild, 2) is None
     assert existing_channel_id(guild, None) is None
     assert [role.id for role in existing_roles(guild, [9, 10])] == [9]
+
+
+def test_existing_channel_ids_keeps_a_thread_resolved_by_get_channel_or_thread() -> None:
+    guild = cast(
+        Any,
+        SimpleNamespace(
+            get_channel=lambda _channel_id: None,
+            get_channel_or_thread=lambda channel_id: SimpleNamespace(id=channel_id) if channel_id == 3 else None,
+        ),
+    )
+
+    assert existing_channel_ids(guild, [3, 4]) == [3]

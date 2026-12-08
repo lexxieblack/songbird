@@ -184,7 +184,8 @@ def split_message(
         if is_codeblock(raw_chunk):
             if raw_chunk.count("\n") > max_codeblock_lines or len(raw_chunk) > max_codeblock_length:
                 language = get_codeblock_language(raw_chunk).lower()
-                extension = _CODE_FILE_EXTENSIONS.get(language, language or "txt")
+                # Unknown tags are model output: only keep alphanumeric extensions, never path separators.
+                extension = _CODE_FILE_EXTENSIONS.get(language) or (language if language.isalnum() else "txt")
                 final_chunks.append(create_file_text(raw_chunk, f"codeblock.{extension}"))
             else:
                 final_chunks.append(raw_chunk)

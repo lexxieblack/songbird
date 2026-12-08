@@ -135,6 +135,13 @@ def test_split_text_to_paragraphs_never_exceeds_the_limit() -> None:
     assert all(len(chunk) <= 2000 for chunk in chunks)
 
 
+def test_split_text_to_paragraphs_flushes_a_short_paragraph_before_a_long_one() -> None:
+    chunks = split_text_to_paragraphs("short\n\n" + "a" * 250, max_length=100)
+
+    assert chunks[0] == "short"
+    assert all(len(chunk) <= 100 for chunk in chunks)
+
+
 def test_split_message_empty_text() -> None:
     assert split_message("") == []
 
@@ -171,23 +178,24 @@ def test_split_message_keeps_small_codeblock_once() -> None:
     assert split_message("```python\nx = 1\n```") == ["```python\nx = 1\n```"]
 
 
-def test_split_message_attaches_large_codeblocks_as_files() -> None:
-    code = "\n".join(str(number) for number in range(10))
-
-    chunks = split_message(f"```\n{code}\n```")
-    files = [chunk for chunk in chunks if isinstance(chunk, File)]
-
-    assert files
-    for file in files:
-        assert file.filename == "codeblock.txt"
-
-
-def test_split_message_uses_a_real_extension_for_codebox_files() -> None:
+@pytest.mark.parametrize(
+    ("language", "expected_filename"),
+    [("", "codeblock.txt"), ("python", "codeblock.py")],
+)
+def test_split_message_attaches_large_codeblocks_as_files(language: str, expected_filename: str) -> None:
     code = "\n".join("x = 1" for _ in range(10))
 
-    chunks = split_message(f"```python\n{code}\n```")
+    chunks = split_message(f"```{language}\n{code}\n```")
 
-    assert [chunk.filename for chunk in chunks if isinstance(chunk, File)] == ["codeblock.py"]
+    assert [chunk.filename for chunk in chunks if isinstance(chunk, File)] == [expected_filename]
+
+
+def test_split_message_sanitises_unknown_codeblock_language() -> None:
+    code = "\n".join("x = 1" for _ in range(10))
+
+    chunks = split_message(f"```../etc\n{code}\n```")
+
+    assert [chunk.filename for chunk in chunks if isinstance(chunk, File)] == ["codeblock.txt"]
 
 
 def test_split_message_keeps_small_codeblocks_out_of_the_prose_chunks() -> None:

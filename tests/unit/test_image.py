@@ -61,3 +61,41 @@ def test_render_requires_a_font(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(ImageTranslationError):
         render(Image.new("RGB", (100, 50), (255, 255, 255)), [], "en")
+
+
+def test_render_uses_a_plate_when_style_is_plate(monkeypatch: pytest.MonkeyPatch) -> None:
+    face = pick_font("en")
+    if face is None:
+        pytest.skip("no usable font on this host")
+    monkeypatch.setattr("songbird.utils.image.pick_font", lambda _language: face)
+
+    original = Image.new("RGB", (200, 100), (255, 255, 255))
+    boxes = [TextBox(top=20, left=10, bottom=50, right=150, text="Hi", translated="Hi")]
+
+    rendered = Image.open(BytesIO(render(original, boxes, "en", style="plate"))).convert("RGB")
+
+    pixel = rendered.getpixel((140, 45))
+    assert isinstance(pixel, tuple)
+    assert pixel[0] < 200
+
+
+def test_render_marks_overflow_when_text_cannot_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    face = pick_font("en")
+    if face is None:
+        pytest.skip("no usable font on this host")
+    monkeypatch.setattr("songbird.utils.image.pick_font", lambda _language: face)
+
+    boxes = [
+        TextBox(
+            top=10,
+            left=10,
+            bottom=20,
+            right=40,
+            text="x",
+            translated="a very long translated sentence that cannot fit",
+        )
+    ]
+
+    render(Image.new("RGB", (200, 100), (255, 255, 255)), boxes, "en")
+
+    assert boxes[0].overflow is True

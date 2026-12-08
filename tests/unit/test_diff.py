@@ -60,3 +60,14 @@ def test_full_rewrite_still_produces_a_file_payload() -> None:
 
     assert "before" in result.full
     assert "after" in result.full
+
+
+def test_more_than_three_change_regions_reports_the_remainder() -> None:
+    gap = "z" * 900
+
+    result = build_diff(
+        "A" + gap + "B" + gap + "C" + gap + "D" + gap + "E",
+        "1" + gap + "2" + gap + "3" + gap + "4" + gap + "5",
+    )
+
+    assert "2 more change(s)" in result.inline

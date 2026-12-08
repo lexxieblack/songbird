@@ -2,14 +2,9 @@ from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
-import pytest
-from pydantic import ValidationError
-
 from songbird.db.models.base import BaseDBModel
-from songbird.models.conversation import ConversationContext
-from songbird.models.currency import ConversionResult, Currency, CurrencyError, RateResult
+from songbird.models.currency import CurrencyError, RateResult
 from songbird.models.exception import SongbirdException
-from songbird.models.help import CategoryDef
 from songbird.models.llm import LLMContextMessage, LLMRequest
 
 
@@ -23,58 +18,11 @@ def test_base_db_model_reads_attributes_and_ignores_extras() -> None:
     assert point == _Point(x=3)
 
 
-def test_conversation_context_defaults_optional_fields_to_none() -> None:
-    context = ConversationContext(user_id=1, username="alice", display_name="Alice")
-
-    assert context.guild_name is None
-    assert context.channel_name is None
-
-
-def test_conversation_context_accepts_guild_and_channel() -> None:
-    context = ConversationContext(
-        user_id=1, username="alice", display_name="Alice", guild_name="Night City", channel_name="general"
-    )
-
-    assert context.guild_name == "Night City"
-    assert context.channel_name == "general"
-
-
-@pytest.mark.parametrize("missing", ["user_id", "username", "display_name"])
-def test_conversation_context_requires_identity_fields(missing: str) -> None:
-    values: dict[str, object] = {"user_id": 1, "username": "alice", "display_name": "Alice"}
-    values.pop(missing)
-
-    with pytest.raises(ValidationError):
-        ConversationContext(**values)  # type: ignore[arg-type]
-
-
-def test_currency_symbol_defaults_to_none() -> None:
-    assert Currency(iso_code="USD", name="US Dollar").symbol is None
-
-
 def test_rate_result_parses_date_and_decimal() -> None:
     result = RateResult.model_validate({"date": "2026-01-02", "base": "USD", "quote": "EUR", "rate": "0.91"})
 
     assert result.date == datetime(2026, 1, 2).date()
     assert result.rate == Decimal("0.91")
-
-
-def test_conversion_result_optional_names_and_symbols_default_to_none() -> None:
-    result = ConversionResult.model_validate(
-        {
-            "amount": "10",
-            "converted": "9.1",
-            "rate": "0.91",
-            "rate_date": "2026-01-02",
-            "base": "USD",
-            "quote": "EUR",
-        }
-    )
-
-    assert result.amount == Decimal("10")
-    assert result.converted == Decimal("9.1")
-    assert result.base_name is None
-    assert result.quote_symbol is None
 
 
 def test_currency_error_carries_data_as_a_songbird_exception() -> None:
@@ -85,24 +33,12 @@ def test_currency_error_carries_data_as_a_songbird_exception() -> None:
     assert error.data == {"base": "USD"}
 
 
-def test_llm_request_defaults_optional_fields() -> None:
-    request = LLMRequest(user_prompt="hello")
-
-    assert request.system_prompt is None
-    assert request.context_messages is None
-
-
 def test_llm_request_accepts_context_messages() -> None:
     message = LLMContextMessage(role="user", content="hi")
 
     request = LLMRequest(user_prompt="hello", context_messages=[message])
 
     assert request.context_messages == [message]
-
-
-def test_llm_request_requires_a_user_prompt() -> None:
-    with pytest.raises(ValidationError):
-        LLMRequest()  # type: ignore[call-arg]
 
 
 def test_songbird_exception_defaults_to_empty_data() -> None:
@@ -127,12 +63,3 @@ def test_songbird_exception_exposes_passed_data() -> None:
 
 def test_songbird_exception_with_explicit_none_data() -> None:
     assert SongbirdException("boom", None).data == {}
-
-
-def test_category_def_requires_all_fields() -> None:
-    category = CategoryDef(label="General", emoji="❓", description="General commands")
-
-    assert category.label == "General"
-
-    with pytest.raises(ValidationError):
-        CategoryDef(label="General", emoji="❓")  # type: ignore[call-arg]

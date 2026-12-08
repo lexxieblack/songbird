@@ -23,11 +23,14 @@ def _thread(**overrides: Any) -> Any:
     return MagicMock(spec=discord.Thread, **values)
 
 
-def _guild(channel: Any) -> discord.Guild:
+_UNSET = object()
+
+
+def _guild(channel: Any, *, me: Any = _UNSET) -> discord.Guild:
     guild = cast(Any, make_guild())
     guild.get_channel.return_value = None
     guild.get_channel_or_thread.return_value = channel
-    guild.me = make_member()
+    guild.me = make_member() if me is _UNSET else me
     return cast(discord.Guild, guild)
 
 
@@ -74,3 +77,21 @@ def test_thread_passes_when_all_permissions_are_granted() -> None:
     )
 
     assert missing_channel_permissions(_guild(thread), 10, REQUIRED) is None
+
+
+def test_non_text_channel_is_rejected() -> None:
+    channel = MagicMock(spec=discord.VoiceChannel)
+
+    error = missing_channel_permissions(_guild(channel), 10, REQUIRED)
+
+    assert error is not None
+    assert "not a text, news, or thread channel" in error
+
+
+def test_missing_guild_member_is_reported() -> None:
+    guild = _guild(_thread(), me=None)
+
+    error = missing_channel_permissions(guild, 10, REQUIRED)
+
+    assert error is not None
+    assert "not a member" in error
