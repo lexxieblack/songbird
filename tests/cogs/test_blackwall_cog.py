@@ -52,6 +52,7 @@ def _service(config: Blackwall | None = None) -> Any:
 def _admin_ctx(fake_ctx: discord.ApplicationContext) -> FakeCtx:
     ctx = _fake(fake_ctx)
     cast(Any, ctx.guild).id = 1
+    cast(Any, ctx.guild).get_role.side_effect = lambda role_id: SimpleNamespace(id=role_id)
     cast(Any, ctx.channel).id = 10
     cast(Any, ctx.author).guild_permissions.administrator = True
     return ctx

@@ -124,3 +124,17 @@ async def test_delete_last_and_delete_all(public_session: AsyncSession) -> None:
     assert await repo.delete_all(dm.id) == 2
     await public_session.commit()
     assert await repo.count(dm.id) == 0
+
+
+async def test_delete_last_removes_the_user_turn_with_its_reply(public_session: AsyncSession) -> None:
+    await _setup(public_session)
+    dm = await ConversationRepository(public_session).get_or_create_user(1)
+    repo = MessageRepository(public_session)
+
+    user_message = await repo.create(CreateMessage(conversation_id=dm.id, role=MessageRole.USER, content="hi", author_id=1))
+    await repo.create(CreateMessage(conversation_id=dm.id, role=MessageRole.MODEL, content="hello", reply_to_id=user_message.id))
+    await public_session.commit()
+
+    assert await repo.delete_last(dm.id) is True
+    await public_session.commit()
+    assert await repo.get_all(dm.id) == []

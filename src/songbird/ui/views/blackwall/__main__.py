@@ -4,6 +4,7 @@ from typing import Any
 from discord import (
     Color,
     ComponentType,
+    Guild,
     Interaction,
     MediaGalleryItem,
     SelectDefaultValue,
@@ -23,6 +24,7 @@ from songbird.config import Settings
 from songbird.db.models.management.blackwall import BlackwallPunishment
 from songbird.ui.custom_components import ChannelSelect, generate_container
 from songbird.ui.views.blackwall.buttons import ButtonRow
+from songbird.utils.discord import existing_channel_id, existing_roles
 from songbird.utils.permissions import can_interact
 
 
@@ -80,8 +82,13 @@ class BlackwallView(DesignerView):
         on_change_roles: Callable[[Interaction, list[int]], Any],
         on_change_punishment: Callable[[Interaction, BlackwallPunishment], Any],
         settings: Settings,
+        guild: Guild,
     ):
         super().__init__(timeout=300)
+
+        channel_id = existing_channel_id(guild, channel_id)
+        log_channel_id = existing_channel_id(guild, log_channel_id)
+        roles = [role.id for role in existing_roles(guild, roles)]
 
         components: list[Any] = []
 

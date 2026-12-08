@@ -48,6 +48,34 @@ async def test_call_builds_context_and_config(settings: Settings) -> None:
     assert sent["config"].tool_config is None
 
 
+def test_build_messages_repairs_broken_history(settings: Settings) -> None:
+    service = LLMService(settings)
+
+    orphaned = LLMRequest(
+        system_prompt="system",
+        user_prompt="now",
+        context_messages=[
+            _message("model", "orphan"),
+            _message("user", "a"),
+            _message("user", "b"),
+            _message("model", "c"),
+            _message("model", "d"),
+        ],
+    )
+    contents = service._build_messages(orphaned)
+    assert [content.role for content in contents] == ["user", "model", "user"]
+    assert [[part.text for part in content.parts or []] for content in contents] == [["a", "b"], ["c", "d"], ["now"]]
+
+    trailing_user = LLMRequest(
+        system_prompt="system",
+        user_prompt="now",
+        context_messages=[_message("user", "a"), _message("model", "b"), _message("user", "c")],
+    )
+    contents = service._build_messages(trailing_user)
+    assert [content.role for content in contents] == ["user", "model", "user"]
+    assert [[part.text for part in content.parts or []] for content in contents] == [["a"], ["b"], ["c", "now"]]
+
+
 async def test_empty_response_becomes_empty_string(settings: Settings) -> None:
     def _make_namespace(**_kwargs: Any) -> SimpleNamespace:
         return SimpleNamespace(text="")

@@ -332,22 +332,20 @@ class LLMService:
         )
 
     def _build_messages(self, request: LLMRequest) -> list[Content]:
-        messages: list[Content] = []
+        turns: list[tuple[str, list[Part]]] = []
 
-        if request.context_messages:
-            for message in request.context_messages:
-                messages.append(
-                    Content(
-                        role=message.role,
-                        parts=[Part(text=message.content)],
-                    )
-                )
+        for message in request.context_messages or []:
+            # Gemini rejects history that starts on a model turn or repeats a role.
+            if not turns and message.role != "user":
+                continue
+            if turns and turns[-1][0] == message.role:
+                turns[-1][1].append(Part(text=message.content))
+                continue
+            turns.append((message.role, [Part(text=message.content)]))
 
-        messages.append(
-            Content(
-                role="user",
-                parts=[Part(text=request.user_prompt)],
-            )
-        )
+        if turns and turns[-1][0] == "user":
+            turns[-1][1].append(Part(text=request.user_prompt))
+        else:
+            turns.append(("user", [Part(text=request.user_prompt)]))
 
-        return messages
+        return [Content(role=role, parts=parts) for role, parts in turns]

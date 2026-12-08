@@ -320,6 +320,16 @@ def test_extract_urls_strips_markdown_link_closing_paren() -> None:
     assert extract_urls("[text](https://example.com/a)") == ["https://example.com/a"]
 
 
+def test_extract_urls_strips_markdown_wrappers() -> None:
+    assert extract_urls("**https://example.com/a**") == ["https://example.com/a"]
+    assert extract_urls("`https://example.com/b`") == ["https://example.com/b"]
+    assert extract_urls("~~https://example.com/c~~") == ["https://example.com/c"]
+
+
+def test_extract_urls_keeps_balanced_brackets() -> None:
+    assert extract_urls("see https://en.wikipedia.org/wiki/Foo_(bar)") == ["https://en.wikipedia.org/wiki/Foo_(bar)"]
+
+
 def test_domain_setting_requires_chat_enabled() -> None:
     links = _settings({"example.com": {"chat": True}, "other.com": {"chat": False}}).links
 

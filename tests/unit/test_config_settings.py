@@ -59,6 +59,11 @@ def test_retention_count_must_be_even() -> None:
         _settings(db={"url": "postgresql+psycopg://init", "retention_count": 201})
 
 
+def test_message_count_must_be_even() -> None:
+    with pytest.raises(ValidationError):
+        _settings(llm={"api_key": "init-llm", "message_count": 31})
+
+
 def test_required_fields_are_enforced() -> None:
     with pytest.raises(ValidationError) as excinfo:
         _build(bot={}, blackwall={}, db={"url": "x"}, llm={"api_key": "k"}, wolfram={"api_key": "w"}, links={})

@@ -30,6 +30,10 @@ def _form(request: httpx.Request) -> dict[str, list[str]]:
 def test_language_code_lookup(service: TranslationService) -> None:
     assert service.get_language_code("English") == "en"
     assert service.get_language_code("ja") == "ja"
+    assert service.get_language_code("en") == "en"
+    assert service.get_language_code("EN") == "en"
+    assert service.get_language_code("ko") == "ko"
+    assert service.get_language_code("hu") == "hu"
     assert service.get_language_code("Notalanguage") is None
     assert service.get_language_code("Klingon") is None
 

@@ -48,7 +48,8 @@ class BlackwallCog(BaseCog):
 
         await ctx.defer()
 
-        guild_id = ctx.guild.id
+        guild = ctx.guild
+        guild_id = guild.id
 
         try:
             blackwall = await blackwall_service.find(guild_id)
@@ -136,12 +137,18 @@ class BlackwallCog(BaseCog):
 
         async def _render(config: Blackwall) -> BlackwallView:
             count = await blackwall_service.count_punishments(guild_id)
-            return _make_view(config, count, callbacks, self.settings)
+            return _make_view(config, count, callbacks, self.settings, guild)
 
         await ctx.respond(view=await _render(blackwall))
 
 
-def _make_view(config: Blackwall, banned_count: int, callbacks: _Callbacks, settings: Settings) -> BlackwallView:
+def _make_view(
+    config: Blackwall,
+    banned_count: int,
+    callbacks: _Callbacks,
+    settings: Settings,
+    guild: discord.Guild,
+) -> BlackwallView:
     return BlackwallView(
         channel_id=config.channel_id,
         log_channel_id=config.log_channel_id,
@@ -153,6 +160,7 @@ def _make_view(config: Blackwall, banned_count: int, callbacks: _Callbacks, sett
         on_change_roles=callbacks.on_change_roles,
         on_change_punishment=callbacks.on_change_punishment,
         settings=settings,
+        guild=guild,
     )
 
 

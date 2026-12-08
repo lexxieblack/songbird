@@ -14,6 +14,7 @@ from songbird.ui.views.blackwall import buttons
 from songbird.ui.views.blackwall.__main__ import BlackwallView
 from songbird.ui.views.blackwall.default_warning import BlackwallDefaultWarningView
 from songbird.ui.views.blackwall.log import BlackwallLogView
+from tests.support.discord import make_guild
 from tests.ui.fakes import FakeInteraction, as_interaction
 
 pytestmark = pytest.mark.discord
@@ -25,6 +26,12 @@ def _container(view: object) -> Any:
 
 async def _noop(_interaction: discord.Interaction) -> None:
     return None
+
+
+def _guild() -> Any:
+    guild: Any = make_guild()
+    guild.get_role.side_effect = lambda role_id: SimpleNamespace(id=role_id)
+    return guild
 
 
 def _blackwall_view(settings: Settings, **overrides: Any) -> BlackwallView:
@@ -39,6 +46,7 @@ def _blackwall_view(settings: Settings, **overrides: Any) -> BlackwallView:
         "on_change_roles": _noop,
         "on_change_punishment": _noop,
         "settings": settings,
+        "guild": _guild(),
     }
     return BlackwallView(**{**values, **overrides})
 

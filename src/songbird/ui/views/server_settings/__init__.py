@@ -13,6 +13,7 @@ from songbird.ui.custom_components import (
     generate_container,
     toggle_section,
 )
+from songbird.utils.discord import existing_channel_id, existing_channel_ids, existing_roles
 from songbird.utils.permissions import can_interact
 
 
@@ -49,19 +50,6 @@ _LOG_CHANNEL_TYPES = [
 
 _MESSAGE_IGNORE_CHANNEL_TYPES = _LOG_CHANNEL_TYPES
 _VOICE_IGNORE_CHANNEL_TYPES = [ChannelType.voice, ChannelType.stage_voice]
-
-
-def _existing_channel_ids(guild: Guild, channel_ids: Sequence[int]) -> list[int]:
-    """Drop IDs of channels deleted while the bot was offline; Discord rejects stale defaults."""
-    return [
-        channel_id
-        for channel_id in channel_ids
-        if guild.get_channel(channel_id) is not None or guild.get_channel_or_thread(channel_id) is not None
-    ]
-
-
-def _existing_roles(guild: Guild, role_ids: Sequence[int]) -> list[Role]:
-    return [role for role_id in role_ids if (role := guild.get_role(role_id)) is not None]
 
 
 def _unassignable_roles(guild: Guild, role_ids: Sequence[int]) -> list[Role]:
@@ -208,7 +196,7 @@ class ServerSettingsView(DesignerView):
                     ActionRow(
                         ChannelSelect(
                             "Select a member log channel",
-                            settings.logging.member_log_channel_id,
+                            existing_channel_id(guild, settings.logging.member_log_channel_id),
                             lambda interaction, value: on_change_log_channel(interaction, "member_log_channel_id", value),
                             channel_types=_LOG_CHANNEL_TYPES,
                             author_id=author_id,
@@ -218,7 +206,7 @@ class ServerSettingsView(DesignerView):
                     ActionRow(
                         ChannelSelect(
                             "Select a message log channel",
-                            settings.logging.message_log_channel_id,
+                            existing_channel_id(guild, settings.logging.message_log_channel_id),
                             lambda interaction, value: on_change_log_channel(interaction, "message_log_channel_id", value),
                             channel_types=_LOG_CHANNEL_TYPES,
                             author_id=author_id,
@@ -228,7 +216,7 @@ class ServerSettingsView(DesignerView):
                     ActionRow(
                         MultiChannelSelect(
                             "Select channels to ignore",
-                            _existing_channel_ids(guild, settings.logging.message_log_ignored_channel_ids),
+                            existing_channel_ids(guild, settings.logging.message_log_ignored_channel_ids),
                             lambda interaction, value: on_change_ignored_channels(
                                 interaction, "message_log_ignored_channel_ids", value
                             ),
@@ -240,7 +228,7 @@ class ServerSettingsView(DesignerView):
                     ActionRow(
                         ChannelSelect(
                             "Select a voice log channel",
-                            settings.logging.voice_log_channel_id,
+                            existing_channel_id(guild, settings.logging.voice_log_channel_id),
                             lambda interaction, value: on_change_log_channel(interaction, "voice_log_channel_id", value),
                             channel_types=_LOG_CHANNEL_TYPES,
                             author_id=author_id,
@@ -250,7 +238,7 @@ class ServerSettingsView(DesignerView):
                     ActionRow(
                         MultiChannelSelect(
                             "Select voice channels to ignore",
-                            _existing_channel_ids(guild, settings.logging.voice_log_ignored_channel_ids),
+                            existing_channel_ids(guild, settings.logging.voice_log_ignored_channel_ids),
                             lambda interaction, value: on_change_ignored_channels(
                                 interaction, "voice_log_ignored_channel_ids", value
                             ),
@@ -271,7 +259,7 @@ class ServerSettingsView(DesignerView):
                     TextDisplay("**Auto-roles**\n-# Roles granted to humans who join. Up to 25 roles."),
                     ActionRow(
                         AutoRoleSelect(
-                            [role.id for role in _existing_roles(guild, settings.roles.auto_role_ids)],
+                            [role.id for role in existing_roles(guild, settings.roles.auto_role_ids)],
                             on_change_auto_roles,
                             author_id=author_id,
                         )

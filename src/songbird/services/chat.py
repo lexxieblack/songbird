@@ -1,7 +1,9 @@
 """Chat orchestration for the shared user conversation and guild conversations."""
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from structlog import BoundLogger
 
@@ -36,6 +38,8 @@ class ChatService:
         self.user_settings = user_settings
         self.memory = memory
         self.logger = logger or get_logger(__name__)
+        # ponytail: in-process only. A second bot process or worker would need a database lock.
+        self._save_locks: dict[UUID, asyncio.Lock] = {}
 
     async def reply(self, *, context: ConversationContext, message: str) -> ChatResult:
         if not message or not message.strip():
@@ -78,8 +82,9 @@ class ChatService:
             return ChatResult(text="")
 
         user_prompt = self._format_user_message(context, message)
+        lock = self._save_locks.setdefault(conversation.id, asyncio.Lock())
         try:
-            async with self.db.session() as repos:
+            async with lock, self.db.session() as repos:
                 user_message = await repos.messages.create(
                     CreateMessage(
                         conversation_id=conversation.id,

@@ -60,16 +60,31 @@ class MessageRepository:
         return int(result.rowcount)  # type: ignore[attr-defined]
 
     async def delete_last(self, conversation_id: UUID) -> bool:
-        newest_id = (
-            select(message_table.c.id)
+        """Delete the newest user turn and its reply, so history keeps alternating roles."""
+        newest = (
+            select(message_table.c.id, message_table.c.reply_to_id)
             .where(message_table.c.conversation_id == conversation_id)
             .order_by(message_table.c.id.desc())
             .limit(1)
-            .scalar_subquery()
         )
-        stmt = delete(message_table).where(message_table.c.id == newest_id).returning(message_table.c.id)
+        row = (await self.session.execute(newest)).first()
+        if row is None:
+            return False
+
+        ids = {row.id}
+        if row.reply_to_id is not None:
+            ids.add(row.reply_to_id)
+
+        stmt = (
+            delete(message_table)
+            .where(
+                message_table.c.conversation_id == conversation_id,
+                message_table.c.id.in_(ids) | message_table.c.reply_to_id.in_(ids),
+            )
+            .returning(message_table.c.id)
+        )
         result = await self.session.execute(stmt)
-        return result.scalar_one_or_none() is not None
+        return result.first() is not None
 
     async def trim(self, conversation_id: UUID, keep: int) -> int:
         """Keep the newest ``keep`` rows and delete the rest, in one statement."""

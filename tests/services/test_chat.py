@@ -165,8 +165,8 @@ async def test_history_clear_and_delete_last(db: Database, settings: Settings) -
 
     assert [message.content for message in await service.history(user_id=1)] == ["m1", "r1", "m2", "r2"]
     assert await service.delete_last(user_id=1) is True
-    assert [message.content for message in await service.history(user_id=1)] == ["m1", "r1", "m2"]
-    assert await service.clear(user_id=1) == 3
+    assert [message.content for message in await service.history(user_id=1)] == ["m1", "r1"]
+    assert await service.clear(user_id=1) == 2
     assert await service.history(user_id=1) == []
 
 

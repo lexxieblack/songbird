@@ -1,3 +1,4 @@
+import contextlib
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -140,6 +141,11 @@ class ManagementCog(BaseCog):
         except GuildBanAlreadyExistsError:
             await self.send_error(ctx, "Guild already banned.")
             return
+
+        guild = self.bot.get_guild(gid)
+        if guild is not None:
+            with contextlib.suppress(discord.HTTPException, discord.Forbidden):
+                await guild.leave()
 
         parts = [f"Guild **{gid}** banned."]
         if reason:

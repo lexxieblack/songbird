@@ -4,7 +4,7 @@ import discord
 from cachetools import TTLCache
 
 from songbird.bot import SongbirdBot
-from songbird.db.models.management.blackwall import BlackwallPunishment
+from songbird.db.models.management.blackwall import BlackwallPunishment, UpdateBlackwall
 from songbird.ui.views.blackwall.log import BlackwallLogView
 from songbird.utils.logging import get_logger
 
@@ -70,6 +70,35 @@ def load_blackwall_listener(bot: SongbirdBot) -> None:
 
         with contextlib.suppress(discord.HTTPException):
             await message.delete()
+
+    @bot.listen()
+    async def on_guild_channel_delete(channel: discord.abc.GuildChannel) -> None:
+        guild_id = channel.guild.id
+        try:
+            blackwall = await bot.services.blackwall.find(guild_id)
+            if blackwall is None:
+                return
+
+            updated = blackwall
+            if updated.channel_id == channel.id:
+                updated = await bot.services.blackwall.update(guild_id, UpdateBlackwall(channel_id=None))
+            if updated.log_channel_id == channel.id:
+                await bot.services.blackwall.update(guild_id, UpdateBlackwall(log_channel_id=None))
+        except Exception:
+            logger.exception("Failed to clear deleted blackwall channel", guild_id=guild_id, channel_id=channel.id)
+
+    @bot.listen()
+    async def on_guild_role_delete(role: discord.Role) -> None:
+        guild_id = role.guild.id
+        try:
+            blackwall = await bot.services.blackwall.find(guild_id)
+            if blackwall is None or role.id not in blackwall.whitelisted_roles:
+                return
+
+            remaining = tuple(role_id for role_id in blackwall.whitelisted_roles if role_id != role.id)
+            await bot.services.blackwall.update(guild_id, UpdateBlackwall(whitelisted_roles=remaining))
+        except Exception:
+            logger.exception("Failed to clear deleted blackwall role", guild_id=guild_id, role_id=role.id)
 
 
 async def _apply_punishment(author: discord.Member, guild: discord.Guild, punishment: BlackwallPunishment) -> bool:

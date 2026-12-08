@@ -6,10 +6,10 @@ import re
 import subprocess
 from typing import TYPE_CHECKING
 
-from pycountry import languages
 from pydantic import BaseModel
 
 from songbird.models.image_translation import ImageTranslationError
+from songbird.utils.languages import find_language
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -147,9 +147,8 @@ def looks_translatable(text: str) -> bool:
 
 def tesseract_language(language: str) -> str | None:
     """Map a language name or code to tesseract's ISO 639-2/T code."""
-    try:
-        code = languages.lookup(language).alpha_3
-    except (LookupError, AttributeError):
+    code = getattr(find_language(language), "alpha_3", None)
+    if not isinstance(code, str):
         return None
     return "chi_sim" if code == "zho" else code
 

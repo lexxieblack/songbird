@@ -74,6 +74,9 @@ class BaseCog(commands.Cog):
         if await self.services.management.is_user_banned(ctx.author.id):
             self.logger.info("Blocked banned user", user_id=ctx.author.id, username=ctx.author.name)
             raise commands.CheckFailure("User is banned")
+        if ctx.guild is not None and await self.services.management.is_guild_banned(ctx.guild.id):
+            self.logger.info("Blocked banned guild", guild_id=ctx.guild.id)
+            raise commands.CheckFailure("Guild is banned")
 
     async def cog_load(self) -> None:
         """Called when the cog is loaded."""

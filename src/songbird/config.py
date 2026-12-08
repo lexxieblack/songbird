@@ -106,7 +106,7 @@ class LLMRetrySettings(BaseModel):
 class LLMSettings(BaseModel):
     model: str = "gemini-3.5-flash-lite"
     fallback_model: str = "gemma-4-31b-it"
-    message_count: int = 30
+    message_count: int = Field(default=30, ge=2)
     persona_prompt_path: str = "persona.md"
     summary_prompt_path: str = "summary.md"
     quickchat_prompt_path: str = "quickchat.md"
@@ -114,6 +114,14 @@ class LLMSettings(BaseModel):
     api_key: str
     retry: LLMRetrySettings = LLMRetrySettings()
     export_cooldown_seconds: int = 7200
+
+    @field_validator("message_count")
+    @classmethod
+    def _even_message_count(cls, value: int) -> int:
+        # Gemini needs alternating roles; an even window always starts on a user turn.
+        if value % 2:
+            raise ValueError("message_count must be even so the history starts on a user turn")
+        return value
 
 
 class WolframSettings(BaseModel):

@@ -116,7 +116,7 @@ def test_summary_handler_is_url_context_only(cog: LLMCog) -> None:
     assert cog.quickchat_handler.search_enabled is True
 
 
-async def test_summary_defers_and_truncates_followup(
+async def test_summary_splits_a_long_followup(
     monkeypatch: pytest.MonkeyPatch,
     cog: LLMCog,
     fake_ctx: discord.ApplicationContext,
@@ -130,13 +130,11 @@ async def test_summary_defers_and_truncates_followup(
 
     assert ctx.defer_calls == [{}]
     assert handler.texts == ["long text"]
-    send.assert_awaited_once()
-    call = send.await_args
-    assert call is not None
-    args, kwargs = call
-    assert len(args[0]) == 2000
-    assert args[0].endswith("...")
-    assert isinstance(kwargs["allowed_mentions"], discord.AllowedMentions)
+    send.assert_awaited()
+    chunks = [call.args[0] for call in send.await_args_list]
+    assert "".join(chunks) == "x" * 2100
+    assert all(len(chunk) <= 2000 for chunk in chunks)
+    assert isinstance(send.await_args_list[0].kwargs["allowed_mentions"], discord.AllowedMentions)
 
 
 async def test_summary_with_no_text_uses_empty_string(

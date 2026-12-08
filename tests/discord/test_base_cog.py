@@ -94,6 +94,22 @@ async def test_banned_user_fails_the_pre_command_hook(
     check.assert_awaited_once_with(ctx.author.id)
 
 
+async def test_banned_guild_fails_the_pre_command_hook(
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    guild_check = AsyncMock(return_value=True)
+    cast(Any, fake_bot.services).management = SimpleNamespace(
+        is_user_banned=AsyncMock(return_value=False),
+        is_guild_banned=guild_check,
+    )
+
+    with pytest.raises(commands.CheckFailure):
+        await DummyCog(fake_bot).cog_before_invoke(fake_ctx)
+
+    guild_check.assert_awaited_once_with(_fake(fake_ctx).guild.id)
+
+
 async def test_unbanned_user_passes_the_pre_command_hook(
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,

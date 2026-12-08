@@ -223,6 +223,23 @@ async def test_ban_guild_reports_duplicate(
     assert ctx.last_embed.description == "Guild already banned."
 
 
+async def test_ban_guild_leaves_the_guild(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ManagementCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = _management()
+    _install(fake_bot, service)
+    guild = SimpleNamespace(leave=AsyncMock())
+    monkeypatch.setattr(fake_bot, "get_guild", lambda _guild_id: guild)
+
+    await invoke(cog, "ban_guild", fake_ctx, guild_id="456")
+
+    service.ban_guild.assert_awaited_once()
+    guild.leave.assert_awaited_once()
+
+
 async def test_unban_guild_reports_missing(
     cog: ManagementCog,
     fake_bot: SongbirdBot,

@@ -1,7 +1,7 @@
 import pytest
 
 from songbird.models.image_translation import ImageTranslationError
-from songbird.utils.ocr import is_cjk, join_words, looks_translatable, parse_tsv, resolve_languages
+from songbird.utils.ocr import is_cjk, join_words, looks_translatable, parse_tsv, resolve_languages, tesseract_language
 
 HEADER = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
 
@@ -87,6 +87,14 @@ def test_parse_tsv_orders_boxes_top_to_bottom() -> None:
     )
 
     assert [box.text for box in parse_tsv(tsv)] == ["first", "second"]
+
+
+def test_tesseract_language_accepts_short_codes() -> None:
+    assert tesseract_language("en") == "eng"
+    assert tesseract_language("ko") == "kor"
+    assert tesseract_language("ja") == "jpn"
+    assert tesseract_language("Chinese") == "chi_sim"
+    assert tesseract_language("Notalanguage") is None
 
 
 def test_is_cjk_and_join_words() -> None:

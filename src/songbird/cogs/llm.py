@@ -13,7 +13,6 @@ from songbird.models.conversation import ChatSource, ConversationContext
 from songbird.models.llm import LLMSource
 from songbird.ui.views.memory import MemoryButtonView
 from songbird.ui.views.sources import SourceLinksView
-from songbird.utils.text import truncate_text
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
@@ -77,8 +76,8 @@ class LLMCog(BaseCog):
                 suffix = f" and {extra} more" if extra > 0 else ""
                 note = f"\n\n-# Could not read: {missed}{suffix}"
 
-            body = truncate_text(result.text, 2000 - len(note)) + note
-            await ctx.followup.send(body, allowed_mentions=discord.AllowedMentions.none())
+            body = result.text + note
+            await send_messages(ctx.followup, body)
             self.logger.info("Summary success", user_id=ctx.author.id, username=ctx.author.name)
 
         except Exception as e:

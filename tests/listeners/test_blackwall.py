@@ -10,7 +10,7 @@ import discord
 import pytest
 
 from songbird.bot import SongbirdBot
-from songbird.db.models.management.blackwall import BlackwallPunishment
+from songbird.db.models.management.blackwall import BlackwallPunishment, UpdateBlackwall
 from songbird.listeners import blackwall as blackwall_module
 from songbird.ui.views.blackwall.log import BlackwallLogView
 from tests.support.discord import make_channel, make_guild, make_member, make_message
@@ -22,6 +22,10 @@ Listener = Callable[..., Awaitable[None]]
 
 def _listener(bot: SongbirdBot) -> Listener:
     return cast(Listener, vars(bot)["listeners"][0])
+
+
+def _listener_named(bot: SongbirdBot, name: str) -> Listener:
+    return next(cast(Listener, listener) for listener in vars(bot)["listeners"] if listener.__name__ == name)
 
 
 def _blackwall(**overrides: Any) -> SimpleNamespace:
@@ -363,3 +367,28 @@ async def test_ban_http_error_returns_false() -> None:
     guild = make_guild(id=1)
 
     assert await blackwall_module._apply_punishment(author, guild, BlackwallPunishment.BAN) is False
+
+
+async def test_deleted_channel_clears_blackwall_config(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    blackwall = _blackwall(channel_id=2, log_channel_id=5)
+    service = SimpleNamespace(find=AsyncMock(return_value=blackwall), update=AsyncMock(return_value=blackwall))
+    monkeypatch.setattr(fake_bot.services, "blackwall", service)
+    blackwall_module.load_blackwall_listener(fake_bot)
+    channel = make_channel(id=2)
+    channel.guild = make_guild(id=1)
+
+    await _listener_named(fake_bot, "on_guild_channel_delete")(channel)
+
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(channel_id=None))
+
+
+async def test_deleted_role_clears_blackwall_whitelist(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    blackwall = _blackwall(whitelisted_roles=[7, 8])
+    service = SimpleNamespace(find=AsyncMock(return_value=blackwall), update=AsyncMock(return_value=blackwall))
+    monkeypatch.setattr(fake_bot.services, "blackwall", service)
+    blackwall_module.load_blackwall_listener(fake_bot)
+    role = SimpleNamespace(id=7, guild=make_guild(id=1))
+
+    await _listener_named(fake_bot, "on_guild_role_delete")(role)
+
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(whitelisted_roles=(8,)))
