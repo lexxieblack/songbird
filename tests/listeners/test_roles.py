@@ -205,8 +205,10 @@ async def test_on_ready_purges_expired_snapshots(fake_bot: SongbirdBot, monkeypa
     service.member_roles.purge_expired.return_value = 3
 
     await _listener(fake_bot, "on_ready")()
+    # A reconnect fires on_ready again; the running loop must not be restarted.
+    await _listener(fake_bot, "on_ready")()
 
-    service.member_roles.purge_expired.assert_awaited_once_with()
+    assert service.member_roles.purge_expired.await_count == 2
 
 
 async def test_deleted_role_is_cleared_from_the_config(

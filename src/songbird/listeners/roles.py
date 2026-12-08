@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 import discord
+from discord.ext import tasks
 
 from songbird.bot import SongbirdBot
 from songbird.listeners.member_events import is_ban
@@ -13,9 +14,6 @@ logger = get_logger(__name__)
 
 def _assignable_roles(guild: discord.Guild, role_ids: Sequence[int]) -> list[discord.Role]:
     me = guild.me
-    if me is None:
-        return []
-
     roles = []
     for role_id in role_ids:
         role = guild.get_role(role_id)
@@ -57,8 +55,7 @@ async def _add_roles_best_effort(member: discord.Member, roles: Sequence[discord
 
 
 def load_roles_listener(bot: SongbirdBot) -> None:
-    @bot.listen()
-    async def on_ready() -> None:
+    async def _purge_expired() -> None:
         try:
             purged = await bot.services.member_roles.purge_expired()
         except Exception:
@@ -66,6 +63,17 @@ def load_roles_listener(bot: SongbirdBot) -> None:
             return
         if purged:
             logger.info("Purged expired role snapshots", count=purged)
+
+    @tasks.loop(hours=24)
+    async def purge_loop() -> None:
+        await _purge_expired()
+
+    @bot.listen()
+    async def on_ready() -> None:
+        await _purge_expired()
+        # on_ready fires again on reconnect; starting a running loop raises RuntimeError.
+        if not purge_loop.is_running():
+            purge_loop.start()
 
     @bot.listen()
     async def on_member_join(member: discord.Member) -> None:
