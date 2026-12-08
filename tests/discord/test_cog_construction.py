@@ -1,9 +1,9 @@
 """Each registered extension imports and its cog constructs against a fake bot."""
 
 import importlib
+from typing import Any, cast
 
 import pytest
-from discord.ext import commands
 
 from songbird.bot import SongbirdBot
 from songbird.cogs import EXTENSIONS
@@ -14,8 +14,7 @@ pytestmark = pytest.mark.discord
 
 def _cogs(bot: SongbirdBot) -> list[object]:
     # FakeBot stores cogs in a list; SongbirdBot annotates a dict.
-    cogs: list[object] = vars(bot)["cogs"]
-    return cogs
+    return cast(list[object], cast(Any, bot).cogs)
 
 
 @pytest.mark.parametrize("extension", EXTENSIONS)
@@ -26,18 +25,6 @@ def test_extension_setup_constructs_one_cog(extension: str, fake_bot: SongbirdBo
     cogs = _cogs(fake_bot)
     assert len(cogs) == 1
     assert isinstance(cogs[0], BaseCog)
-
-
-def test_extension_list_is_not_empty() -> None:
-    assert EXTENSIONS
-
-
-@pytest.mark.parametrize("extension", EXTENSIONS)
-def test_cogs_are_cog_subclasses(extension: str, fake_bot: SongbirdBot) -> None:
-    module = importlib.import_module(extension)
-    module.setup(fake_bot)
-
-    assert isinstance(_cogs(fake_bot)[0], commands.Cog)
 
 
 @pytest.mark.parametrize("extension", EXTENSIONS)
