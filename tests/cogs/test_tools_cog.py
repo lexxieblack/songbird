@@ -285,6 +285,24 @@ async def test_convert_sends_formatted_embed(
     assert embed.description.startswith("**10 USD = 9.1 EUR**")
 
 
+async def test_convert_reports_a_failed_send(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeCurrencyService(_conversion())
+    monkeypatch.setattr(cog, "currency_handler", CurrencyHandler(cast(Any, service)))
+    ctx = _fake(fake_ctx)
+    send = _capture_send(ctx)
+    response = cast(Any, SimpleNamespace(status=400, reason="Bad Request"))
+    send.side_effect = discord.HTTPException(response=response, message="too large")
+
+    await invoke(cog, "convert", fake_ctx, amount=1.0, from_="usd", to_="eur")
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "I couldn't send the conversion. Please try again."
+
+
 async def test_convert_rejects_zero_amount(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
     ctx = _fake(fake_ctx)
 
@@ -538,6 +556,25 @@ async def test_gif_sends_a_link_as_an_inline_gif(
     assert kwargs["file"].filename == "songbird.gif"
     assert kwargs["embed"].image.url == "attachment://songbird.gif"
     assert kwargs["allowed_mentions"].everyone is False
+
+
+async def test_gif_reports_a_failed_send(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeGif()
+    monkeypatch.setattr(cog.services, "gif", service)
+    ctx = _fake(fake_ctx)
+    _with_filesize_limit(ctx)
+    send = _capture_send(ctx)
+    response = cast(Any, SimpleNamespace(status=413, reason="Payload Too Large"))
+    send.side_effect = discord.HTTPException(response=response, message="too large")
+
+    await invoke(cog, "gif", fake_ctx, link="https://x.com/user/status/1", video=None, start=0, duration=None)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "I couldn't send the GIF. Please try again."
 
 
 async def test_gif_converts_an_uploaded_attachment(

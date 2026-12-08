@@ -1,3 +1,4 @@
+import contextlib
 import json
 from typing import TYPE_CHECKING
 
@@ -183,7 +184,13 @@ class UserSettingsCog(BaseCog):
                 self.logger.exception("Failed to export user data", user_id=user_id)
                 await interaction.followup.send("Failed to export your data.", ephemeral=True)
                 return
-            await interaction.followup.send(file=file, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+            try:
+                await interaction.followup.send(file=file, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+            except discord.HTTPException:
+                self.logger.exception("Failed to send user data export", user_id=user_id)
+                with contextlib.suppress(discord.HTTPException):
+                    await interaction.followup.send("I couldn't send your data export. Please try again.", ephemeral=True)
+                return
             settings = await self.services.user_settings.get(user_id)
             count = await self.services.memory.count(user_id)
             await interaction.edit_original_response(view=self._render(user_id, settings, count, UserSettingsCategory.DATA))

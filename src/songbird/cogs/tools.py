@@ -234,7 +234,11 @@ class ToolsCog(BaseCog):
             description=self.currency_handler.format_result(result),
             colour=discord.Colour.green(),
         )
-        await ctx.followup.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        try:
+            await ctx.followup.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException as e:
+            self.logger.exception("Failed to send conversion", user_id=ctx.author.id, username=ctx.author.name, error=e)
+            await self.send_error(ctx, "I couldn't send the conversion. Please try again.")
 
     @discord.slash_command(
         name="fix",
@@ -347,7 +351,12 @@ class ToolsCog(BaseCog):
 
         file = discord.File(fp=BytesIO(result), filename="songbird.gif")
         embed = discord.Embed().set_image(url="attachment://songbird.gif")
-        await ctx.followup.send(file=file, embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        try:
+            await ctx.followup.send(file=file, embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException as e:
+            self.logger.exception("Failed to send GIF", user_id=ctx.author.id, username=ctx.author.name, error=e)
+            await self.send_error(ctx, "I couldn't send the GIF. Please try again.")
+            return
 
         self.logger.info(
             "GIF sent",
