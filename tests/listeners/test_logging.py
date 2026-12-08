@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
@@ -315,3 +315,131 @@ async def test_member_ban_log_includes_roles(fake_bot: SongbirdBot, monkeypatch:
     embed = _sent_embed(channel)
     assert embed.title == "Member Banned"
     assert "<@&9>" in next(field.value for field in embed.fields if field.name == "Roles")
+
+
+async def test_attachment_only_edit_is_logged(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(message_log_channel_id=50), channel=channel)
+    before = _message(content="same", attachments=[SimpleNamespace(filename="a.png")])
+    after = _message(content="same", attachments=[SimpleNamespace(filename="b.png")])
+
+    await _listener(fake_bot, "on_message_edit")(before, after)
+
+    assert "Message Edited in" in (_sent_embed(channel).description or "")
+
+
+async def test_webhook_message_delete_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(message_log_channel_id=50), channel=channel)
+
+    await _listener(fake_bot, "on_message_delete")(_message(webhook_id=99))
+
+    channel.send.assert_not_awaited()
+
+
+async def test_webhook_message_edit_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(message_log_channel_id=50), channel=channel)
+
+    await _listener(fake_bot, "on_message_edit")(
+        _message(content="before", webhook_id=99),
+        _message(content="after", webhook_id=99),
+    )
+
+    channel.send.assert_not_awaited()
+
+
+async def test_non_text_log_channel_is_skipped(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install(fake_bot, monkeypatch, settings=_settings(member_log_channel_id=50))
+    non_text = SimpleNamespace(send=AsyncMock())
+    monkeypatch.setattr(fake_bot, "get_channel", lambda _channel_id: non_text)
+
+    await _listener(fake_bot, "on_member_join")(_member())
+
+    non_text.send.assert_not_awaited()
+
+
+async def test_log_send_error_is_suppressed(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    channel.send.side_effect = discord.HTTPException(MagicMock(), "boom")
+    _install(fake_bot, monkeypatch, settings=_settings(member_log_channel_id=50), channel=channel)
+
+    await _listener(fake_bot, "on_member_join")(_member())
+
+    channel.send.assert_awaited_once()
+
+
+async def test_empty_bulk_delete_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(message_log_channel_id=50), channel=channel)
+
+    await _listener(fake_bot, "on_bulk_message_delete")([])
+
+    channel.send.assert_not_awaited()
+
+
+async def test_bulk_delete_with_only_bot_messages_is_ignored(
+    fake_bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(message_log_channel_id=50), channel=channel)
+
+    await _listener(fake_bot, "on_bulk_message_delete")([_message(id=1, author=_member(bot=True))])
+
+    channel.send.assert_not_awaited()
+
+
+async def test_bulk_delete_with_only_webhook_messages_is_ignored(
+    fake_bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(message_log_channel_id=50), channel=channel)
+
+    await _listener(fake_bot, "on_bulk_message_delete")([_message(id=1, webhook_id=99)])
+
+    channel.send.assert_not_awaited()
+
+
+async def test_bot_member_join_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(member_log_channel_id=50), channel=channel)
+    assert fake_bot.user is not None
+
+    await _listener(fake_bot, "on_member_join")(_member(id=fake_bot.user.id))
+
+    channel.send.assert_not_awaited()
+
+
+async def test_bot_member_remove_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(member_log_channel_id=50), channel=channel)
+    assert fake_bot.user is not None
+
+    await _listener(fake_bot, "on_member_remove")(_member(id=fake_bot.user.id))
+
+    channel.send.assert_not_awaited()
+
+
+async def test_bot_voice_update_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    channel = _channel()
+    _install(fake_bot, monkeypatch, settings=_settings(voice_log_channel_id=50), channel=channel)
+    assert fake_bot.user is not None
+
+    await _listener(fake_bot, "on_voice_state_update")(
+        _member(id=fake_bot.user.id),
+        SimpleNamespace(channel=None),
+        SimpleNamespace(channel=SimpleNamespace(mention="#voice")),
+    )
+
+    channel.send.assert_not_awaited()
+
+
+async def test_thread_delete_clears_the_setting(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    service = _install(fake_bot, monkeypatch)
+    thread = make_channel(id=50, guild=_guild())
+
+    await _listener(fake_bot, "on_thread_delete")(thread)
+
+    service.clear_log_channel.assert_awaited_once_with(1, 50)

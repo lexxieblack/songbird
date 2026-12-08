@@ -125,16 +125,22 @@ async def test_unassignable_roles_are_skipped_but_the_rest_are_added(
     assert [call.args[0].id for call in member.add_roles.await_args_list] == [7]
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        discord.Forbidden(cast(Any, SimpleNamespace(status=403, reason="Forbidden")), "Missing Access"),
+        discord.NotFound(cast(Any, SimpleNamespace(status=404, reason="Not Found")), "Unknown Role"),
+        discord.HTTPException(cast(Any, SimpleNamespace(status=500, reason="Server Error")), "boom"),
+    ],
+)
 async def test_one_failed_role_does_not_block_the_rest(
     fake_bot: SongbirdBot,
     monkeypatch: pytest.MonkeyPatch,
+    error: discord.HTTPException,
 ) -> None:
     _install(fake_bot, monkeypatch, settings=_settings(7, 8))
     member = _member(guild_roles={7: _role(7), 8: _role(8)})
-    member.add_roles.side_effect = [
-        discord.Forbidden(cast(Any, SimpleNamespace(status=403, reason="Forbidden")), "Missing Access"),
-        None,
-    ]
+    member.add_roles.side_effect = [error, None]
 
     await _listener(fake_bot, "on_member_join")(member)
 
@@ -221,3 +227,26 @@ async def test_deleted_role_is_cleared_from_the_config(
     await _listener(fake_bot, "on_guild_role_delete")(role)
 
     service.server_settings.clear_role.assert_awaited_once_with(1, 7)
+
+
+async def test_stored_role_lookup_failure_does_not_crash(
+    fake_bot: SongbirdBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = _install(fake_bot, monkeypatch, settings=_settings(keep_roles=True))
+    service.member_roles.take.side_effect = RuntimeError("db down")
+    member = _member(guild_roles={7: _role(7)})
+
+    await _listener(fake_bot, "on_member_join")(member)
+
+    member.add_roles.assert_not_awaited()
+
+
+async def test_role_store_failure_is_swallowed(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    service = _install(fake_bot, monkeypatch, settings=_settings(keep_roles=True))
+    service.member_roles.record.side_effect = RuntimeError("db down")
+    member = _member(roles=[_role(7)])
+
+    await _listener(fake_bot, "on_member_remove")(member)
+
+    service.member_roles.record.assert_awaited_once()

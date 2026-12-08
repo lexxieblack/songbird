@@ -10,8 +10,9 @@ import discord
 import pytest
 
 from songbird.bot import SongbirdBot
+from songbird.db.models.chat.conversation import ConversationScope
 from songbird.listeners import chat
-from songbird.models.conversation import ChatResult
+from songbird.models.conversation import ChatResult, ChatSource
 from songbird.models.server_settings import AISettings, ServerSettings
 from tests.support.discord import make_channel, make_guild, make_member, make_message
 
@@ -103,9 +104,10 @@ async def test_bot_message_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest
     send.assert_not_awaited()
 
 
-async def test_empty_content_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("content", ["", "   ", "\n\t"])
+async def test_empty_content_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch, content: str) -> None:
     handler = _install_handler(fake_bot, monkeypatch)
-    message, send = _dm_message(content="")
+    message, send = _dm_message(content=content)
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
@@ -129,6 +131,8 @@ async def test_dm_from_allowed_user_gets_private_chat(fake_bot: SongbirdBot, mon
     assert kwargs["message"] == "hi there"
     assert kwargs["context"].username == "bob"
     assert kwargs["context"].channel_name == "DM with bob"
+    assert kwargs["context"].source is ChatSource.DM
+    assert kwargs["context"].scope is ConversationScope.USER
 
     send.assert_awaited_once()
     assert send.await_args is not None
@@ -186,6 +190,8 @@ async def test_guild_message_mentioning_bot_gets_guild_chat(fake_bot: SongbirdBo
     assert kwargs["context"].guild_id == 3
     assert kwargs["context"].channel_name == "general"
     assert kwargs["context"].guild_name == "Test Guild"
+    assert kwargs["context"].source is ChatSource.MENTION
+    assert kwargs["context"].scope is ConversationScope.GUILD
     assert send.await_args is not None
     assert send.await_args.args == ("a reply",)
 
@@ -221,6 +227,8 @@ async def test_reply_to_bot_works_without_a_mention(fake_bot: SongbirdBot, monke
     await _listener(fake_bot)(message)
 
     handler.reply.assert_awaited_once()
+    assert handler.reply.await_args is not None
+    assert handler.reply.await_args.kwargs["context"].source is ChatSource.REPLY
     send.assert_awaited_once()
 
 
@@ -374,6 +382,21 @@ async def test_guild_handler_exception_falls_back_to_error_message(fake_bot: Son
     send.assert_awaited_once()
     assert send.await_args is not None
     assert "scrambled" in send.await_args.args[0]
+
+
+async def test_send_failure_falls_back_to_error_message(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_handler(fake_bot, monkeypatch, response="a reply")
+    _management(fake_bot, monkeypatch)
+    monkeypatch.setattr(chat, "send_messages", AsyncMock(side_effect=RuntimeError("send failed")))
+    message, send = _dm_message()
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    send.assert_awaited_once()
+    assert send.await_args is not None
+    assert send.await_args.args == ("I couldn't deliver my full reply. Please try again.",)
+    assert isinstance(send.await_args.kwargs["allowed_mentions"], discord.AllowedMentions)
 
 
 @pytest.mark.parametrize("channel_cls", [discord.VoiceChannel, discord.ForumChannel])

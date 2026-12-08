@@ -26,7 +26,7 @@ async def _resolve_reference(message: Message) -> Message | DeletedReferencedMes
 
 def _should_resolve_reference(bot: SongbirdBot, message: Message) -> bool:
     """Cheap gate: only fetch a referenced message when it could actually be for Songbird."""
-    if message.author.bot or not message.content:
+    if message.author.bot or not message.content.strip():
         return False
 
     if isinstance(message.channel, DMChannel):
@@ -55,7 +55,7 @@ async def _is_message_relevant(
     message: Message,
     reference: Message | DeletedReferencedMessage | None,
 ) -> bool:
-    if message.author.bot or not message.content:
+    if message.author.bot or not message.content.strip():
         # Ignore own messages and empty messages
         return False
 

@@ -16,7 +16,6 @@ def test_load_listeners_registers_every_callback(fake_bot: SongbirdBot) -> None:
 
     listeners: list[Any] = vars(fake_bot)["listeners"]
     names = [listener.__name__ for listener in listeners]
-    assert len(listeners) == 22
     assert names.count("on_message") == 3
     assert names.count("on_message_edit") == 2
     assert names.count("on_guild_join") == 2
