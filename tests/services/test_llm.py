@@ -201,6 +201,35 @@ async def test_tool_call_runs_and_feeds_the_result_back(settings: Settings) -> N
     assert seen[1]["contents"][-1].parts[0].function_response is not None
 
 
+async def test_third_round_tool_call_is_executed_before_the_final_answer(settings: Settings) -> None:
+    def tool_round(index: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            function_calls=[SimpleNamespace(name="save_memory", args={"content": f"fact {index}"}, id=f"call-{index}")],
+            candidates=[SimpleNamespace(content=Content(role="model", parts=[Part(text="")]))],
+            text=None,
+        )
+
+    responses = [
+        tool_round(1),
+        tool_round(2),
+        tool_round(3),
+        SimpleNamespace(function_calls=None, candidates=[], text="done"),
+    ]
+    seen: list[dict[str, Any]] = []
+
+    def handler(**kwargs: Any) -> SimpleNamespace:
+        seen.append(kwargs)
+        return responses.pop(0)
+
+    toolset = _Toolset()
+    service = _service(settings, handler)
+
+    assert (await service.call(LLMRequest(user_prompt="hi"), toolset=toolset)).text == "done"
+
+    assert [args["content"] for _name, args in toolset.calls] == ["fact 1", "fact 2", "fact 3"]
+    assert len(seen) == 4
+
+
 async def test_search_plus_tools_retries_without_search(settings: Settings) -> None:
     seen: list[dict[str, Any]] = []
 

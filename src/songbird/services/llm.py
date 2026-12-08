@@ -254,7 +254,8 @@ class LLMService:
         seen: set[str] = set()
         urls_read = False
 
-        for round_number in range(1, _MAX_TOOL_ROUNDS + 1):
+        # One extra round lets the calls from the last tool round run before the final answer.
+        for round_number in range(1, _MAX_TOOL_ROUNDS + 2):
             response = await asyncio.to_thread(
                 self._client.models.generate_content,
                 model=model,
@@ -295,8 +296,8 @@ class LLMService:
                     urls_read=urls_read,
                 )
 
-            if round_number == _MAX_TOOL_ROUNDS:
-                self.logger.warning("Tool loop limit reached", model=model, rounds=round_number)
+            if round_number > _MAX_TOOL_ROUNDS:
+                self.logger.warning("Tool loop limit reached", model=model, rounds=_MAX_TOOL_ROUNDS)
                 return LLMResult(
                     text=response.text or "",
                     sources=sources,
