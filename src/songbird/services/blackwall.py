@@ -4,7 +4,7 @@ from cachetools import TTLCache
 from structlog import BoundLogger
 
 from songbird.db.models.management.audit_log import (
-    BLACKWALL_PUNISHMENT_ACTIONS,
+    BLACKWALL_TRIGGER_ACTIONS,
     AuditLogAction,
     CreateAuditLog,
 )
@@ -64,7 +64,7 @@ class BlackwallService:
 
     async def count_punishments(self, guild_id: int) -> int:
         async with self.db.session() as repos:
-            return await repos.audit.count(guild_id, BLACKWALL_PUNISHMENT_ACTIONS)
+            return await repos.audit.count(guild_id, BLACKWALL_TRIGGER_ACTIONS)
 
     async def record_punishment(
         self,

@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from songbird.db.models.management.audit_log import (
-    BLACKWALL_PUNISHMENT_ACTIONS,
+    BLACKWALL_TRIGGER_ACTIONS,
     AuditLog,
     AuditLogAction,
     CreateAuditLog,
@@ -194,8 +194,9 @@ def test_audit_log_actions_cover_the_check_constraint() -> None:
     check_sql = str(cast(Any, check).sqltext)
     assert all(action.value in check_sql for action in AuditLogAction)
 
-    assert AuditLogAction.BLACKWALL_LOG not in BLACKWALL_PUNISHMENT_ACTIONS
-    assert set(BLACKWALL_PUNISHMENT_ACTIONS) == {
+    assert AuditLogAction.BLACKWALL_LOG in BLACKWALL_TRIGGER_ACTIONS
+    assert set(BLACKWALL_TRIGGER_ACTIONS) == {
+        AuditLogAction.BLACKWALL_LOG,
         AuditLogAction.BLACKWALL_WARN,
         AuditLogAction.BLACKWALL_KICK,
         AuditLogAction.BLACKWALL_BAN,

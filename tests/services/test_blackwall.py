@@ -57,7 +57,7 @@ async def test_update_and_missing_find(db: Database, public_session: AsyncSessio
     assert await service.find(999) is None
 
 
-async def test_count_punishments_ignores_log_actions(db: Database, public_session: AsyncSession) -> None:
+async def test_count_punishments_includes_log_actions(db: Database, public_session: AsyncSession) -> None:
     await _seed(public_session)
     service = BlackwallService(db)
     await service.create(1)
@@ -77,7 +77,7 @@ async def test_count_punishments_ignores_log_actions(db: Database, public_sessio
     async with db.session() as repos:
         await repos.audit.create(CreateAuditLog(action=AuditLogAction.BLACKWALL_LOG, guild_id=1, target_id=1))
 
-    assert await service.count_punishments(1) == 2
+    assert await service.count_punishments(1) == 3
     async with db.session() as repos:
         entries = await repos.audit.list_entries(1)
     assert {entry.action for entry in entries} == {

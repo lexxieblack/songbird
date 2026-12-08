@@ -131,13 +131,13 @@ async def _apply_punishment(author: discord.Member, guild: discord.Guild, punish
             return True
         return False
 
-    return False
+    return True
 
 
 async def _apply_warn(author: discord.Member, guild: discord.Guild) -> bool:
     cooldown_key = (guild.id, author.id)
     if cooldown_key in _warn_cooldown:
-        return True
+        return False
 
     # Record the cooldown before the DM, so a user with closed DMs is not retried on every message.
     _warn_cooldown[cooldown_key] = True

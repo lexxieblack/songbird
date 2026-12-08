@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from songbird.db.models.chat.message import CreateMessage, MessageRole
 from songbird.db.models.chat.user_memory import CreateUserMemory
 from songbird.db.models.management.audit_log import (
-    BLACKWALL_PUNISHMENT_ACTIONS,
+    BLACKWALL_TRIGGER_ACTIONS,
     AuditLogAction,
     CreateAuditLog,
 )
@@ -183,7 +183,7 @@ async def test_audit_listing_counting_and_global_filter(public_session: AsyncSes
     assert [entry.action for entry in warns] == [AuditLogAction.BLACKWALL_WARN]
 
     assert len(await repo.list_for_target(1)) == 4
-    assert await repo.count(1, BLACKWALL_PUNISHMENT_ACTIONS) == 3
+    assert await repo.count(1, BLACKWALL_TRIGGER_ACTIONS) == 3
 
 
 async def test_user_erasure_cascades_but_ban_survives(public_session: AsyncSession) -> None:

@@ -246,7 +246,7 @@ async def test_warn_dms_once_then_respects_cooldown(fake_bot: SongbirdBot, monke
     assert "Warning from Test Guild" in send.await_args.args[0]
     assert "unauthorised bots" in send.await_args.args[0]
     assert (1, 9) in blackwall_module._warn_cooldown
-    assert service.record_punishment.await_count == 2
+    service.record_punishment.assert_awaited_once()
     assert service.record_punishment.await_args is not None
     assert service.record_punishment.await_args.kwargs["punishment"] is BlackwallPunishment.WARN
 
@@ -262,7 +262,12 @@ async def test_log_punishment_only_deletes_message(fake_bot: SongbirdBot, monkey
     member.ban.assert_not_awaited()
     member.kick.assert_not_awaited()
     member.send.assert_not_awaited()
-    service.record_punishment.assert_not_awaited()
+    service.record_punishment.assert_awaited_once_with(
+        target_id=9,
+        guild_id=1,
+        channel_id=2,
+        punishment=BlackwallPunishment.LOG,
+    )
     message.delete.assert_awaited_once()
 
 
@@ -319,7 +324,7 @@ async def test_warn_forbidden_returns_false_but_sets_cooldown() -> None:
     assert (1, 9) in blackwall_module._warn_cooldown
 
     # The failed DM is not retried on the next message.
-    assert await blackwall_module._apply_punishment(author, guild, BlackwallPunishment.WARN) is True
+    assert await blackwall_module._apply_punishment(author, guild, BlackwallPunishment.WARN) is False
     send.assert_awaited_once()
 
 

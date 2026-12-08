@@ -35,7 +35,8 @@ class AuditLogAction(StrEnum):
     BLACKWALL_BAN = "blackwall_ban"
 
 
-BLACKWALL_PUNISHMENT_ACTIONS = (
+BLACKWALL_TRIGGER_ACTIONS = (
+    AuditLogAction.BLACKWALL_LOG,
     AuditLogAction.BLACKWALL_WARN,
     AuditLogAction.BLACKWALL_KICK,
     AuditLogAction.BLACKWALL_BAN,
