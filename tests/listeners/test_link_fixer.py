@@ -336,3 +336,16 @@ def test_domain_setting_requires_chat_enabled() -> None:
     assert link_fixer_module._check_domain_setting("https://example.com/a", links) is True
     assert link_fixer_module._check_domain_setting("https://other.com/a", links) is False
     assert link_fixer_module._check_domain_setting("https://unknown.com/a", links) is False
+
+
+def test_domain_setting_falls_back_to_the_wildcard() -> None:
+    links = _settings({"*": {"clean": True, "chat": True}}).links
+
+    assert link_fixer_module._check_domain_setting("https://anywhere.com/a", links) is True
+
+
+def test_exact_domain_chat_false_overrides_the_wildcard() -> None:
+    links = _settings({"*": {"chat": True}, "other.com": {"chat": False}}).links
+
+    assert link_fixer_module._check_domain_setting("https://anywhere.com/a", links) is True
+    assert link_fixer_module._check_domain_setting("https://other.com/a", links) is False
