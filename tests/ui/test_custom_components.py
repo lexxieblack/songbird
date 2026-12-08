@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
@@ -15,22 +16,13 @@ from songbird.ui.custom_components import (
     generate_back_container,
     generate_container,
 )
-from tests.ui.fakes import FakeInteraction, as_interaction
+from tests.ui.fakes import FakeInteraction, as_interaction, container_of, noop
 
 pytestmark = pytest.mark.discord
 
 
 def _row(view: ConfirmView) -> Any:
-    container = cast(Any, view).children[0]
-    return next(item for item in container.items if isinstance(item, ActionRow))
-
-
-# def _container(view: object) -> Any:
-#     return cast(Any, view).children[0]
-
-
-async def _noop(_interaction: discord.Interaction) -> None:
-    return None
+    return next(item for item in container_of(view).items if isinstance(item, ActionRow))
 
 
 async def test_delete_button_defers_and_deletes() -> None:
@@ -49,6 +41,25 @@ async def test_delete_button_ignores_other_users() -> None:
 
     assert interaction.response.defer_calls == []
     assert interaction.deleted_message is False
+
+
+async def test_delete_button_swallows_an_already_deleted_message() -> None:
+    interaction = FakeInteraction()
+    interaction.message.delete = AsyncMock(side_effect=discord.NotFound(MagicMock(), "Unknown Message"))
+
+    await DeleteButton().callback(as_interaction(interaction))
+
+    assert interaction.deleted_message is False
+
+
+async def test_delete_button_ignores_a_component_without_a_message() -> None:
+    interaction = FakeInteraction(user_id=7)
+    interaction.message = None  # type: ignore[assignment]
+
+    await DeleteButton(author_id=7).callback(as_interaction(interaction))
+
+    assert interaction.response.defer_calls == [{}]
+    assert interaction.response.messages == []
 
 
 async def test_delete_button_deletes_ephemeral_via_original_response() -> None:
@@ -81,20 +92,11 @@ async def test_delete_button_falls_back_to_webhook_for_followup() -> None:
     assert interaction.deleted_original is False
 
 
-async def test_forward_button_swaps_view() -> None:
+@pytest.mark.parametrize("button_class", [BackButton, ForwardButton])
+async def test_directional_buttons_swap_view(button_class: Any) -> None:
     interaction = FakeInteraction()
-    target = generate_container("back", [])
-    button = ForwardButton(cast(BaseView, target))
-
-    await button.callback(as_interaction(interaction))
-
-    assert interaction.response.edits == [{"view": target}]
-
-
-async def test_back_button_swaps_view() -> None:
-    interaction = FakeInteraction()
-    target = generate_container("forward", [])
-    button = BackButton(cast(BaseView, target))
+    target = generate_container("target", [])
+    button = button_class(cast(BaseView, target))
 
     await button.callback(as_interaction(interaction))
 
@@ -160,7 +162,7 @@ async def test_confirm_view_invokes_cancel_callback() -> None:
     async def cancel(_interaction: discord.Interaction) -> None:
         calls.append("cancel")
 
-    view = ConfirmView("sure?", _noop, cancel_callback=cancel)
+    view = ConfirmView("sure?", noop, cancel_callback=cancel)
     button = _row(view).children[1]
 
     await button.callback(as_interaction(interaction))
@@ -170,7 +172,7 @@ async def test_confirm_view_invokes_cancel_callback() -> None:
 
 async def test_confirm_view_default_cancel_deletes_message() -> None:
     interaction = FakeInteraction()
-    view = ConfirmView("sure?", _noop)
+    view = ConfirmView("sure?", noop)
     button = _row(view).children[1]
 
     await button.callback(as_interaction(interaction))
@@ -180,7 +182,7 @@ async def test_confirm_view_default_cancel_deletes_message() -> None:
 
 
 async def test_confirm_view_custom_labels_and_timeout() -> None:
-    view = ConfirmView("sure?", _noop, confirm_label="Yes", cancel_label="No", timeout=10)
+    view = ConfirmView("sure?", noop, confirm_label="Yes", cancel_label="No", timeout=10)
 
     assert view.timeout == 10
     assert [button.label for button in _row(view).children] == ["Yes", "No"]

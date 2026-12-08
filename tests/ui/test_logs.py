@@ -127,6 +127,34 @@ def test_deleted_message_marks_uncached_content() -> None:
     assert "not cached" in (embed.description or "")
 
 
+def test_deleted_message_caps_the_attachment_list() -> None:
+    attachments = [SimpleNamespace(filename=f"att-{index}.txt") for index in range(12)]
+
+    embed, file = message_deleted_embed(_message(attachments=attachments))
+
+    description = embed.description or ""
+    assert file is None
+    assert "att-9.txt" in description
+    assert "att-10.txt" not in description
+    assert "… and 2 more" in description
+
+
+def test_deleted_message_reports_embeds_and_stickers() -> None:
+    embed, _file = message_deleted_embed(_message(embeds=[discord.Embed()], stickers=[SimpleNamespace(name="wave")]))
+
+    description = embed.description or ""
+    assert "**Embeds:** 1" in description
+    assert "**Stickers:** wave" in description
+
+
+def test_deleted_message_distinguishes_empty_from_uncached_content() -> None:
+    embed, file = message_deleted_embed(_message(content=""))
+
+    assert file is None
+    assert "No text content" in (embed.description or "")
+    assert "not cached" not in (embed.description or "")
+
+
 def test_deleted_message_neutralizes_inner_code_fences() -> None:
     embed, file = message_deleted_embed(_message(content="```md\ncode\n```"))
 
@@ -145,6 +173,14 @@ def test_edited_message_neutralizes_inner_code_fences() -> None:
     assert file is None
     neutral = Text.ZERO_WIDTH_SPACE
     assert f"`{neutral}`{neutral}`" in (embed.description or "")
+
+
+def test_edited_message_attaches_a_file_for_a_large_diff() -> None:
+    embed, file = message_edited_embed(_message(content="x" * 2000), _message(content="y" * 2000))
+
+    assert file is not None
+    assert file.filename == "edit-10.diff"
+    assert "Full diff attached" in (embed.description or "")
 
 
 def test_edited_message_shows_only_content_when_attachments_are_unchanged() -> None:
@@ -210,23 +246,15 @@ def _role(role_id: int, *, default: bool = False) -> Any:
     )
 
 
-def test_member_leave_shows_roles_without_everyone() -> None:
+@pytest.mark.parametrize("banned", [False, True])
+def test_member_left_embed_shows_roles_without_everyone(banned: bool) -> None:
     member = _member(roles=[_role(1, default=True), _role(7), _role(8)])
 
-    embed = member_left_embed(member, banned=False)
+    roles = _fields(member_left_embed(member, banned=banned))["Roles"]
 
-    roles = _fields(embed)["Roles"]
     assert "<@&7>" in roles
     assert "<@&8>" in roles
     assert "<@&1>" not in roles
-
-
-def test_member_ban_shows_roles() -> None:
-    member = _member(roles=[_role(1, default=True), _role(9)])
-
-    embed = member_left_embed(member, banned=True)
-
-    assert "<@&9>" in _fields(embed)["Roles"]
 
 
 def test_member_leave_role_list_is_capped() -> None:

@@ -5,80 +5,75 @@ from typing import Any, cast
 
 import discord
 import pytest
+from discord.ui import ActionRow, Select
 
 from songbird.db.models.management.bot_settings import BotStatus
 from songbird.ui.modals.bot_settings import ActivityModal
 from songbird.ui.views.bot_settings import BotSettingsView
-from tests.ui.fakes import FakeInteraction, as_interaction
+from tests.ui.fakes import FakeInteraction, as_interaction, container_of, noop
 
 pytestmark = pytest.mark.discord
 
 
-def _container(view: object) -> Any:
-    return cast(Any, view).children[0]
+def _status_select(view: BotSettingsView) -> Any:
+    return next(
+        item.children[0]
+        for item in container_of(view).items
+        if isinstance(item, ActionRow) and isinstance(item.children[0], Select)
+    )
 
 
-async def _noop(_interaction: discord.Interaction, _value: Any) -> None:
-    return None
+def _edit_button(view: BotSettingsView) -> Any:
+    return next(
+        item.children[0]
+        for item in container_of(view).items
+        if isinstance(item, ActionRow) and getattr(item.children[0], "label", None) == "Edit status message"
+    )
+
+
+def _content(view: BotSettingsView) -> list[str]:
+    return [getattr(item, "content", "") for item in container_of(view).items]
 
 
 def _view(status: BotStatus = BotStatus.ONLINE, activity: str | None = "Hello World") -> BotSettingsView:
-    return BotSettingsView(status, activity, _noop, _noop)
+    return BotSettingsView(status, activity, noop, noop)
 
 
 async def test_panel_shows_current_values() -> None:
-    items = _container(_view(BotStatus.IDLE, "Listening to rain")).items[2:]
+    view = _view(BotStatus.IDLE, "Listening to rain")
 
-    assert items[0].content == "**Status**"
-    options = items[1].children[0].options
-    assert [option.value for option in options] == ["online", "idle", "dnd", "invisible"]
-    assert [option.default for option in options] == [False, True, False, False]
-    assert items[2].content == "**Status Message**"
-    assert items[3].content == "-# Listening to rain"
-    assert items[4].children[0].label == "Edit status message"
+    assert "**Status**" in _content(view)
+    assert [option.value for option in _status_select(view).options] == ["online", "idle", "dnd", "invisible"]
+    assert [option.default for option in _status_select(view).options] == [False, True, False, False]
+    assert "**Status Message**" in _content(view)
+    assert "-# Listening to rain" in _content(view)
+    assert _edit_button(view).label == "Edit status message"
 
 
 async def test_panel_shows_no_message_state() -> None:
-    items = _container(_view(activity=None)).items[2:]
-
-    assert items[3].content == "-# No status message"
+    assert "-# No status message" in _content(_view(activity=None))
 
 
-async def test_status_select_reports_choice() -> None:
+@pytest.mark.parametrize("permitted", [True, False])
+async def test_status_select_reports_choice(permitted: bool) -> None:
     calls: list[BotStatus] = []
 
     async def on_change(_interaction: discord.Interaction, status: BotStatus) -> None:
         calls.append(status)
 
-    select = _container(BotSettingsView(BotStatus.ONLINE, "Hello World", on_change, _noop)).items[2:][1].children[0]
+    select = _status_select(BotSettingsView(BotStatus.ONLINE, "Hello World", on_change, noop))
     select._selected_values = ["dnd"]
     select._interaction = SimpleNamespace(data={"values": ["dnd"]})
 
-    await select.callback(as_interaction(FakeInteraction()))
+    await select.callback(as_interaction(FakeInteraction(permitted=permitted)))
 
-    assert calls == [BotStatus.DND]
-
-
-async def test_status_select_ignores_others() -> None:
-    calls: list[BotStatus] = []
-
-    async def on_change(_interaction: discord.Interaction, status: BotStatus) -> None:
-        calls.append(status)
-
-    select = _container(BotSettingsView(BotStatus.ONLINE, "Hello World", on_change, _noop)).items[2:][1].children[0]
-    select._selected_values = ["dnd"]
-    select._interaction = SimpleNamespace(data={"values": ["dnd"]})
-
-    await select.callback(as_interaction(FakeInteraction(permitted=False)))
-
-    assert calls == []
+    assert calls == ([BotStatus.DND] if permitted else [])
 
 
 async def test_edit_button_opens_modal_with_current_text() -> None:
     interaction = FakeInteraction()
-    button = _container(_view(activity="Current text")).items[2:][4].children[0]
 
-    await button.callback(as_interaction(interaction))
+    await _edit_button(_view(activity="Current text")).callback(as_interaction(interaction))
 
     modal = cast(ActivityModal, interaction.response.modals[0])
     assert modal.activity.value == "Current text"
@@ -86,9 +81,8 @@ async def test_edit_button_opens_modal_with_current_text() -> None:
 
 async def test_edit_button_ignores_others() -> None:
     interaction = FakeInteraction(permitted=False)
-    button = _container(_view()).items[2:][4].children[0]
 
-    await button.callback(as_interaction(interaction))
+    await _edit_button(_view()).callback(as_interaction(interaction))
 
     assert interaction.response.modals == []
 

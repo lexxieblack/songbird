@@ -1,9 +1,10 @@
-"""Minimal recording fake for discord.Interaction used by UI callback tests."""
+"""Recording fake for discord.Interaction, plus helpers for asserting on designer panels."""
 
 from types import SimpleNamespace
 from typing import Any, cast
 
 import discord
+from discord.ui import Section
 
 
 class FakeResponse:
@@ -82,3 +83,29 @@ class FakeInteraction:
 
 def as_interaction(fake: FakeInteraction) -> discord.Interaction:
     return cast(discord.Interaction, fake)
+
+
+def container_of(view: object) -> Any:
+    """The container every panel here puts first in its DesignerView."""
+    return cast(Any, view).children[0]
+
+
+def select_after(view: object, label: str) -> Any:
+    """The select in the row under a `**Label**` display."""
+    items = container_of(view).items
+    index = next(index for index, item in enumerate(items) if getattr(item, "content", "").startswith(f"**{label}**"))
+    return items[index + 1].children[0]
+
+
+def toggle_in(view: object, label: str) -> Any:
+    """The toggle button of the section titled `**Label**`."""
+    return next(
+        item.accessory
+        for item in container_of(view).items
+        if isinstance(item, Section) and getattr(item.items[0], "content", "").startswith(f"**{label}**")
+    )
+
+
+async def noop(*_args: Any) -> None:
+    """Callback stub for a panel that requires one but never calls it in the test."""
+    return None

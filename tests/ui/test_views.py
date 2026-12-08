@@ -12,12 +12,9 @@ from songbird.config import Settings, SupportLink
 from songbird.ui.views.about import AboutView
 from songbird.ui.views.support import SupportView
 from songbird.ui.views.translate import TranslateView
+from tests.ui.fakes import container_of
 
 pytestmark = pytest.mark.discord
-
-
-def _container(view: object) -> Any:
-    return cast(Any, view).children[0]
 
 
 def _bot(settings: Settings, *, user: bool = True, public: bool = True) -> SongbirdBot:
@@ -39,7 +36,7 @@ async def test_about_view_builds_container_and_links(settings: Settings) -> None
     view = AboutView(_bot(settings))
 
     assert len(view.children) == 1
-    container = _container(view)
+    container = container_of(view)
     assert len(container.items) == 7  # header, separator, section, pitch, love text, separator, button row
     assert any(__version__ in getattr(item, "content", "") for item in container.items)
     button_row = cast(ActionRow[Any], container.items[6])
@@ -52,7 +49,7 @@ async def test_about_view_builds_container_and_links(settings: Settings) -> None
 async def test_about_view_disables_install_for_private_bot(settings: Settings) -> None:
     view = AboutView(_bot(settings, public=False))
 
-    button_row = cast(ActionRow[Any], _container(view).items[6])
+    button_row = cast(ActionRow[Any], container_of(view).items[6])
     assert cast(Any, button_row.children[0]).disabled is True
 
 
@@ -63,7 +60,7 @@ async def test_about_view_enables_source_links(settings: Settings) -> None:
 
     view = AboutView(_bot(configured))
 
-    button_row = cast(ActionRow[Any], _container(view).items[6])
+    button_row = cast(ActionRow[Any], container_of(view).items[6])
     assert [cast(Any, button).disabled for button in button_row.children] == [False, False, False, False, False]
     assert cast(Any, button_row.children[1]).url == "https://github.com/example/songbird"
     assert cast(Any, button_row.children[2]).url == "https://github.com/example/songbird/issues"
@@ -88,6 +85,14 @@ async def test_about_view_adds_support_card_when_configured(settings: Settings) 
     ]
 
 
+async def test_support_view_without_links_says_so(settings: Settings) -> None:
+    view = SupportView(_bot(settings))
+
+    items = container_of(view).items
+    assert any(getattr(item, "content", "") == "-# No donation links are configured right now." for item in items)
+    assert not any(isinstance(item, ActionRow) for item in items)
+
+
 async def test_support_view_renders_banner_and_buttons(settings: Settings) -> None:
     configured = settings.model_copy(
         update={
@@ -102,7 +107,7 @@ async def test_support_view_renders_banner_and_buttons(settings: Settings) -> No
 
     view = SupportView(_bot(configured))
 
-    container = _container(view)
+    container = container_of(view)
     assert any(isinstance(item, MediaGallery) for item in container.items)
     support_row = cast(ActionRow[Any], container.items[-1])
     assert cast(Any, support_row.children[0]).url == "https://ko-fi.com/example"
@@ -111,7 +116,7 @@ async def test_support_view_renders_banner_and_buttons(settings: Settings) -> No
 async def test_translate_view_shows_heading_and_text() -> None:
     view = TranslateView("English", "Spanish", "Hola")
 
-    items = _container(view).items
+    items = container_of(view).items
     assert items[0].items[0].content == "## English > Spanish"
     assert items[2].content == "Hola"
 
@@ -125,6 +130,6 @@ async def test_translate_view_has_timeout() -> None:
 async def test_translate_view_truncates_long_text() -> None:
     view = TranslateView("English", "Spanish", "x" * 4500)
 
-    text = _container(view).items[2].content
+    text = container_of(view).items[2].content
     assert len(text) == 4000
     assert text.endswith("...")

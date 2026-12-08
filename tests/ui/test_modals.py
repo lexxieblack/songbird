@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
@@ -10,11 +10,12 @@ from discord.ui import Label
 
 from songbird.db.models.feedback.exceptions import NotForumChannel
 from songbird.models.image_translation import ImageTranslationError, ImageTranslationResult
+from songbird.models.translation import TranslationError
 from songbird.services.container import ServiceContainer
 from songbird.ui.modals.feedback import FeedbackModal
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
-from songbird.ui.views.translate import TranslateView
+from songbird.ui.views.translate import TranslateView, image_translation_reply
 from tests.ui.fakes import FakeInteraction, as_interaction
 
 pytestmark = pytest.mark.discord
@@ -133,7 +134,15 @@ async def test_file_modal_defaults_to_txt() -> None:
     assert file.filename == "file.txt"
 
 
-async def test_translate_modal_passes_trimmed_values() -> None:
+@pytest.mark.parametrize(
+    ("source", "target", "expected"),
+    [
+        (" English ", " Spanish ", ("Hello", "Spanish", "English")),
+        # Regression: InputText.value is None for an untouched optional field; `.strip()` raised AttributeError.
+        (None, None, ("Hello", "english", "auto")),
+    ],
+)
+async def test_translate_modal_normalises_languages(source: str | None, target: str | None, expected: tuple[str, str, str]) -> None:
     calls: list[tuple[str, str, str | None]] = []
 
     async def translate(text: str, target: str, source: str | None) -> tuple[str, str, str]:
@@ -141,39 +150,20 @@ async def test_translate_modal_passes_trimmed_values() -> None:
         return ("English", "Spanish", "Hola")
 
     modal = TranslateModal(translate)
-    modal.source_language.value = " English "
-    modal.target_language.value = " Spanish "
+    modal.source_language.value = source
+    modal.target_language.value = target
     modal.text.value = " Hello "
     interaction = FakeInteraction()
 
     await modal.callback(as_interaction(interaction))
 
-    assert calls == [("Hello", "Spanish", "English")]
+    assert calls == [expected]
     assert interaction.response.defer_calls == [{}]
-    view = interaction.followup.messages[0]["view"]
-    assert isinstance(view, TranslateView)
+    assert isinstance(interaction.followup.messages[0]["view"], TranslateView)
 
 
-async def test_translate_modal_defaults_blank_fields() -> None:
-    # Regression: InputText.value is None for an untouched optional field; `.strip()` raised AttributeError.
-    calls: list[tuple[str, str, str | None]] = []
-
-    async def translate(text: str, target: str, source: str | None) -> tuple[str, str, str]:
-        calls.append((text, target, source))
-        return ("English", "Spanish", "Hola")
-
-    modal = TranslateModal(translate)
-    modal.source_language.value = None
-    modal.target_language.value = None
-    modal.text.value = " Hello "
-    interaction = FakeInteraction()
-
-    await modal.callback(as_interaction(interaction))
-
-    assert calls == [("Hello", "english", "auto")]
-
-
-async def test_translate_message_modal_uses_message_content() -> None:
+@pytest.mark.parametrize(("target", "expected"), [(" German ", "German"), (None, "english")])
+async def test_translate_message_modal_normalises_target(target: str | None, expected: str) -> None:
     calls: list[tuple[str, str]] = []
 
     async def translate(text: str, target: str) -> tuple[str, str, str]:
@@ -181,30 +171,45 @@ async def test_translate_message_modal_uses_message_content() -> None:
         return ("English", "German", "Hallo")
 
     modal = TranslateMessageModal(_message("Hello"), translate)
-    modal.target_language.value = " German "
+    modal.target_language.value = target
     interaction = FakeInteraction()
 
     await modal.callback(as_interaction(interaction))
 
-    assert calls == [("Hello", "German")]
+    assert calls == [("Hello", expected)]
     assert interaction.response.defer_calls == [{}]
     assert isinstance(interaction.followup.messages[0]["view"], TranslateView)
 
 
-async def test_translate_message_modal_defaults_target_to_english() -> None:
-    calls: list[tuple[str, str]] = []
+async def test_translate_modal_reports_a_translation_error() -> None:
+    async def translate(_text: str, _target: str, _source: str | None) -> tuple[str, str, str]:
+        raise TranslationError("That language is not supported.")
 
-    async def translate(text: str, target: str) -> tuple[str, str, str]:
-        calls.append((text, target))
-        return ("German", "English", "Hello")
-
-    modal = TranslateMessageModal(_message("Hallo"), translate)
-    modal.target_language.value = None
+    modal = TranslateModal(translate)
+    modal.text.value = "Hello"
     interaction = FakeInteraction()
 
     await modal.callback(as_interaction(interaction))
 
-    assert calls == [("Hallo", "english")]
+    sent = interaction.followup.messages[0]
+    assert sent["args"] == ("That language is not supported.",)
+    assert sent["ephemeral"] is True
+    assert "view" not in sent
+
+
+async def test_translate_message_modal_reports_a_translation_error() -> None:
+    async def translate(_text: str, _target: str) -> tuple[str, str, str]:
+        raise TranslationError("That language is not supported.")
+
+    modal = TranslateMessageModal(_message("Hello"), translate)
+    interaction = FakeInteraction()
+
+    await modal.callback(as_interaction(interaction))
+
+    sent = interaction.followup.messages[0]
+    assert sent["args"] == ("That language is not supported.",)
+    assert sent["ephemeral"] is True
+    assert "view" not in sent
 
 
 async def test_translate_message_modal_rejects_empty_text() -> None:
@@ -232,16 +237,6 @@ async def test_modals_expose_expected_inputs() -> None:
         "Text to send",
         "File extension (e.g., txt, md, py)",
     ]
-
-
-async def test_translate_modal_title() -> None:
-    async def translate(_text: str, _target: str, _source: str | None) -> tuple[str, str, str]:
-        return ("a", "b", "c")
-
-    modal = TranslateModal(translate)
-
-    assert modal.title == "Translate Text"
-    assert len(modal.children) == 3
 
 
 async def test_translate_message_modal_translates_an_image() -> None:
@@ -333,3 +328,33 @@ async def test_translate_message_modal_reports_an_image_failure() -> None:
     sent = interaction.followup.messages[0]
     assert sent["content"] == "I could not find any text in that image."
     assert sent["ephemeral"] is True
+
+
+async def test_translate_message_modal_reports_a_download_failure() -> None:
+    async def translate(_text: str, _target: str) -> tuple[str, str, str]:
+        return ("English", "German", "Hallo")
+
+    attachment = SimpleNamespace(read=AsyncMock(side_effect=discord.HTTPException(MagicMock(), "boom")))
+    modal = TranslateMessageModal(
+        _message(""),
+        translate,
+        image_callback=AsyncMock(),
+        attachment=cast(discord.Attachment, attachment),
+    )
+    interaction = FakeInteraction()
+
+    await modal.callback(as_interaction(interaction))
+
+    sent = interaction.followup.messages[0]
+    assert sent["content"] == "I could not download that image."
+    assert sent["ephemeral"] is True
+    assert "file" not in sent
+
+
+def test_translated_jpeg_keeps_the_jpg_suffix() -> None:
+    caption, file = image_translation_reply(
+        ImageTranslationResult(image=b"\xff\xd8\xff\xe0", source_name="English", target_name="German")
+    )
+
+    assert caption == "**English > German**"
+    assert file.filename == "translated.jpg"

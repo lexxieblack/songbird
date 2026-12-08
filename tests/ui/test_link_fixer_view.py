@@ -8,6 +8,7 @@ import discord
 import pytest
 
 from songbird.ui.views.link_fixer import RestoreLinkView
+from tests.support.discord import make_message
 from tests.ui.fakes import FakeInteraction, as_interaction
 
 pytestmark = pytest.mark.discord
@@ -57,12 +58,15 @@ async def test_restore_deletes_fixed_messages() -> None:
 async def test_restore_suppresses_http_errors() -> None:
     original = _message(10)
     original.channel.fetch_message = AsyncMock(side_effect=discord.HTTPException(MagicMock(), "gone"))
-    view = RestoreLinkView(original, {10})
+    fixed = _message(11)
+    fixed.delete = AsyncMock()
+    view = RestoreLinkView(original, {10}, [fixed])
     interaction = FakeInteraction()
 
     await _restore_button(view).callback(as_interaction(interaction))
 
     assert interaction.response.defer_calls == [{}]
+    fixed.delete.assert_awaited_once()
 
 
 async def test_restore_works_without_interaction_metadata() -> None:
@@ -101,3 +105,15 @@ async def test_timeout_clears_items_and_releases_cache_entry() -> None:
 
     assert view.children == []
     assert cached == set()
+
+
+@pytest.mark.parametrize("failing", [False, True])
+async def test_timeout_detaches_the_button_from_the_message(failing: bool) -> None:
+    view = RestoreLinkView(_message(), {1})
+    error = discord.HTTPException(MagicMock(), "gone") if failing else None
+    edit = AsyncMock(side_effect=error)
+    view.message = make_message(edit=edit)
+
+    await view.on_timeout()
+
+    edit.assert_awaited_once_with(view=view)
