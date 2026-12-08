@@ -1,14 +1,70 @@
-from pydantic import BaseModel, Field, RootModel, field_validator
+import logging
+import re
+from string import Formatter
+from typing import Annotated, Self
+from urllib.parse import urlparse
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    RootModel,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict, TomlConfigSettingsSource
 
+_HTTP_SCHEMES = {"http", "https"}
+_OCR_LANGUAGES = re.compile(r"^[a-z]{3}(?:_[a-z]{3})?(?:\+[a-z]{3}(?:_[a-z]{3})?)*$")
 
-class PaginationSettings(BaseModel):
+
+def _blank_to_none(value: object) -> object:
+    if isinstance(value, str):
+        return value.strip() or None
+    return value
+
+
+def _require_http_url(value: str) -> str:
+    parsed = urlparse(value)
+    if parsed.scheme not in _HTTP_SCHEMES or not parsed.netloc:
+        raise ValueError("must be an absolute http(s) URL")
+    return value
+
+
+def _optional_http_url(value: str | None) -> str | None:
+    return None if value is None else _require_http_url(value)
+
+
+def _optional_source_url(value: str | None) -> str | None:
+    return None if value is None else _require_http_url(value.rstrip("/"))
+
+
+HttpUrlStr = Annotated[str, AfterValidator(_require_http_url)]
+OptionalHttpUrlStr = Annotated[str | None, BeforeValidator(_blank_to_none), AfterValidator(_optional_http_url)]
+SourceCodeUrl = Annotated[str | None, BeforeValidator(_blank_to_none), AfterValidator(_optional_source_url)]
+
+
+class _ConfigModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PaginationSettings(_ConfigModel):
     format: str = "{url}/{page}"
     per_page: int = Field(default=10, ge=1)
-    api: str | None = None
+    api: OptionalHttpUrlStr = None
+
+    @field_validator("format")
+    @classmethod
+    def _require_url_and_page(cls, value: str) -> str:
+        fields = [name for _, name, _, _ in Formatter().parse(value) if name is not None]
+        if len(fields) != 2 or set(fields) != {"url", "page"}:
+            raise ValueError("format must contain exactly {url} and {page}")
+        return value
 
 
-class _DomainMapping(BaseModel):
+class _DomainMapping(_ConfigModel):
     swap: str | None = None
     follow: bool | None = None
     clean: bool | None = None
@@ -17,25 +73,29 @@ class _DomainMapping(BaseModel):
     pagination: PaginationSettings | None = None
 
 
-class SupportLink(BaseModel):
-    label: str
-    url: str
+class SupportLink(_ConfigModel):
+    label: str = Field(min_length=1, max_length=80)
+    url: HttpUrlStr
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def _strip_label(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 _PRESENCE_STATUSES = {"online", "idle", "dnd", "invisible"}
 
 
-class BotSettings(BaseModel):
-    command_prefix: str = "/"
+class BotSettings(_ConfigModel):
     status: str = "online"
     activity: str | None = Field(default="Hello World", min_length=1, max_length=128)
     short_description: str = "Song So Mi, netrunner, ex-FIA — now taking calls wherever you are. She'll talk, translate, run the numbers, and scrub the trackers off your links. Ask her anything; she's heard worse."
     owner_id: int | None = None
     feedback_channel_id: int | None = None
-    source_code_url: str | None = None
-    help_banner_url: str | None = None
-    support_banner_url: str | None = None
-    support_links: list[SupportLink] = []
+    source_code_url: SourceCodeUrl = None
+    help_banner_url: OptionalHttpUrlStr = None
+    support_banner_url: OptionalHttpUrlStr = None
+    support_links: list[SupportLink] = Field(default_factory=list, max_length=5)
     debug_guild_id: int | None = None
     management_guild_id: int | None = None
 
@@ -75,12 +135,12 @@ class BotSettings(BaseModel):
         return None
 
 
-class BlackwallSettings(BaseModel):
-    image_url: str | None = None
-    warning_url: str | None = None
+class BlackwallSettings(_ConfigModel):
+    image_url: OptionalHttpUrlStr = None
+    warning_url: OptionalHttpUrlStr = None
 
 
-class DatabaseSettings(BaseModel):
+class DatabaseSettings(_ConfigModel):
     url: str
     pool_size: int = Field(default=5, ge=1)
     max_overflow: int = Field(default=10, ge=0)
@@ -97,13 +157,19 @@ class DatabaseSettings(BaseModel):
         return value
 
 
-class LLMRetrySettings(BaseModel):
-    max_attempts: int = 5
-    initial_delay: float = 1.0
-    max_delay: float = 60.0
+class LLMRetrySettings(_ConfigModel):
+    max_attempts: int = Field(default=5, ge=1)
+    initial_delay: float = Field(default=1.0, ge=0)
+    max_delay: float = Field(default=60.0, ge=0)
+
+    @model_validator(mode="after")
+    def _delays_in_order(self) -> Self:
+        if self.initial_delay > self.max_delay:
+            raise ValueError("initial_delay must not exceed max_delay")
+        return self
 
 
-class LLMSettings(BaseModel):
+class LLMSettings(_ConfigModel):
     model: str = "gemini-3.5-flash-lite"
     fallback_model: str = "gemma-4-31b-it"
     message_count: int = Field(default=30, ge=2)
@@ -113,7 +179,7 @@ class LLMSettings(BaseModel):
     reload_prompts: bool = False
     api_key: str
     retry: LLMRetrySettings = LLMRetrySettings()
-    export_cooldown_seconds: int = 7200
+    export_cooldown_seconds: int = Field(default=7200, ge=0)
 
     @field_validator("message_count")
     @classmethod
@@ -124,20 +190,27 @@ class LLMSettings(BaseModel):
         return value
 
 
-class WolframSettings(BaseModel):
+class WolframSettings(_ConfigModel):
     api_key: str
 
 
-class TranslationSettings(BaseModel):
+class TranslationSettings(_ConfigModel):
     api_key: str
-    image_cooldown_seconds: int = 30
-    max_image_bytes: int = 8 * 1024 * 1024
-    max_image_side: int = 2000
+    image_cooldown_seconds: int = Field(default=30, ge=0)
+    max_image_bytes: int = Field(default=8 * 1024 * 1024, ge=1)
+    max_image_side: int = Field(default=2000, ge=1)
     ocr_languages: str = "eng+swe+deu+fra+spa+por+ita+nld+pol+rus+jpn+chi_sim+chi_tra+kor"
     tesseract_binary: str = "tesseract"
 
+    @field_validator("ocr_languages")
+    @classmethod
+    def _validate_ocr_languages(cls, value: str) -> str:
+        if not _OCR_LANGUAGES.fullmatch(value):
+            raise ValueError("ocr_languages must be three-letter codes joined by +")
+        return value
 
-class GifSettings(BaseModel):
+
+class GifSettings(_ConfigModel):
     sources: list[str] = [
         "twitter.com",
         "x.com",
@@ -148,15 +221,21 @@ class GifSettings(BaseModel):
         "youtu.be",
         "reddit.com",
     ]
-    max_source_bytes: int = 100 * 1024 * 1024
-    max_output_bytes: int = 10 * 1024 * 1024
-    max_duration_seconds: int = 30
-    default_duration_seconds: int = 15
-    max_side: int = 480
-    fps: int = 15
-    cooldown_seconds: int = 30
-    ffmpeg_timeout_seconds: int = 120
+    max_source_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
+    max_output_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    max_duration_seconds: int = Field(default=30, ge=1)
+    default_duration_seconds: int = Field(default=15, ge=1)
+    max_side: int = Field(default=480, ge=16)
+    fps: int = Field(default=15, ge=1, le=60)
+    cooldown_seconds: int = Field(default=30, ge=0)
+    ffmpeg_timeout_seconds: int = Field(default=120, ge=1)
     cookies_file: str | None = None
+
+    @model_validator(mode="after")
+    def _default_duration_fits(self) -> Self:
+        if self.default_duration_seconds > self.max_duration_seconds:
+            raise ValueError("default_duration_seconds must not exceed max_duration_seconds")
+        return self
 
 
 class LinksSettings(RootModel[dict[str, _DomainMapping]]):
@@ -185,6 +264,16 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         env_nested_delimiter="__",
     )
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalise_log_level(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        level = value.strip().upper()
+        if level not in logging.getLevelNamesMapping():
+            raise ValueError(f"log_level must be one of {', '.join(sorted(logging.getLevelNamesMapping()))}")
+        return level
 
     @classmethod
     def settings_customise_sources(

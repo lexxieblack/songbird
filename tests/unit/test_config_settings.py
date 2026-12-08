@@ -34,7 +34,6 @@ def test_defaults() -> None:
     settings = _settings()
 
     assert settings.log_level == "INFO"
-    assert settings.bot.command_prefix == "/"
     assert settings.bot.status == "online"
     assert settings.bot.activity == "Hello World"
     assert settings.bot.owner_id is None
@@ -278,3 +277,142 @@ def test_privacy_and_terms_urls_absent_without_source() -> None:
     assert settings.bot.privacy_policy_url is None
     assert settings.bot.terms_of_service_url is None
     assert settings.bot.issues_url is None
+
+
+def test_unknown_nested_key_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        _settings(bot={"fallback_modle": "typo"})
+
+
+def test_unknown_link_key_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        _settings(links={"example.com": {"swapp": "fxtwitter.com"}})
+
+
+def test_unknown_top_level_key_is_still_ignored() -> None:
+    assert _settings(unknown_key="ignored").log_level == "INFO"
+
+
+def test_urls_must_be_absolute_http() -> None:
+    with pytest.raises(ValidationError):
+        _settings(bot={"source_code_url": "github.com/example/songbird"})
+    with pytest.raises(ValidationError):
+        _settings(blackwall={"image_url": "ftp://example.com/banner.png"})
+    with pytest.raises(ValidationError):
+        _settings(bot={"support_links": [{"label": "Ko-fi", "url": "ko-fi.com/example"}]})
+    with pytest.raises(ValidationError):
+        _settings(links={"example.com": {"pagination": {"api": "api.example.com"}}})
+
+
+def test_blank_optional_urls_become_none() -> None:
+    settings = _settings(
+        bot={"source_code_url": "  ", "help_banner_url": "", "support_banner_url": "   "},
+        blackwall={"image_url": "", "warning_url": " "},
+        links={"example.com": {"pagination": {"api": ""}}},
+    )
+
+    assert settings.bot.source_code_url is None
+    assert settings.bot.help_banner_url is None
+    assert settings.bot.support_banner_url is None
+    assert settings.blackwall.image_url is None
+    assert settings.blackwall.warning_url is None
+    pagination = settings.links.root["example.com"].pagination
+    assert pagination is not None
+    assert pagination.api is None
+
+
+def test_source_url_strips_trailing_slash() -> None:
+    settings = _settings(bot={"source_code_url": "https://github.com/example/songbird/"})
+
+    assert settings.bot.source_code_url == "https://github.com/example/songbird"
+    assert settings.bot.privacy_policy_url == "https://github.com/example/songbird/blob/main/PRIVACY.md"
+
+
+def test_required_support_link_url_rejects_blank() -> None:
+    with pytest.raises(ValidationError):
+        _settings(bot={"support_links": [{"label": "Ko-fi", "url": "   "}]})
+
+
+@pytest.mark.parametrize("fmt", ["{url}", "{url}/{section}", "{}", "{url}{page}{url}"])
+def test_pagination_format_requires_url_and_page(fmt: str) -> None:
+    with pytest.raises(ValidationError):
+        _settings(links={"example.com": {"pagination": {"format": fmt}}})
+
+
+def test_pagination_format_accepts_format_specs() -> None:
+    settings = _settings(links={"example.com": {"pagination": {"format": "{url}/p{page:02d}"}}})
+
+    mapping = settings.links.root["example.com"]
+    assert mapping.pagination is not None
+    assert mapping.pagination.format == "{url}/p{page:02d}"
+
+
+@pytest.mark.parametrize("value", ["eng,deu", "en", "eng++deu", "ENG+deu"])
+def test_ocr_languages_must_be_plus_joined_codes(value: str) -> None:
+    with pytest.raises(ValidationError):
+        _settings(translation={"api_key": "init-translation", "ocr_languages": value})
+
+
+def test_ocr_languages_accepts_underscore_variants() -> None:
+    settings = _settings(translation={"api_key": "init-translation", "ocr_languages": "eng+chi_sim+chi_tra"})
+
+    assert settings.translation.ocr_languages == "eng+chi_sim+chi_tra"
+
+
+def test_log_level_is_normalised_and_validated() -> None:
+    assert _settings(log_level=" debug ").log_level == "DEBUG"
+
+    with pytest.raises(ValidationError):
+        _settings(log_level="verbose")
+
+
+def test_retry_bounds_and_ordering() -> None:
+    with pytest.raises(ValidationError):
+        _settings(llm={"api_key": "init-llm", "retry": {"max_attempts": 0}})
+    with pytest.raises(ValidationError):
+        _settings(llm={"api_key": "init-llm", "retry": {"initial_delay": 10, "max_delay": 5}})
+
+    settings = _settings(llm={"api_key": "init-llm", "retry": {"initial_delay": 2, "max_delay": 2}})
+    assert settings.llm.retry.initial_delay == 2
+
+
+def test_numeric_bounds_are_enforced() -> None:
+    with pytest.raises(ValidationError):
+        _settings(llm={"api_key": "init-llm", "export_cooldown_seconds": -1})
+    with pytest.raises(ValidationError):
+        _settings(translation={"api_key": "init-translation", "max_image_bytes": 0})
+    with pytest.raises(ValidationError):
+        _settings(gif={"cooldown_seconds": -1})
+    with pytest.raises(ValidationError):
+        _settings(gif={"max_side": 15})
+    with pytest.raises(ValidationError):
+        _settings(gif={"fps": 61})
+
+
+def test_gif_default_duration_cannot_exceed_max() -> None:
+    with pytest.raises(ValidationError):
+        _settings(gif={"default_duration_seconds": 31, "max_duration_seconds": 30})
+
+
+def test_gif_upper_bounds_are_accepted() -> None:
+    settings = _settings(gif={"max_side": 16, "fps": 60})
+
+    assert settings.gif.max_side == 16
+    assert settings.gif.fps == 60
+
+
+def test_support_link_label_is_trimmed_and_bounded() -> None:
+    settings = _settings(bot={"support_links": [{"label": "  Ko-fi  ", "url": "https://ko-fi.com/example"}]})
+    assert settings.bot.support_links[0].label == "Ko-fi"
+
+    with pytest.raises(ValidationError):
+        _settings(bot={"support_links": [{"label": "   ", "url": "https://ko-fi.com/example"}]})
+    with pytest.raises(ValidationError):
+        _settings(bot={"support_links": [{"label": "x" * 81, "url": "https://ko-fi.com/example"}]})
+
+
+def test_support_links_are_capped_at_five() -> None:
+    links = [{"label": f"Link {index}", "url": "https://example.com"} for index in range(6)]
+
+    with pytest.raises(ValidationError):
+        _settings(bot={"support_links": links})
