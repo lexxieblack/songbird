@@ -110,6 +110,7 @@ async def test_thread_send_failure_is_reported(
     db: Database, monkeypatch: pytest.MonkeyPatch, fake_bot: Any, settings: Settings
 ) -> None:
     await _seed_user(db)
+    settings.bot.feedback_channel_id = 500
     thread = _thread()
     thread.send.side_effect = discord.Forbidden(cast(Any, SimpleNamespace(status=403, reason="Forbidden")), "no access")
     async with db.session() as repos:
@@ -152,6 +153,30 @@ async def test_created_thread_missing_from_cache_skips_send(
     assert stored is not None
     assert stored.thread_id == 9001
     assert forum.create_thread.await_count == 1
+
+
+async def test_create_thread_permission_failure_returns_false(
+    db: Database, monkeypatch: pytest.MonkeyPatch, fake_bot: Any, settings: Settings
+) -> None:
+    settings.bot.feedback_channel_id = 500
+    forum = _forum()
+    forum.create_thread = AsyncMock(
+        side_effect=discord.Forbidden(cast(Any, SimpleNamespace(status=403, reason="Forbidden")), "no access")
+    )
+    monkeypatch.setattr(fake_bot, "get_channel", lambda channel_id: forum if channel_id == 500 else None)
+
+    assert await _service(db, settings).send(fake_bot, user_id=1, user_name="alice", message="hello") is False
+
+
+async def test_unexpected_create_thread_error_returns_false(
+    db: Database, monkeypatch: pytest.MonkeyPatch, fake_bot: Any, settings: Settings
+) -> None:
+    settings.bot.feedback_channel_id = 500
+    forum = _forum()
+    forum.create_thread = AsyncMock(side_effect=RuntimeError("boom"))
+    monkeypatch.setattr(fake_bot, "get_channel", lambda channel_id: forum if channel_id == 500 else None)
+
+    assert await _service(db, settings).send(fake_bot, user_id=1, user_name="alice", message="hello") is False
 
 
 async def test_missing_forum_channel_raises(

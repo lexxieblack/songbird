@@ -56,12 +56,7 @@ class LinkFixerService:
 
     async def _fix_url(self, url: str) -> list[str]:
         domain = domain_of(url)
-        rules = self.domain_mapping.root.get(domain)
-        if not rules:
-            if not self._wildcard_exists():
-                return [url]
-            rules = self.domain_mapping.root.get("*")
-
+        rules = self.domain_mapping.root.get(domain) or self.domain_mapping.root.get("*")
         if not rules:
             return [url]
 
@@ -137,6 +132,3 @@ class LinkFixerService:
         )
 
         return cleaned_url
-
-    def _wildcard_exists(self) -> bool:
-        return self.domain_mapping.root.get("*") is not None

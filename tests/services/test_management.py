@@ -119,6 +119,36 @@ async def test_duplicate_guild_ban_raises(db: Database) -> None:
         await service.ban_guild(actor_id=999, guild_id=1)
 
 
+async def test_erase_user_deletes_the_user_and_roles(db: Database, public_session: AsyncSession) -> None:
+    await _seed(public_session)
+    await GuildMemberRolesRepository(public_session).record(1, 1, (5,))
+    await public_session.commit()
+    service = ManagementService(db)
+
+    assert await service.erase_user(1) is True
+
+    async with db.session() as repos:
+        assert await repos.users.find(1) is None
+        assert await repos.guild_member_roles.count_for_guild(1) == 0
+
+    assert await service.erase_user(1) is False
+
+
+async def test_unban_clears_the_cached_ban(db: Database) -> None:
+    service = ManagementService(db)
+    await service.ban_user(actor_id=999, user_id=1)
+    assert await service.is_user_banned(1) is True
+
+    await service.unban_user(actor_id=999, user_id=1)
+    assert await service.is_user_banned(1) is False
+
+    await service.ban_guild(actor_id=999, guild_id=10)
+    assert await service.is_guild_banned(10) is True
+
+    await service.unban_guild(actor_id=999, guild_id=10)
+    assert await service.is_guild_banned(10) is False
+
+
 async def test_caches_and_lists(db: Database, public_session: AsyncSession) -> None:
     service = ManagementService(db)
     assert await service.is_user_banned(1) is False

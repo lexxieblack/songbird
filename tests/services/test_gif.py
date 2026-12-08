@@ -1,3 +1,4 @@
+import asyncio
 import shutil
 import subprocess
 from pathlib import Path
@@ -61,6 +62,60 @@ async def test_from_link_rejects_a_non_http_link(service: GifService) -> None:
         await service.from_link("not a link", 0, 5, 10_000)
 
 
+class _FakeProcess:
+    def __init__(self, *, returncode: int | None = 0, stderr: bytes = b"", hangs: bool = False) -> None:
+        self.returncode = returncode
+        self._stderr = stderr
+        self._hangs = hangs
+        self.killed = False
+
+    async def communicate(self) -> tuple[bytes, bytes]:
+        if self._hangs:
+            await asyncio.sleep(3600)
+        return b"", self._stderr
+
+    async def wait(self) -> int:
+        return self.returncode or 0
+
+    def kill(self) -> None:
+        self.killed = True
+
+
+async def test_ffmpeg_timeout_raises_gif_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    process = _FakeProcess(returncode=None, hangs=True)
+
+    async def fake_exec(*_args: object, **_kwargs: object) -> _FakeProcess:
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    service = GifService(GifSettings(ffmpeg_timeout_seconds=1))
+
+    with pytest.raises(GifError, match="took too long"):
+        await service._run_ffmpeg(tmp_path / "in", tmp_path / "out", 0, 1, 480, 15)
+
+    assert process.killed is True
+
+
+@pytest.mark.parametrize(("still", "kind"), [(False, "video"), (True, "image")])
+async def test_ffmpeg_failure_raises_gif_error(
+    service: GifService,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    still: bool,
+    kind: str,
+) -> None:
+    async def fake_exec(*_args: object, **_kwargs: object) -> _FakeProcess:
+        return _FakeProcess(returncode=1, stderr=b"bad input")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+
+    with pytest.raises(GifError, match=f"couldn't convert that {kind}"):
+        await service._run_ffmpeg(tmp_path / "in", tmp_path / "out", 0, 1, 480, 15, still=still)
+
+
 async def test_from_link_asks_ytdlp_for_only_the_window(
     service: GifService,
     monkeypatch: pytest.MonkeyPatch,
@@ -110,6 +165,17 @@ async def test_from_link_maps_a_download_error(
     _fake_ytdlp(monkeypatch, error=RuntimeError("max-filesize"))
 
     with pytest.raises(GifError, match="larger than the limit"):
+        await service.from_link("https://tiktok.com/@a/video/1", 0, 5, 10_000)
+
+
+async def test_from_link_maps_a_generic_download_error(
+    service: GifService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gif_module, "domain_of", lambda _url: "tiktok.com")
+    _fake_ytdlp(monkeypatch, error=RuntimeError("HTTP Error 404"))
+
+    with pytest.raises(GifError, match="couldn't fetch"):
         await service.from_link("https://tiktok.com/@a/video/1", 0, 5, 10_000)
 
 

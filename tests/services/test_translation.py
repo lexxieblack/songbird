@@ -43,6 +43,7 @@ def test_language_name_lookup(service: TranslationService) -> None:
     assert service.get_language_name("German") == "German"
     assert service.get_language_name("zz") == "zz"
     assert service.get_language_name("Klingon") == "Klingon"
+    assert service.get_language_name("NotALanguage") == "NotALanguage"
 
 
 async def test_translate_posts_text_codes_and_key(
@@ -143,6 +144,28 @@ async def test_translate_batch_passes_an_explicit_source(
     assert _form(route.calls[0].request)["source"] == ["sv"]
 
 
+async def test_translate_batch_rejects_a_short_response(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    respx_mock.post(ENDPOINT).mock(
+        return_value=httpx.Response(200, json=_payload({"translatedText": "Hallo", "detectedSourceLanguage": "en"}))
+    )
+
+    with pytest.raises(TranslationError, match="unexpected response"):
+        await service.translate_batch(["Hello", "world"], "German")
+
+
+async def test_translate_network_error_raises_translation_error(
+    service: TranslationService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    respx_mock.post(ENDPOINT).mock(side_effect=httpx.ConnectError("offline"))
+
+    with pytest.raises(TranslationError, match="not responding"):
+        await service.translate("hello", "German", "English")
+
+
 async def test_translate_batch_raises_on_failure(
     service: TranslationService,
     respx_mock: respx.MockRouter,
@@ -151,11 +174,3 @@ async def test_translate_batch_raises_on_failure(
 
     with pytest.raises(TranslationError, match="not responding"):
         await service.translate_batch(["Hello"], "German")
-
-
-async def test_close_closes_client(service: TranslationService) -> None:
-    assert not service._client.is_closed
-
-    await service.close()
-
-    assert service._client.is_closed

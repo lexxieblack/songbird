@@ -31,6 +31,8 @@ class FakeMemory:
     async def update(self, memory_id: int, _user_id: int, content: str) -> Any:
         for item in self.items:
             if item.id == memory_id:
+                if any(other.id != memory_id and other.content.lower() == content.lower() for other in self.items):
+                    raise MemoryDuplicateError()
                 item.content = content
                 return item
         raise MemoryNotFoundError()
@@ -69,13 +71,22 @@ async def test_save_memory_blocks_at_the_cap() -> None:
 
 async def test_duplicate_and_missing_update_are_reported() -> None:
     memory = FakeMemory()
-    toolset = MemoryToolset(memory, 1)  # type: ignore[arg-type]
-    await toolset.execute("save_memory", {"content": "likes tea"})
+    await MemoryToolset(memory, 1).execute("save_memory", {"content": "likes tea"})  # type: ignore[arg-type]
+    await MemoryToolset(memory, 1).execute("save_memory", {"content": "likes coffee"})  # type: ignore[arg-type]
 
     update = MemoryToolset(memory, 1)  # type: ignore[arg-type]
     assert (await update.execute("update_memory", {"memory_id": 99, "content": "x"}))["error"] == "not_found"
-    assert (await update.execute("update_memory", {"memory_id": 1, "content": "likes coffee"}))["status"] == "updated"
+    assert (await update.execute("update_memory", {"memory_id": 2, "content": "LIKES TEA"}))["error"] == "duplicate"
+    assert (await update.execute("update_memory", {"memory_id": 1, "content": "likes matcha"}))["status"] == "updated"
     assert update.last_write == (1, MemoryAction.UPDATED)
+
+
+async def test_update_memory_with_a_non_integer_id_is_reported() -> None:
+    toolset = MemoryToolset(FakeMemory(), 1)  # type: ignore[arg-type]
+
+    result = await toolset.execute("update_memory", {"memory_id": "abc", "content": "x"})
+
+    assert result["error"] == "invalid_id"
 
 
 async def test_invalid_content_is_reported() -> None:

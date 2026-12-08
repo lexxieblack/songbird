@@ -61,8 +61,8 @@ class FeedbackService:
 
     async def _create_thread(self, bot: Bot, user_id: int, user_name: str) -> int:
         channel_id = self.thread_channel_id
-        if channel_id is None:
-            return 0
+        # send() returns early when no channel is configured, so this is never None here.
+        assert channel_id is not None
 
         feedback_channel = bot.get_channel(channel_id)
         if not feedback_channel:

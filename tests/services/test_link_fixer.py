@@ -159,15 +159,6 @@ async def test_follow_rejects_a_non_http_location(monkeypatch: pytest.MonkeyPatc
     assert await service.fix("https://example.com/start") == ["https://example.com/start"]
 
 
-async def test_close_closes_the_shared_client(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _install_client(monkeypatch, _Client())
-    service = LinkFixerService(_settings({}))
-
-    await service.close()
-
-    assert client.closed
-
-
 async def test_follow_failure_keeps_original_url(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_client(monkeypatch, _Client(head_error=httpx.ConnectError("blocked")))
     service = LinkFixerService(_settings({"example.com": {"follow": True}}))

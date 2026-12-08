@@ -1,14 +1,15 @@
 """Integration tests for the chat service."""
 
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
 from songbird.config import Settings
 from songbird.db.models.chat.conversation import ConversationScope
-from songbird.db.models.chat.exceptions import ChatUnavailableError, EmptyMessageError
+from songbird.db.models.chat.exceptions import ChatSaveError, ChatUnavailableError, EmptyMessageError
 from songbird.db.models.chat.message import MessageRole
 from songbird.db.models.registry.user_settings import UpdateUserSettings
+from songbird.db.repositories.chat.message import MessageRepository
 from songbird.db.session import Database
 from songbird.models.conversation import ChatSource, ConversationContext
 from songbird.services.chat import ChatService
@@ -168,6 +169,24 @@ async def test_history_clear_and_delete_last(db: Database, settings: Settings) -
     assert [message.content for message in await service.history(user_id=1)] == ["m1", "r1"]
     assert await service.clear(user_id=1) == 2
     assert await service.history(user_id=1) == []
+
+
+async def test_save_failure_raises_chat_save_error(db: Database, monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
+    async def _boom(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(MessageRepository, "create", _boom)
+    service = _service(db, FakeLLMService("hello"), settings)
+
+    with pytest.raises(ChatSaveError):
+        await service.reply(context=DM_CONTEXT, message="hi")
+
+
+async def test_clear_and_delete_last_without_a_conversation(db: Database, settings: Settings) -> None:
+    service = _service(db, FakeLLMService(), settings)
+
+    assert await service.clear(user_id=99) == 0
+    assert await service.delete_last(user_id=99) is False
 
 
 async def test_memory_is_injected_for_the_user_conversation(db: Database, settings: Settings) -> None:

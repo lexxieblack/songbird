@@ -70,7 +70,9 @@ class ConversationRepository:
                     owner_column: owner_id,
                 }
             )
-            .on_conflict_do_nothing(index_elements=[owner_column], index_where=conversation_table.c.scope == scope.value)
+            # No conflict target: the partial unique index's WHERE predicate is a bind parameter,
+            # which Postgres cannot match once psycopg prepares the statement and plans it generically.
+            .on_conflict_do_nothing()
             .returning(conversation_table)
         )
         result = await self.session.execute(stmt)

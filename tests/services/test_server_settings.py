@@ -105,6 +105,13 @@ async def test_update_roles_and_clear_deleted_role(db: Database, public_session:
     assert await service.clear_role(1, 7) is None
 
 
+async def test_clear_log_channel_without_a_logging_row_is_none(db: Database, public_session: AsyncSession) -> None:
+    await _seed(public_session)
+    service = ServerSettingsService(db)
+
+    assert await service.clear_log_channel(1, 99) is None
+
+
 async def test_clear_unrelated_channel_is_a_noop(db: Database, public_session: AsyncSession) -> None:
     await _seed(public_session)
     service = ServerSettingsService(db)

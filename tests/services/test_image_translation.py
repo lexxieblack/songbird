@@ -188,6 +188,28 @@ async def test_translate_url_rejects_non_image_content(
         await instance.translate_url(URL, "german")
 
 
+async def test_translate_url_reports_a_failed_download(
+    service: tuple[ImageTranslationService, FakeTranslation],
+    respx_mock: respx.MockRouter,
+) -> None:
+    instance, _ = service
+    respx_mock.get(URL).mock(return_value=httpx.Response(404))
+
+    with pytest.raises(ImageTranslationError, match="could not download"):
+        await instance.translate_url(URL, "german")
+
+
+async def test_translate_url_reports_a_network_error(
+    service: tuple[ImageTranslationService, FakeTranslation],
+    respx_mock: respx.MockRouter,
+) -> None:
+    instance, _ = service
+    respx_mock.get(URL).mock(side_effect=httpx.ConnectError("offline"))
+
+    with pytest.raises(ImageTranslationError, match="could not download"):
+        await instance.translate_url(URL, "german")
+
+
 async def test_translate_url_rejects_an_oversized_download(respx_mock: respx.MockRouter) -> None:
     instance = ImageTranslationService(
         cast(Any, FakeTranslation()),

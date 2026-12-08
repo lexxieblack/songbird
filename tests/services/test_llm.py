@@ -9,8 +9,6 @@ from songbird.config import Settings
 from songbird.models.llm import LLMContextMessage, LLMRequest
 from songbird.services.llm import LLMService
 
-Handler = Any
-
 
 def _message(role: str, content: str) -> LLMContextMessage:
     return LLMContextMessage(role=role, content=content)
@@ -161,16 +159,27 @@ def _raise(error: Exception) -> Any:
 
 
 class _Toolset:
-    def __init__(self) -> None:
+    def __init__(self, error: Exception | None = None) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.error = error
 
     @property
     def declarations(self) -> list[Any]:
         return [FunctionDeclaration(name="save_memory", description="save")]
 
     async def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if self.error is not None:
+            raise self.error
         self.calls.append((name, args))
         return {"status": "saved", "id": 1}
+
+
+def _tool_response(index: int) -> SimpleNamespace:
+    return SimpleNamespace(
+        function_calls=[SimpleNamespace(name="save_memory", args={"content": f"fact {index}"}, id=f"call-{index}")],
+        candidates=[SimpleNamespace(content=Content(role="model", parts=[Part(text="")]))],
+        text=None,
+    )
 
 
 async def test_tool_call_runs_and_feeds_the_result_back(settings: Settings) -> None:
@@ -202,17 +211,10 @@ async def test_tool_call_runs_and_feeds_the_result_back(settings: Settings) -> N
 
 
 async def test_third_round_tool_call_is_executed_before_the_final_answer(settings: Settings) -> None:
-    def tool_round(index: int) -> SimpleNamespace:
-        return SimpleNamespace(
-            function_calls=[SimpleNamespace(name="save_memory", args={"content": f"fact {index}"}, id=f"call-{index}")],
-            candidates=[SimpleNamespace(content=Content(role="model", parts=[Part(text="")]))],
-            text=None,
-        )
-
     responses = [
-        tool_round(1),
-        tool_round(2),
-        tool_round(3),
+        _tool_response(1),
+        _tool_response(2),
+        _tool_response(3),
         SimpleNamespace(function_calls=None, candidates=[], text="done"),
     ]
     seen: list[dict[str, Any]] = []
@@ -228,6 +230,52 @@ async def test_third_round_tool_call_is_executed_before_the_final_answer(setting
 
     assert [args["content"] for _name, args in toolset.calls] == ["fact 1", "fact 2", "fact 3"]
     assert len(seen) == 4
+
+
+async def test_tool_exception_is_fed_back_to_the_model(settings: Settings) -> None:
+    responses = [
+        _tool_response(1),
+        SimpleNamespace(function_calls=None, candidates=[], text="recovered"),
+    ]
+    seen: list[dict[str, Any]] = []
+
+    def handler(**kwargs: Any) -> SimpleNamespace:
+        seen.append(kwargs)
+        return responses.pop(0)
+
+    toolset = _Toolset(error=RuntimeError("memory down"))
+    service = _service(settings, handler)
+
+    assert (await service.call(LLMRequest(user_prompt="hi"), toolset=toolset)).text == "recovered"
+
+    function_response = seen[1]["contents"][-1].parts[0].function_response
+    assert function_response.response == {"error": "tool_failed", "message": "memory down"}
+
+
+async def test_tool_loop_stops_after_three_rounds(settings: Settings) -> None:
+    responses = [
+        _tool_response(1),
+        _tool_response(2),
+        _tool_response(3),
+        SimpleNamespace(
+            function_calls=[SimpleNamespace(name="save_memory", args={"content": "four"}, id="call-4")],
+            candidates=[SimpleNamespace(content=Content(role="model", parts=[Part(text="")]))],
+            text="limit reached",
+        ),
+    ]
+    seen: list[dict[str, Any]] = []
+
+    def handler(**kwargs: Any) -> SimpleNamespace:
+        seen.append(kwargs)
+        return responses.pop(0)
+
+    toolset = _Toolset()
+    service = _service(settings, handler)
+
+    assert (await service.call(LLMRequest(user_prompt="hi"), toolset=toolset)).text == "limit reached"
+
+    assert len(seen) == 4
+    assert [args["content"] for _name, args in toolset.calls] == ["fact 1", "fact 2", "fact 3"]
 
 
 async def test_search_plus_tools_retries_without_search(settings: Settings) -> None:

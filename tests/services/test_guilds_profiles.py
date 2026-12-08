@@ -7,7 +7,7 @@ from songbird.db.models.chat.user_memory import MemorySource
 from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.db.session import Database
 from songbird.services.guilds import GuildService
-from songbird.services.memory import MEMORY_LIMIT, MemoryService
+from songbird.services.memory import MEMORY_LIMIT, MEMORY_MAX_CHARS, MemoryService
 from songbird.services.user_settings import UserSettingsService
 
 pytestmark = pytest.mark.db
@@ -86,6 +86,12 @@ async def test_memory_rejects_duplicates_and_respects_the_cap(db: Database) -> N
 
     with pytest.raises(MemoryLimitError):
         await service.create(1, "one too many")
+
+
+@pytest.mark.parametrize("content", ["", "   ", "x" * (MEMORY_MAX_CHARS + 1)])
+async def test_memory_create_rejects_invalid_content(db: Database, content: str) -> None:
+    with pytest.raises(ValueError, match=f"1-{MEMORY_MAX_CHARS}"):
+        await MemoryService(db).create(1, content)
 
 
 async def test_memory_prompt_block_contains_ids_and_count(db: Database) -> None:
