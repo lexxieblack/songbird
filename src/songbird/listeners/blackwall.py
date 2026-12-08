@@ -68,8 +68,17 @@ def load_blackwall_listener(bot: SongbirdBot) -> None:
                     "Blackwall: failed to record punishment", guild_id=guild_id, user_id=author.id, username=author.name
                 )
 
-        with contextlib.suppress(discord.HTTPException):
-            await message.delete()
+        with contextlib.suppress(discord.NotFound):
+            try:
+                await message.delete()
+            except discord.HTTPException:
+                logger.exception(
+                    "Blackwall: failed to delete the triggering message",
+                    guild_id=guild_id,
+                    channel_id=channel_id,
+                    user_id=author.id,
+                    username=author.name,
+                )
 
     @bot.listen()
     async def on_guild_channel_delete(channel: discord.abc.GuildChannel) -> None:

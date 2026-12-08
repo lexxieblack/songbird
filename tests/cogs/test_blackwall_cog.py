@@ -187,7 +187,9 @@ async def test_change_channel_persists_selected_channel(
 
     guild = cast(Any, make_guild())
     channel = cast(Any, make_channel())
-    channel.permissions_for.return_value = SimpleNamespace(view_channel=True, send_messages=True, ban_members=True)
+    channel.permissions_for.return_value = SimpleNamespace(
+        view_channel=True, send_messages=True, ban_members=True, manage_messages=True
+    )
     guild.get_channel.return_value = channel
     guild.me = make_member()
 
@@ -225,7 +227,9 @@ async def test_change_channel_rejects_missing_permissions(
 
     guild = cast(Any, make_guild())
     channel = cast(Any, make_channel())
-    channel.permissions_for.return_value = SimpleNamespace(view_channel=True, send_messages=False, ban_members=True)
+    channel.permissions_for.return_value = SimpleNamespace(
+        view_channel=True, send_messages=False, ban_members=True, manage_messages=True
+    )
     guild.get_channel.return_value = channel
     guild.me = make_member()
 
@@ -240,6 +244,47 @@ async def test_change_channel_rejects_missing_permissions(
     service.update.assert_not_awaited()
     interaction.followup.send.assert_awaited_once()
     interaction.edit_original_response.assert_awaited_once()
+
+
+async def test_change_channel_rejects_missing_manage_messages(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: BlackwallCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = _service(_config(channel_id=None))
+    _services(fake_bot).blackwall = service
+    _admin_ctx(fake_ctx)
+
+    captured: list[tuple[Any, ...]] = []
+
+    def capture(*args: Any, **_kwargs: Any) -> object:
+        captured.append(args)
+        return object()
+
+    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
+
+    await invoke(cog, "blackwall", fake_ctx)
+
+    guild = cast(Any, make_guild())
+    channel = cast(Any, make_channel())
+    channel.permissions_for.return_value = SimpleNamespace(
+        view_channel=True, send_messages=True, ban_members=True, manage_messages=False
+    )
+    guild.get_channel.return_value = channel
+    guild.me = make_member()
+
+    interaction = SimpleNamespace(
+        guild=guild,
+        response=SimpleNamespace(defer=AsyncMock()),
+        followup=SimpleNamespace(send=AsyncMock()),
+        edit_original_response=AsyncMock(),
+    )
+    await captured[0][2].on_change_channel(interaction, 10)
+
+    service.update.assert_not_awaited()
+    assert interaction.followup.send.await_args is not None
+    assert "Manage Messages" in interaction.followup.send.await_args.args[0]
 
 
 async def test_change_punishment_persists_and_rerenders(

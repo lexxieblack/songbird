@@ -68,7 +68,7 @@ class BlackwallCog(BaseCog):
                     await interaction.followup.send("Could not determine the guild.", ephemeral=True)
                     return
                 if error := self._missing_channel_permissions(
-                    interaction.guild, channel_id, ["view_channel", "send_messages", "ban_members"]
+                    interaction.guild, channel_id, ["view_channel", "send_messages", "ban_members", "manage_messages"]
                 ):
                     await interaction.followup.send(error, ephemeral=True)
                     await interaction.edit_original_response(view=await _render(blackwall))
