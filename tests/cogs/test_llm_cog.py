@@ -202,6 +202,22 @@ async def test_quickchat_sends_answer(
     assert send.await_args.args[0] == "42"
 
 
+async def test_quickchat_with_no_answer_sends_a_fallback_error(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeQuickchat("")
+    monkeypatch.setattr(cog, "quickchat_handler", handler)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "quickchat", fake_ctx, question="meaning")
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "I couldn't come up with an answer. Try again."
+    assert ctx.last_ephemeral is False
+
+
 async def test_quickchat_attaches_source_buttons(
     monkeypatch: pytest.MonkeyPatch,
     cog: LLMCog,

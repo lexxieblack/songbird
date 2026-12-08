@@ -100,6 +100,9 @@ class LLMCog(BaseCog):
         try:
             result = await self.quickchat_handler.generate(question)
             text = result.text if result is not None else ""
+            if not text.strip():
+                await self.send_error(ctx, "I couldn't come up with an answer. Try again.", ephemeral=False)
+                return
             sources = await self._resolve_sources(result.sources) if result is not None and result.sources else []
             view = SourceLinksView(sources) if sources else None
             await send_messages(ctx.followup, text, view=view)
