@@ -190,6 +190,10 @@ class FakeBot:
     def get_channel(self, _channel_id: int) -> None:
         return None
 
+    async def fetch_channel(self, _channel_id: int) -> discord.abc.GuildChannel:
+        response = cast(Any, SimpleNamespace(status=404, reason="Not Found"))
+        raise discord.NotFound(response, "unknown channel")
+
     def get_guild(self, _guild_id: int) -> object:
         return SimpleNamespace()
 

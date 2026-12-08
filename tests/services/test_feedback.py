@@ -25,6 +25,7 @@ def _forum() -> Any:
 def _thread(thread_id: int = 9001) -> Any:
     thread = MagicMock(spec=discord.Thread)
     thread.id = thread_id
+    thread.archived = False
     thread.send = AsyncMock()
     return thread
 
@@ -59,6 +60,50 @@ async def test_existing_thread_receives_message(
     assert thread.send.await_args is not None
     assert thread.send.await_args.args == ("hello",)
     assert thread.send.await_args.kwargs["allowed_mentions"].everyone is False
+
+
+async def test_archived_thread_is_fetched_and_unarchived(
+    db: Database, monkeypatch: pytest.MonkeyPatch, fake_bot: Any, settings: Settings
+) -> None:
+    await _seed_user(db)
+    settings.bot.feedback_channel_id = 500
+    thread = _thread()
+    thread.archived = True
+    thread.edit = AsyncMock(return_value=thread)
+    async with db.session() as repos:
+        await repos.feedback.upsert(1, 9001)
+
+    async def fetch_channel(channel_id: int) -> Any:
+        return thread if channel_id == 9001 else None
+
+    monkeypatch.setattr(fake_bot, "get_channel", lambda _channel_id: None)
+    monkeypatch.setattr(fake_bot, "fetch_channel", fetch_channel)
+
+    assert await _service(db, settings).send(fake_bot, user_id=1, user_name="alice", message="hello") is True
+
+    thread.edit.assert_awaited_once_with(archived=False)
+    thread.send.assert_awaited_once()
+    async with db.session() as repos:
+        stored = await repos.feedback.find(1)
+    assert stored is not None
+    assert stored.thread_id == 9001
+
+
+async def test_unarchive_failure_fails_the_send(
+    db: Database, monkeypatch: pytest.MonkeyPatch, fake_bot: Any, settings: Settings
+) -> None:
+    await _seed_user(db)
+    settings.bot.feedback_channel_id = 500
+    thread = _thread()
+    thread.archived = True
+    thread.edit = AsyncMock(side_effect=discord.Forbidden(cast(Any, SimpleNamespace(status=403, reason="Forbidden")), "no access"))
+    async with db.session() as repos:
+        await repos.feedback.upsert(1, 9001)
+    monkeypatch.setattr(fake_bot, "get_channel", lambda _channel_id: thread)
+
+    assert await _service(db, settings).send(fake_bot, user_id=1, user_name="alice", message="hello") is False
+
+    thread.send.assert_not_awaited()
 
 
 async def test_thread_send_failure_is_reported(

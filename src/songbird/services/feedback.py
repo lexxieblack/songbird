@@ -1,6 +1,6 @@
 """Feedback thread routing."""
 
-from discord import AllowedMentions, Bot, DiscordException, Forbidden, ForumChannel, Thread
+from discord import AllowedMentions, Bot, DiscordException, Forbidden, ForumChannel, NotFound, Thread
 from structlog import BoundLogger
 
 from songbird.config import Settings
@@ -27,7 +27,7 @@ class FeedbackService:
             thread = await repos.feedback.find(user_id)
 
         thread_id = thread.thread_id if thread is not None else 0
-        channel = self._thread_channel(bot, thread_id)
+        channel = await self._thread_channel(bot, thread_id)
         if channel is None:
             if thread is not None:
                 # The stored thread was deleted; forget it and open a fresh one instead of failing forever.
@@ -35,12 +35,21 @@ class FeedbackService:
                 async with self.db.session() as repos:
                     await repos.feedback.delete(user_id)
             thread_id = await self._create_thread(bot, user_id, user_name)
-            channel = self._thread_channel(bot, thread_id)
+            channel = await self._thread_channel(bot, thread_id)
 
         if channel is None:
             if thread_id:
                 self.logger.error("Feedback thread unavailable", user_id=user_id, username=user_name, thread_id=thread_id)
             return False
+
+        if channel.archived:
+            try:
+                await channel.edit(archived=False)
+            except DiscordException as e:
+                self.logger.exception(
+                    "Feedback thread unarchive failed", user_id=user_id, username=user_name, thread_id=thread_id, error=e
+                )
+                return False
 
         try:
             await channel.send(message, allowed_mentions=AllowedMentions.none())
@@ -96,7 +105,16 @@ class FeedbackService:
 
         return 0
 
-    @staticmethod
-    def _thread_channel(bot: Bot, thread_id: int) -> Thread | None:
-        channel = bot.get_channel(thread_id) if thread_id else None
+    async def _thread_channel(self, bot: Bot, thread_id: int) -> Thread | None:
+        if not thread_id:
+            return None
+
+        channel = bot.get_channel(thread_id)
+        if isinstance(channel, Thread):
+            return channel
+
+        try:
+            channel = await bot.fetch_channel(thread_id)
+        except (NotFound, Forbidden):
+            return None
         return channel if isinstance(channel, Thread) else None
