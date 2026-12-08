@@ -14,6 +14,7 @@ from songbird.db.models.management.blackwall import Blackwall, BlackwallPunishme
 from songbird.ui.views.blackwall.__main__ import BlackwallView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx, make_channel, make_guild, make_member
+from tests.ui.fakes import FakeInteraction, header_subtitle, select_after
 
 pytestmark = pytest.mark.discord
 
@@ -58,9 +59,44 @@ def _admin_ctx(fake_ctx: discord.ApplicationContext) -> FakeCtx:
     return ctx
 
 
+def _missing_permissions_channel() -> Any:
+    guild = cast(Any, make_guild())
+    channel = cast(Any, make_channel())
+    channel.permissions_for.return_value = SimpleNamespace(
+        view_channel=True, send_messages=False, ban_members=True, manage_messages=True
+    )
+    guild.get_channel.return_value = channel
+    guild.me = make_member()
+    return guild
+
+
 @pytest.fixture
 def cog(fake_bot: SongbirdBot) -> BlackwallCog:
     return BlackwallCog(fake_bot)
+
+
+@pytest.fixture
+def make_view_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple[Any, ...], dict[str, Any]]]:
+    """Capture the callbacks the cog hands to the panel."""
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    def capture(*args: Any, **kwargs: Any) -> object:
+        calls.append((args, kwargs))
+        return object()
+
+    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
+    return calls
+
+
+def _capture_real_view(
+    monkeypatch: pytest.MonkeyPatch,
+    calls: list[tuple[Any, ...]],
+) -> None:
+    def capture(*args: Any, **kwargs: Any) -> object:
+        calls.append(args)
+        return _make_view(*args, **kwargs)
+
+    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
 
 
 def test_blackwall_is_guild_only_and_admin_default(cog: BlackwallCog) -> None:
@@ -105,8 +141,9 @@ async def test_existing_config_renders_view(
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
-    config = _config()
+    config = _config(channel_id=10, log_channel_id=20, whitelisted_roles=[7, 8])
     service = _service(config)
+    service.count_punishments = AsyncMock(return_value=3)
     _services(fake_bot).blackwall = service
     ctx = _admin_ctx(fake_ctx)
 
@@ -115,7 +152,12 @@ async def test_existing_config_renders_view(
     service.find.assert_awaited_once_with(1)
     service.create.assert_not_awaited()
     assert ctx.defer_calls == [{}]
-    assert isinstance(ctx.respond_calls[0]["view"], BlackwallView)
+    view = ctx.respond_calls[0]["view"]
+    assert isinstance(view, BlackwallView)
+    assert select_after(view, "Blackwall Channel").default_values[0].id == 10
+    assert select_after(view, "Log Channel").default_values[0].id == 20
+    assert [value.id for value in select_after(view, "Whitelisted Roles").default_values] == [7, 8]
+    assert header_subtitle(view) == "Triggered 3 times"
 
 
 async def test_missing_config_is_created(
@@ -134,54 +176,34 @@ async def test_missing_config_is_created(
 
 
 async def test_clear_log_channel_clears_only_log_channel(
-    monkeypatch: pytest.MonkeyPatch,
     cog: BlackwallCog,
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
+    make_view_calls: list[tuple[tuple[Any, ...], dict[str, Any]]],
 ) -> None:
     config = _config(log_channel_id=20)
     service = _service(config)
     _services(fake_bot).blackwall = service
     _admin_ctx(fake_ctx)
 
-    captured: list[tuple[Any, ...]] = []
-
-    def capture(*args: Any, **_kwargs: Any) -> object:
-        captured.append(args)
-        return object()
-
-    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
-
     await invoke(cog, "blackwall", fake_ctx)
 
-    interaction = SimpleNamespace(
-        response=SimpleNamespace(defer=AsyncMock()),
-        followup=SimpleNamespace(send=AsyncMock()),
-        edit_original_response=AsyncMock(),
-    )
-    await captured[0][2].on_change_log_channel(interaction, None)
+    interaction = FakeInteraction()
+    await make_view_calls[0][0][2].on_change_log_channel(interaction, None)
 
     service.update.assert_awaited_once_with(1, UpdateBlackwall(log_channel_id=None))
-    interaction.edit_original_response.assert_awaited_once()
+    assert interaction.edit_original
 
 
 async def test_change_channel_persists_selected_channel(
-    monkeypatch: pytest.MonkeyPatch,
     cog: BlackwallCog,
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
+    make_view_calls: list[tuple[tuple[Any, ...], dict[str, Any]]],
 ) -> None:
     service = _service(_config(channel_id=None))
     _services(fake_bot).blackwall = service
     _admin_ctx(fake_ctx)
-
-    captured: list[tuple[Any, ...]] = []
-
-    def capture(*args: Any, **_kwargs: Any) -> object:
-        captured.append(args)
-        return object()
-
-    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
 
     await invoke(cog, "blackwall", fake_ctx)
 
@@ -193,76 +215,44 @@ async def test_change_channel_persists_selected_channel(
     guild.get_channel.return_value = channel
     guild.me = make_member()
 
-    interaction = SimpleNamespace(
-        guild=guild,
-        response=SimpleNamespace(defer=AsyncMock()),
-        followup=SimpleNamespace(send=AsyncMock()),
-        edit_original_response=AsyncMock(),
-    )
-    await captured[0][2].on_change_channel(interaction, 10)
+    interaction = FakeInteraction()
+    setattr(interaction, "guild", guild)  # noqa: B010 - not a panel interaction
+    await make_view_calls[0][0][2].on_change_channel(interaction, 10)
 
     service.update.assert_awaited_once_with(1, UpdateBlackwall(channel_id=10))
-    interaction.edit_original_response.assert_awaited_once()
+    assert interaction.edit_original
 
 
 async def test_change_channel_rejects_missing_permissions(
-    monkeypatch: pytest.MonkeyPatch,
     cog: BlackwallCog,
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
+    make_view_calls: list[tuple[tuple[Any, ...], dict[str, Any]]],
 ) -> None:
     service = _service(_config(channel_id=None))
     _services(fake_bot).blackwall = service
     _admin_ctx(fake_ctx)
-
-    captured: list[tuple[Any, ...]] = []
-
-    def capture(*args: Any, **_kwargs: Any) -> object:
-        captured.append(args)
-        return object()
-
-    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
 
     await invoke(cog, "blackwall", fake_ctx)
 
-    guild = cast(Any, make_guild())
-    channel = cast(Any, make_channel())
-    channel.permissions_for.return_value = SimpleNamespace(
-        view_channel=True, send_messages=False, ban_members=True, manage_messages=True
-    )
-    guild.get_channel.return_value = channel
-    guild.me = make_member()
-
-    interaction = SimpleNamespace(
-        guild=guild,
-        response=SimpleNamespace(defer=AsyncMock()),
-        followup=SimpleNamespace(send=AsyncMock()),
-        edit_original_response=AsyncMock(),
-    )
-    await captured[0][2].on_change_channel(interaction, 10)
+    interaction = FakeInteraction()
+    setattr(interaction, "guild", _missing_permissions_channel())  # noqa: B010
+    await make_view_calls[0][0][2].on_change_channel(interaction, 10)
 
     service.update.assert_not_awaited()
-    interaction.followup.send.assert_awaited_once()
-    interaction.edit_original_response.assert_awaited_once()
+    assert interaction.followup.messages
+    assert interaction.edit_original
 
 
 async def test_change_channel_rejects_missing_manage_messages(
-    monkeypatch: pytest.MonkeyPatch,
     cog: BlackwallCog,
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
+    make_view_calls: list[tuple[tuple[Any, ...], dict[str, Any]]],
 ) -> None:
     service = _service(_config(channel_id=None))
     _services(fake_bot).blackwall = service
     _admin_ctx(fake_ctx)
-
-    captured: list[tuple[Any, ...]] = []
-
-    def capture(*args: Any, **_kwargs: Any) -> object:
-        captured.append(args)
-        return object()
-
-    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
 
     await invoke(cog, "blackwall", fake_ctx)
 
@@ -274,17 +264,13 @@ async def test_change_channel_rejects_missing_manage_messages(
     guild.get_channel.return_value = channel
     guild.me = make_member()
 
-    interaction = SimpleNamespace(
-        guild=guild,
-        response=SimpleNamespace(defer=AsyncMock()),
-        followup=SimpleNamespace(send=AsyncMock()),
-        edit_original_response=AsyncMock(),
-    )
-    await captured[0][2].on_change_channel(interaction, 10)
+    interaction = FakeInteraction()
+    setattr(interaction, "guild", guild)  # noqa: B010 - not a panel interaction
+    await make_view_calls[0][0][2].on_change_channel(interaction, 10)
 
     service.update.assert_not_awaited()
-    assert interaction.followup.send.await_args is not None
-    assert "Manage Messages" in interaction.followup.send.await_args.args[0]
+    assert interaction.followup.messages
+    assert "Manage Messages" in interaction.followup.messages[0]["args"][0]
 
 
 async def test_change_punishment_persists_and_rerenders(
@@ -298,26 +284,17 @@ async def test_change_punishment_persists_and_rerenders(
     _services(fake_bot).blackwall = service
     _admin_ctx(fake_ctx)
 
-    captured: list[tuple[Any, ...]] = []
-
-    def capture(*args: Any, **kwargs: Any) -> object:
-        captured.append(args)
-        return _make_view(*args, **kwargs)
-
-    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
+    calls: list[tuple[Any, ...]] = []
+    _capture_real_view(monkeypatch, calls)
 
     await invoke(cog, "blackwall", fake_ctx)
 
-    interaction = SimpleNamespace(
-        response=SimpleNamespace(defer=AsyncMock()),
-        followup=SimpleNamespace(send=AsyncMock()),
-        edit_original_response=AsyncMock(),
-    )
-    await captured[0][2].on_change_punishment(interaction, BlackwallPunishment.KICK)
+    interaction = FakeInteraction()
+    await calls[0][2].on_change_punishment(interaction, BlackwallPunishment.KICK)
 
     service.update.assert_awaited_once_with(1, UpdateBlackwall(punishment=BlackwallPunishment.KICK))
-    view = interaction.edit_original_response.await_args.kwargs["view"]
-    select = cast(Any, view).children[0].items[9].children[0]
+    view = interaction.edit_original[-1]["view"]
+    select = select_after(view, "Punishment")
     assert next(option for option in select.options if option.default).value == "kick"
 
 
@@ -332,27 +309,46 @@ async def test_change_roles_persists_and_rerenders(
     _services(fake_bot).blackwall = service
     _admin_ctx(fake_ctx)
 
-    captured: list[tuple[Any, ...]] = []
-
-    def capture(*args: Any, **kwargs: Any) -> object:
-        captured.append(args)
-        return _make_view(*args, **kwargs)
-
-    monkeypatch.setattr("songbird.cogs.blackwall._make_view", capture)
+    calls: list[tuple[Any, ...]] = []
+    _capture_real_view(monkeypatch, calls)
 
     await invoke(cog, "blackwall", fake_ctx)
 
-    interaction = SimpleNamespace(
-        response=SimpleNamespace(defer=AsyncMock()),
-        followup=SimpleNamespace(send=AsyncMock()),
-        edit_original_response=AsyncMock(),
-    )
-    await captured[0][2].on_change_roles(interaction, [7, 8])
+    interaction = FakeInteraction()
+    await calls[0][2].on_change_roles(interaction, [7, 8])
 
     service.update.assert_awaited_once_with(1, UpdateBlackwall(whitelisted_roles=(7, 8)))
-    view = interaction.edit_original_response.await_args.kwargs["view"]
-    select = cast(Any, view).children[0].items[7].children[0]
-    assert [value.id for value in select.default_values] == [7, 8]
+    view = interaction.edit_original[-1]["view"]
+    assert [value.id for value in select_after(view, "Whitelisted Roles").default_values] == [7, 8]
+
+
+async def test_rejected_channel_change_keeps_the_last_saved_config(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: BlackwallCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = _service(_config(channel_id=None, punishment=BlackwallPunishment.BAN))
+    service.update = AsyncMock(return_value=_config(channel_id=None, punishment=BlackwallPunishment.KICK))
+    _services(fake_bot).blackwall = service
+    _admin_ctx(fake_ctx)
+
+    calls: list[tuple[Any, ...]] = []
+    _capture_real_view(monkeypatch, calls)
+
+    await invoke(cog, "blackwall", fake_ctx)
+
+    saved = FakeInteraction()
+    await calls[0][2].on_change_punishment(saved, BlackwallPunishment.KICK)
+
+    rejected = FakeInteraction()
+    setattr(rejected, "guild", _missing_permissions_channel())  # noqa: B010
+    await calls[0][2].on_change_channel(rejected, 10)
+
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(punishment=BlackwallPunishment.KICK))
+    view = rejected.edit_original[-1]["view"]
+    select = select_after(view, "Punishment")
+    assert next(option for option in select.options if option.default).value == "kick"
 
 
 async def test_config_lookup_failure_sends_error(
@@ -369,34 +365,3 @@ async def test_config_lookup_failure_sends_error(
 
     assert ctx.last_embed is not None
     assert ctx.last_embed.description == "Failed to check blackwall status."
-
-
-def test_missing_channel_permissions_rejects_non_text_channel(cog: BlackwallCog) -> None:
-    guild = cast(Any, make_guild())
-    guild.get_channel.return_value = SimpleNamespace()
-
-    error = cog._missing_channel_permissions(guild, 10, ["view_channel"])
-
-    assert error == "The configured channel <#10> is not a text, news, or thread channel."
-
-
-def test_missing_channel_permissions_lists_missing(cog: BlackwallCog) -> None:
-    channel = cast(Any, make_channel())
-    channel.permissions_for.return_value = SimpleNamespace(view_channel=True, send_messages=False, ban_members=True)
-    guild = cast(Any, make_guild())
-    guild.get_channel.return_value = channel
-    guild.me = make_member()
-
-    error = cog._missing_channel_permissions(guild, 10, ["view_channel", "send_messages", "ban_members"])
-
-    assert error == ("The bot is missing required permissions in <#10>: Send Messages. Grant them and try again.")
-
-
-def test_missing_channel_permissions_passes_when_all_granted(cog: BlackwallCog) -> None:
-    channel = cast(Any, make_channel())
-    channel.permissions_for.return_value = SimpleNamespace(view_channel=True, send_messages=True)
-    guild = cast(Any, make_guild())
-    guild.get_channel.return_value = channel
-    guild.me = make_member()
-
-    assert cog._missing_channel_permissions(guild, 10, ["view_channel", "send_messages"]) is None

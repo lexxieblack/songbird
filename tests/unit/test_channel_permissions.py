@@ -88,6 +88,22 @@ def test_non_text_channel_is_rejected() -> None:
     assert "not a text, news, or thread channel" in error
 
 
+def test_text_channel_lists_the_missing_permission() -> None:
+    channel = MagicMock(spec=discord.TextChannel)
+    channel.permissions_for.return_value = SimplePermissions(
+        view_channel=True,
+        send_messages=False,
+        embed_links=True,
+        attach_files=True,
+    )
+    guild = cast(Any, _guild(channel))
+    guild.get_channel.return_value = channel
+
+    error = missing_channel_permissions(guild, 10, REQUIRED)
+
+    assert error == "The bot is missing required permissions in <#10>: Send Messages. Grant them and try again."
+
+
 def test_missing_guild_member_is_reported() -> None:
     guild = _guild(_thread(), me=None)
 

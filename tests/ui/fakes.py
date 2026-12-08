@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import discord
-from discord.ui import Section
+from discord.ui import ActionRow, Button, Section
 
 
 class FakeResponse:
@@ -104,6 +104,31 @@ def toggle_in(view: object, label: str) -> Any:
         for item in container_of(view).items
         if isinstance(item, Section) and getattr(item.items[0], "content", "").startswith(f"**{label}**")
     )
+
+
+def button_in(view: object, label: str) -> Any:
+    """The first button whose label starts with `label`, in a row or a section accessory."""
+    for item in container_of(view).items:
+        if isinstance(item, ActionRow):
+            for child in item.children:
+                if isinstance(child, Button) and (child.label or "").startswith(label):
+                    return child
+        accessory = getattr(item, "accessory", None)
+        if isinstance(accessory, Button) and (accessory.label or "").startswith(label):
+            return accessory
+    raise AssertionError(f"No button labelled {label!r}")
+
+
+def confirm_button(view: object) -> Any:
+    """The confirm button of a `ConfirmView`."""
+    row = next(item for item in container_of(view).items if isinstance(item, ActionRow))
+    return row.children[0]
+
+
+def header_subtitle(view: object) -> str:
+    """The subtitle line `generate_container` puts under a panel's title."""
+    header = cast(Any, container_of(view)).items[0]
+    return cast(str, cast(Any, header).items[1].content)
 
 
 async def noop(*_args: Any) -> None:

@@ -18,7 +18,7 @@ from songbird.db.models.management.user_ban import UserBan
 from tests.cogs._support import invoke
 from tests.support.bot_settings import make_bot_settings
 from tests.support.discord import FakeCtx
-from tests.ui.fakes import FakeInteraction, as_interaction
+from tests.ui.fakes import FakeInteraction, as_interaction, button_in, select_after
 
 pytestmark = pytest.mark.discord
 
@@ -68,8 +68,8 @@ def _install_bot_settings(bot: SongbirdBot, service: Any) -> None:
     cast(Any, bot.services).bot_settings = service
 
 
-def _container(view: object) -> Any:
-    return cast(Any, view).children[0]
+def _container_texts(view: object) -> list[str]:
+    return [getattr(item, "content", "") for item in cast(Any, view).children[0].items]
 
 
 @pytest.fixture
@@ -292,7 +292,7 @@ async def test_bot_settings_opens_panel(
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
-    service = _bot_settings()
+    service = _bot_settings(ensure=AsyncMock(return_value=make_bot_settings(BotStatus.IDLE, "Stored")))
     _install_bot_settings(fake_bot, service)
     ctx = _fake(fake_ctx)
 
@@ -302,7 +302,9 @@ async def test_bot_settings_opens_panel(
     assert ctx.defer_calls == [{"ephemeral": True}]
     assert len(ctx.respond_calls) == 1
     assert ctx.respond_calls[0]["ephemeral"] is True
-    assert ctx.respond_calls[0]["view"] is not None
+    view = ctx.respond_calls[0]["view"]
+    assert next(option for option in select_after(view, "Status").options if option.default).value == "idle"
+    assert "-# Stored" in _container_texts(view)
 
 
 async def test_bot_settings_reports_load_failure(
@@ -331,7 +333,7 @@ async def test_bot_settings_status_change_updates_and_applies(
 
     await invoke(cog, "settings_panel", fake_ctx)
     view = ctx.respond_calls[0]["view"]
-    select = _container(view).items[2:][1].children[0]
+    select = select_after(view, "Status")
     select._selected_values = ["dnd"]
     select._interaction = SimpleNamespace(data={"values": ["dnd"]})
     interaction = FakeInteraction()
@@ -355,7 +357,7 @@ async def test_bot_settings_activity_change_updates_and_applies(
 
     await invoke(cog, "settings_panel", fake_ctx)
     view = ctx.respond_calls[0]["view"]
-    button = _container(view).items[2:][4].children[0]
+    button = button_in(view, "Edit status message")
     button_interaction = FakeInteraction()
 
     await button.callback(as_interaction(button_interaction))
@@ -382,7 +384,7 @@ async def test_bot_settings_activity_can_be_cleared(
 
     await invoke(cog, "settings_panel", fake_ctx)
     view = ctx.respond_calls[0]["view"]
-    button = _container(view).items[2:][4].children[0]
+    button = button_in(view, "Edit status message")
     button_interaction = FakeInteraction()
 
     await button.callback(as_interaction(button_interaction))

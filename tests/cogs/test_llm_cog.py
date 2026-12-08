@@ -8,11 +8,14 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.cogs.llm import LLMCog
+from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.models.conversation import ChatResult
 from songbird.models.llm import LLMResult, LLMSource
 from songbird.models.user_settings import UserSettings
+from songbird.ui.views.memory import MemoryButtonView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
+from tests.ui.fakes import FakeInteraction, as_interaction
 
 pytestmark = pytest.mark.discord
 
@@ -128,8 +131,6 @@ async def test_summary_splits_a_long_followup(
 
     await invoke(cog, "summary", fake_ctx, text="long text")
 
-    assert ctx.defer_calls == [{}]
-    assert handler.texts == ["long text"]
     send.assert_awaited()
     chunks = [call.args[0] for call in send.await_args_list]
     assert "".join(chunks) == "x" * 2100
@@ -396,7 +397,7 @@ async def test_chat_attaches_the_memory_button(
     fake_ctx: discord.ApplicationContext,
 ) -> None:
     ctx = _fake(fake_ctx)
-    _set_author_names(ctx)
+    _set_author_names(ctx, user_id=7)
     conversation = FakeChatService("hi there", memory_id=12)
     monkeypatch.setattr(cog.bot.services, "chat", conversation)
     send = _capture_send(ctx)
@@ -404,7 +405,13 @@ async def test_chat_attaches_the_memory_button(
     await invoke(cog, "chat", fake_ctx, message="hello")
 
     assert send.await_args is not None
-    assert send.await_args.kwargs["view"] is not None
+    view = send.await_args.kwargs["view"]
+    assert isinstance(view, MemoryButtonView)
+    interaction = FakeInteraction(user_id=7)
+
+    await cast(Any, view.children[0]).callback(as_interaction(interaction))
+
+    cast(Any, cog.bot.services.memory).find.assert_awaited_once_with(12, 7)
 
 
 async def test_chat_sends_the_one_time_hint(
@@ -413,7 +420,7 @@ async def test_chat_sends_the_one_time_hint(
     fake_ctx: discord.ApplicationContext,
 ) -> None:
     ctx = _fake(fake_ctx)
-    _set_author_names(ctx)
+    _set_author_names(ctx, user_id=7)
     conversation = FakeChatService("hi there")
     monkeypatch.setattr(cog.bot.services, "chat", conversation)
     monkeypatch.setattr(cog.bot.services.user_settings, "get", AsyncMock(return_value=UserSettings(chat_hint_seen=False)))
@@ -426,4 +433,27 @@ async def test_chat_sends_the_one_time_hint(
     assert send.await_count == 2
     assert send.await_args is not None
     assert "private by default" in send.await_args.args[0]
-    update.assert_awaited_once()
+    update.assert_awaited_once_with(7, UpdateUserSettings(chat_hint_seen=True))
+
+
+async def test_chat_hint_failure_keeps_the_reply(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _fake(fake_ctx)
+    _set_author_names(ctx, user_id=7)
+    conversation = FakeChatService("hi there")
+    monkeypatch.setattr(cog.bot.services, "chat", conversation)
+    monkeypatch.setattr(cog.bot.services.user_settings, "get", AsyncMock(return_value=UserSettings(chat_hint_seen=False)))
+    monkeypatch.setattr(
+        cog.bot.services.user_settings,
+        "update",
+        AsyncMock(side_effect=RuntimeError("db down")),
+    )
+    send = _capture_send(ctx)
+
+    await invoke(cog, "chat", fake_ctx, message="hello")
+
+    assert send.await_args_list[0].args[0] == "hi there"
+    assert ctx.last_embed is None

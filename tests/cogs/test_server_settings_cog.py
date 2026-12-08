@@ -2,21 +2,22 @@
 
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import discord
 import pytest
-from discord.ui import ActionRow
 
 from songbird.bot import SongbirdBot
 from songbird.cogs.server_settings import ServerSettingsCog, validate_auto_roles
+from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
+from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettingsLogging
 from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
-from songbird.models.server_settings import RolesSettings, ServerSettings
-from songbird.ui.custom_components import ConfirmView
-from songbird.ui.views.server_settings import ServerSettingsView
+from songbird.models.server_settings import AISettings, RolesSettings, ServerSettings
+from songbird.ui.custom_components import ChannelSelect, ConfirmView, MultiChannelSelect
+from songbird.ui.views.server_settings import AutoRoleSelect, ServerSettingsView
 from tests.cogs._support import invoke
-from tests.support.discord import FakeCtx
-from tests.ui.fakes import FakeInteraction, as_interaction
+from tests.support.discord import FakeCtx, make_channel, make_member
+from tests.ui.fakes import FakeInteraction, as_interaction, confirm_button, select_after, toggle_in
 
 pytestmark = pytest.mark.discord
 
@@ -36,6 +37,15 @@ def _admin_ctx(fake_ctx: discord.ApplicationContext) -> FakeCtx:
 @pytest.fixture
 def cog(fake_bot: SongbirdBot) -> ServerSettingsCog:
     return ServerSettingsCog(fake_bot)
+
+
+async def _open_category(ctx: FakeCtx, category: str) -> Any:
+    select = cast(Any, cast(Any, ctx.respond_calls[0]["view"]).children[1]).children[0]
+    select._selected_values = [category]
+    select._interaction = SimpleNamespace(data={"values": [category]})
+    interaction = FakeInteraction()
+    await select.callback(as_interaction(interaction))
+    return interaction.response.edits[-1]["view"]
 
 
 def test_server_settings_is_guild_only_and_admin_default(cog: ServerSettingsCog) -> None:
@@ -199,28 +209,196 @@ async def test_turning_off_keep_roles_requires_confirmation(
     member_roles.count_for_guild = AsyncMock(return_value=3)
 
     await invoke(cog, "server_settings", fake_ctx)
-
-    panel = ctx.respond_calls[0]["view"]
-    category_select = cast(Any, panel.children[1]).children[0]
-    category_select._selected_values = ["roles"]
-    category_select._interaction = SimpleNamespace(data={"values": ["roles"]})
-    select_interaction = FakeInteraction()
-    await category_select.callback(as_interaction(select_interaction))
-
-    roles_view = select_interaction.response.edits[-1]["view"]
-    toggle = cast(Any, roles_view).children[0].items[4].accessory
+    roles_view = await _open_category(ctx, "roles")
     toggle_interaction = FakeInteraction()
 
-    await toggle.callback(as_interaction(toggle_interaction))
+    await toggle_in(roles_view, "Keep roles").callback(as_interaction(toggle_interaction))
 
     member_roles.count_for_guild.assert_awaited_once_with(1)
     confirm = toggle_interaction.followup.messages[-1]["view"]
     assert isinstance(confirm, ConfirmView)
 
     confirm_interaction = FakeInteraction()
-    row = next(item for item in cast(Any, confirm).children[0].items if isinstance(item, ActionRow))
-    await row.children[0].callback(as_interaction(confirm_interaction))
+    await confirm_button(confirm).callback(as_interaction(confirm_interaction))
 
     service.update_roles.assert_awaited_once_with(1, UpdateGuildSettingsRoles(keep_roles_enabled=False))
     member_roles.forget_guild.assert_awaited_once_with(1)
     assert confirm_interaction.deleted_original is True
+
+
+async def test_ai_toggle_persists_and_rerenders(
+    cog: ServerSettingsCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _admin_ctx(fake_ctx)
+    cast(Any, ctx.author).id = 7
+    service = cast(Any, fake_bot.services).server_settings
+    service.ensure = AsyncMock(return_value=ServerSettings())
+    service.update_ai = AsyncMock(return_value=ServerSettings(ai=AISettings(mention_enabled=False)))
+
+    await invoke(cog, "server_settings", fake_ctx)
+    ai_view = await _open_category(ctx, "ai")
+    interaction = FakeInteraction()
+
+    await toggle_in(ai_view, "Mentions").callback(as_interaction(interaction))
+
+    service.update_ai.assert_awaited_once_with(1, UpdateGuildSettingsAI(mention_enabled=False))
+    assert interaction.edit_original[-1]["view"] is not None
+
+
+async def test_log_channel_rejects_missing_permissions(
+    cog: ServerSettingsCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _admin_ctx(fake_ctx)
+    cast(Any, ctx.author).id = 7
+    service = cast(Any, fake_bot.services).server_settings
+    service.ensure = AsyncMock(return_value=ServerSettings())
+    service.update_logging = AsyncMock(return_value=ServerSettings())
+    channel = cast(Any, make_channel())
+    channel.permissions_for.return_value = SimpleNamespace(
+        view_channel=True, send_messages=True, embed_links=False, attach_files=True
+    )
+    cast(Any, ctx.guild).get_channel.return_value = channel
+    cast(Any, ctx.guild).me = make_member()
+
+    await invoke(cog, "server_settings", fake_ctx)
+    logging_view = await _open_category(ctx, "logging")
+    select = select_after(logging_view, "Member log")
+    interaction = FakeInteraction()
+
+    with patch.object(ChannelSelect, "values", new_callable=PropertyMock, return_value=[SimpleNamespace(id=99)]):
+        await select.callback(as_interaction(interaction))
+
+    service.update_logging.assert_not_awaited()
+    assert "Embed Links" in interaction.followup.messages[0]["args"][0]
+    assert interaction.edit_original
+
+
+async def test_ignored_channels_persist_as_a_tuple(
+    cog: ServerSettingsCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _admin_ctx(fake_ctx)
+    cast(Any, ctx.author).id = 7
+    service = cast(Any, fake_bot.services).server_settings
+    service.ensure = AsyncMock(return_value=ServerSettings())
+    service.update_logging = AsyncMock(return_value=ServerSettings())
+
+    await invoke(cog, "server_settings", fake_ctx)
+    logging_view = await _open_category(ctx, "logging")
+    select = select_after(logging_view, "Ignored message channels")
+    channels = [SimpleNamespace(id=5), SimpleNamespace(id=6)]
+
+    with patch.object(MultiChannelSelect, "values", new_callable=PropertyMock, return_value=channels):
+        await select.callback(as_interaction(FakeInteraction()))
+
+    service.update_logging.assert_awaited_once_with(
+        1,
+        UpdateGuildSettingsLogging(message_log_ignored_channel_ids=(5, 6)),
+    )
+
+
+async def test_auto_roles_reject_unassignable_roles(
+    cog: ServerSettingsCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _admin_ctx(fake_ctx)
+    cast(Any, ctx.author).id = 7
+    service = cast(Any, fake_bot.services).server_settings
+    service.ensure = AsyncMock(return_value=ServerSettings())
+    service.update_roles = AsyncMock(return_value=ServerSettings())
+    role = SimpleNamespace(id=7, position=20, managed=False, mention="<@&7>", is_default=lambda: False)
+    cast(Any, ctx.guild).get_role.side_effect = lambda role_id: role if role_id == 7 else None
+    cast(Any, ctx.guild).me = SimpleNamespace(
+        guild_permissions=SimpleNamespace(manage_roles=True),
+        top_role=SimpleNamespace(position=10),
+    )
+
+    await invoke(cog, "server_settings", fake_ctx)
+    roles_view = await _open_category(ctx, "roles")
+    select = select_after(roles_view, "Auto-roles")
+    interaction = FakeInteraction()
+
+    with patch.object(AutoRoleSelect, "values", new_callable=PropertyMock, return_value=[role]):
+        await select.callback(as_interaction(interaction))
+
+    service.update_roles.assert_not_awaited()
+    assert "<@&7>" in interaction.followup.messages[0]["args"][0]
+
+
+async def test_keep_roles_count_failure_is_reported(
+    cog: ServerSettingsCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _admin_ctx(fake_ctx)
+    cast(Any, ctx.author).id = 7
+    service = cast(Any, fake_bot.services).server_settings
+    service.ensure = AsyncMock(return_value=ServerSettings(roles=RolesSettings(keep_roles_enabled=True)))
+    member_roles = cast(Any, fake_bot.services).member_roles
+    member_roles.count_for_guild = AsyncMock(side_effect=RuntimeError("db down"))
+
+    await invoke(cog, "server_settings", fake_ctx)
+    roles_view = await _open_category(ctx, "roles")
+    interaction = FakeInteraction()
+
+    await toggle_in(roles_view, "Keep roles").callback(as_interaction(interaction))
+
+    assert interaction.followup.messages[0]["args"] == ("Failed to load stored role snapshots.",)
+
+
+async def test_keep_roles_confirm_failure_is_reported(
+    cog: ServerSettingsCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _admin_ctx(fake_ctx)
+    cast(Any, ctx.author).id = 7
+    service = cast(Any, fake_bot.services).server_settings
+    service.ensure = AsyncMock(return_value=ServerSettings(roles=RolesSettings(keep_roles_enabled=True)))
+    service.update_roles = AsyncMock(side_effect=RuntimeError("db down"))
+    member_roles = cast(Any, fake_bot.services).member_roles
+    member_roles.count_for_guild = AsyncMock(return_value=3)
+
+    await invoke(cog, "server_settings", fake_ctx)
+    roles_view = await _open_category(ctx, "roles")
+    toggle_interaction = FakeInteraction()
+    await toggle_in(roles_view, "Keep roles").callback(as_interaction(toggle_interaction))
+    confirm = toggle_interaction.followup.messages[-1]["view"]
+    confirm_interaction = FakeInteraction()
+
+    await confirm_button(confirm).callback(as_interaction(confirm_interaction))
+
+    assert confirm_interaction.followup.messages[0]["args"] == ("Failed to turn off role keeping.",)
+
+
+async def test_keep_roles_forget_failure_is_reported(
+    cog: ServerSettingsCog,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _admin_ctx(fake_ctx)
+    cast(Any, ctx.author).id = 7
+    service = cast(Any, fake_bot.services).server_settings
+    service.ensure = AsyncMock(return_value=ServerSettings(roles=RolesSettings(keep_roles_enabled=True)))
+    service.update_roles = AsyncMock(return_value=ServerSettings(roles=RolesSettings(keep_roles_enabled=False)))
+    member_roles = cast(Any, fake_bot.services).member_roles
+    member_roles.count_for_guild = AsyncMock(return_value=3)
+    member_roles.forget_guild = AsyncMock(side_effect=RuntimeError("db down"))
+
+    await invoke(cog, "server_settings", fake_ctx)
+    roles_view = await _open_category(ctx, "roles")
+    toggle_interaction = FakeInteraction()
+    await toggle_in(roles_view, "Keep roles").callback(as_interaction(toggle_interaction))
+    confirm = toggle_interaction.followup.messages[-1]["view"]
+    confirm_interaction = FakeInteraction()
+
+    await confirm_button(confirm).callback(as_interaction(confirm_interaction))
+
+    assert "could not be deleted" in confirm_interaction.followup.messages[0]["args"][0]
+    assert toggle_interaction.edit_original[-1]["view"] is not None

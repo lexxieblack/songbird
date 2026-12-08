@@ -60,7 +60,10 @@ class BlackwallCog(BaseCog):
             await self.send_error(ctx, "Failed to check blackwall status.")
             return
 
+        current = blackwall
+
         async def on_change_channel(interaction: discord.Interaction, channel_id: int | None) -> None:
+            nonlocal current
             await interaction.response.defer()
 
             if channel_id is not None:
@@ -71,7 +74,7 @@ class BlackwallCog(BaseCog):
                     interaction.guild, channel_id, ["view_channel", "send_messages", "ban_members", "manage_messages"]
                 ):
                     await interaction.followup.send(error, ephemeral=True)
-                    await interaction.edit_original_response(view=await _render(blackwall))
+                    await interaction.edit_original_response(view=await _render(current))
                     return
 
             try:
@@ -81,9 +84,11 @@ class BlackwallCog(BaseCog):
                 await interaction.followup.send("Failed to update blackwall channel.", ephemeral=True)
                 return
 
-            await interaction.edit_original_response(view=await _render(updated))
+            current = updated
+            await interaction.edit_original_response(view=await _render(current))
 
         async def on_change_log_channel(interaction: discord.Interaction, channel_id: int | None) -> None:
+            nonlocal current
             await interaction.response.defer()
 
             if channel_id is not None:
@@ -92,7 +97,7 @@ class BlackwallCog(BaseCog):
                     return
                 if error := self._missing_channel_permissions(interaction.guild, channel_id, ["view_channel", "send_messages"]):
                     await interaction.followup.send(error, ephemeral=True)
-                    await interaction.edit_original_response(view=await _render(blackwall))
+                    await interaction.edit_original_response(view=await _render(current))
                     return
 
             try:
@@ -102,9 +107,11 @@ class BlackwallCog(BaseCog):
                 await interaction.followup.send("Failed to update log channel.", ephemeral=True)
                 return
 
-            await interaction.edit_original_response(view=await _render(updated))
+            current = updated
+            await interaction.edit_original_response(view=await _render(current))
 
         async def on_change_roles(interaction: discord.Interaction, roles: list[int]) -> None:
+            nonlocal current
             await interaction.response.defer()
 
             try:
@@ -114,9 +121,11 @@ class BlackwallCog(BaseCog):
                 await interaction.followup.send("Failed to update roles.", ephemeral=True)
                 return
 
-            await interaction.edit_original_response(view=await _render(updated))
+            current = updated
+            await interaction.edit_original_response(view=await _render(current))
 
         async def on_change_punishment(interaction: discord.Interaction, punishment: BlackwallPunishment) -> None:
+            nonlocal current
             await interaction.response.defer()
 
             try:
@@ -126,7 +135,8 @@ class BlackwallCog(BaseCog):
                 await interaction.followup.send("Failed to update punishment.", ephemeral=True)
                 return
 
-            await interaction.edit_original_response(view=await _render(updated))
+            current = updated
+            await interaction.edit_original_response(view=await _render(current))
 
         callbacks = _Callbacks(
             on_change_channel=on_change_channel,
