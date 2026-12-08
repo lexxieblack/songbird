@@ -28,7 +28,7 @@ class MemoryToolset:
                     "Do not save transient details, secrets, or the current conversation. "
                     "If the fact depends on current information (weather, prices, news, schedules), "
                     "confirm it with web search in this same turn before saving, and never save a guess. "
-                    "Check the memories already in the system prompt first; if the fact is there, "
+                    "Check the memories already in the context block first; if the fact is there, "
                     "use update_memory instead. Only one memory write is allowed per turn."
                 ),
                 parameters=Schema(
@@ -47,7 +47,7 @@ class MemoryToolset:
                 name="update_memory",
                 description=(
                     "Replace an existing memory by its id when the user corrects or refines a fact. "
-                    "Use the id shown in the memories section of the system prompt. "
+                    "Use the id shown in the memory list in the context block. "
                     "Only one memory write is allowed per turn."
                 ),
                 parameters=Schema(

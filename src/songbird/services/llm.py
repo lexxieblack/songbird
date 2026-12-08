@@ -13,11 +13,13 @@ from google.genai.types import (
     Part,
     Tool,
     ToolConfig,
+    UrlContext,
 )
 from structlog import BoundLogger
 
-from songbird.models.llm import LLMRequest
+from songbird.models.llm import LLMRequest, LLMResult, LLMSource
 from songbird.utils.logging import get_logger
+from songbird.utils.urls import extract_urls
 
 if TYPE_CHECKING:
     from songbird.config import Settings
@@ -36,6 +38,47 @@ class LLMToolset(Protocol):
     async def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]: ...
 
 
+def _is_url_success(status: object) -> bool:
+    return status is not None and str(status).upper().endswith("SUCCESS")
+
+
+def _sources_from(candidates: list[Any]) -> tuple[list[LLMSource], list[str], bool]:
+    """Pull search citations and url_context retrievals out of one response."""
+    if not candidates:
+        return [], [], False
+
+    candidate = candidates[0]
+    sources: list[LLMSource] = []
+    failed: list[str] = []
+    read = False
+    seen: set[str] = set()
+
+    grounding = getattr(candidate, "grounding_metadata", None)
+    for chunk in getattr(grounding, "grounding_chunks", None) or []:
+        web = getattr(chunk, "web", None)
+        url = getattr(web, "uri", None)
+        if isinstance(url, str) and url and url not in seen:
+            seen.add(url)
+            title = getattr(web, "title", None)
+            sources.append(LLMSource(url=url, title=title if isinstance(title, str) else None))
+
+    metadata = getattr(candidate, "url_context_metadata", None)
+    for item in getattr(metadata, "url_metadata", None) or []:
+        url = getattr(item, "retrieved_url", None)
+        if not isinstance(url, str) or not url:
+            continue
+        status = getattr(item, "url_retrieval_status", None)
+        if _is_url_success(status):
+            read = True
+            if url not in seen:
+                seen.add(url)
+                sources.append(LLMSource(url=url))
+        elif url not in failed:
+            failed.append(url)
+
+    return sources, failed, read
+
+
 class LLMService:
     def __init__(
         self,
@@ -49,7 +92,7 @@ class LLMService:
         self._client = Client(
             api_key=settings.llm.api_key,
             http_options=HttpOptions(
-                api_version="v1beta",  # system_instruction and google_search are not available on v1
+                api_version="v1beta",  # system_instruction, google_search, and url_context are not available on v1
                 retry_options=HttpRetryOptions(
                     attempts=retry.max_attempts,
                     initial_delay=retry.initial_delay,
@@ -63,14 +106,18 @@ class LLMService:
     async def close(self) -> None:
         self._client.close()
 
-    async def call(self, request: LLMRequest, *, toolset: LLMToolset | None = None) -> str:
+    async def call(self, request: LLMRequest, *, toolset: LLMToolset | None = None) -> LLMResult:
         messages = self._build_messages(request)
-        return await self._call_llm(
+        requested_urls = extract_urls(request.user_prompt)
+        result = await self._call_llm(
             request.system_prompt,
             messages,
             search_enabled=request.search_enabled,
+            url_context_enabled=bool(requested_urls),
             toolset=toolset,
         )
+        result.urls_requested = bool(requested_urls)
+        return result
 
     def _primary_blocked(self) -> bool:
         if self._primary_blocked_until is None:
@@ -93,17 +140,21 @@ class LLMService:
         system_prompt: str | None = None,
         *,
         search_enabled: bool = True,
+        url_context_enabled: bool = False,
         toolset: LLMToolset | None = None,
     ) -> GenerateContentConfig:
         tools: list[Any] = []
         if search_enabled:
             tools.append(Tool(google_search=GoogleSearch()))
+        if url_context_enabled:
+            tools.append(Tool(url_context=UrlContext()))
         if toolset is not None:
             tools.append(Tool(function_declarations=toolset.declarations))
 
-        # Built-in search and custom functions only combine when this flag is on; without it
+        # Server-side tools and custom functions only combine when this flag is on; without it
         # Gemini rejects the request with INVALID_ARGUMENT.
-        tool_config = ToolConfig(include_server_side_tool_invocations=True) if search_enabled and toolset is not None else None
+        has_server_tools = search_enabled or url_context_enabled
+        tool_config = ToolConfig(include_server_side_tool_invocations=True) if has_server_tools and toolset is not None else None
 
         return GenerateContentConfig(
             system_instruction=system_prompt,
@@ -119,15 +170,17 @@ class LLMService:
         *,
         use_primary: bool = True,
         search_enabled: bool = True,
+        url_context_enabled: bool = False,
         toolset: LLMToolset | None = None,
-    ) -> str:
+    ) -> LLMResult:
         if use_primary and self._primary_blocked():
             use_primary = False
 
         model = self._model if use_primary else self._fallback_model
-        # The fallback model is not tool-capable; memory is read-only there.
+        # The fallback model is not tool-capable; memory and URL reading are primary-only.
         active_toolset = toolset if use_primary else None
         active_search = search_enabled if use_primary else False
+        active_url_context = url_context_enabled if use_primary else False
 
         self.logger.info(
             "LLM call",
@@ -135,6 +188,7 @@ class LLMService:
             message_count=len(messages or []),
             primary_blocked=not use_primary,
             search_enabled=active_search,
+            url_context_enabled=active_url_context,
             tool_count=len(active_toolset.declarations) if active_toolset is not None else 0,
         )
 
@@ -145,6 +199,7 @@ class LLMService:
                 contents=contents,
                 system_prompt=system_prompt,
                 search_enabled=active_search,
+                url_context_enabled=active_url_context,
                 toolset=active_toolset,
             )
         except Exception as e:
@@ -160,18 +215,20 @@ class LLMService:
                     messages,
                     use_primary=False,
                     search_enabled=False,
+                    url_context_enabled=False,
                     toolset=None,
                 )
 
-            # Built-in search plus custom tools is a preview combination. If it fails,
+            # Built-in tools plus custom tools is a preview combination. If it fails,
             # keep the memory tools and give up grounding for this turn.
-            if use_primary and active_search and active_toolset is not None:
-                self.logger.warning("Search plus tools failed, retrying without search", error=str(e))
+            if use_primary and (active_search or active_url_context) and active_toolset is not None:
+                self.logger.warning("Server tools plus functions failed, retrying without them", error=str(e))
                 return await self._call_llm(
                     system_prompt,
                     messages,
                     use_primary=True,
                     search_enabled=False,
+                    url_context_enabled=False,
                     toolset=toolset,
                 )
             raise
@@ -183,9 +240,19 @@ class LLMService:
         contents: list[Content],
         system_prompt: str | None,
         search_enabled: bool,
+        url_context_enabled: bool,
         toolset: LLMToolset | None,
-    ) -> str:
-        config = self._build_config(system_prompt, search_enabled=search_enabled, toolset=toolset)
+    ) -> LLMResult:
+        config = self._build_config(
+            system_prompt,
+            search_enabled=search_enabled,
+            url_context_enabled=url_context_enabled,
+            toolset=toolset,
+        )
+        sources: list[LLMSource] = []
+        failed_urls: list[str] = []
+        seen: set[str] = set()
+        urls_read = False
 
         for round_number in range(1, _MAX_TOOL_ROUNDS + 1):
             response = await asyncio.to_thread(
@@ -198,19 +265,45 @@ class LLMService:
             candidates = getattr(response, "candidates", None) or []
             grounding = getattr(candidates[0], "grounding_metadata", None) if candidates else None
             search_queries = getattr(grounding, "web_search_queries", None) or []
+
+            round_sources, round_failed, round_read = _sources_from(candidates)
+            for source in round_sources:
+                if source.url not in seen:
+                    seen.add(source.url)
+                    sources.append(source)
+            for url in round_failed:
+                if url not in failed_urls:
+                    failed_urls.append(url)
+            urls_read = urls_read or round_read
+
             self.logger.info(
                 "LLM response",
                 model=model,
                 round=round_number,
                 function_calls=len(calls),
                 search_queries=len(search_queries),
+                sources=len(sources),
+                failed_urls=len(failed_urls),
             )
+
             if toolset is None or not calls:
-                return response.text or ""
+                return LLMResult(
+                    text=response.text or "",
+                    sources=sources,
+                    failed_urls=failed_urls,
+                    url_context_attempted=url_context_enabled,
+                    urls_read=urls_read,
+                )
 
             if round_number == _MAX_TOOL_ROUNDS:
                 self.logger.warning("Tool loop limit reached", model=model, rounds=round_number)
-                return response.text or ""
+                return LLMResult(
+                    text=response.text or "",
+                    sources=sources,
+                    failed_urls=failed_urls,
+                    url_context_attempted=url_context_enabled,
+                    urls_read=urls_read,
+                )
 
             if candidates and candidates[0].content is not None:
                 # Keep the model's tool-call parts (including Gemini's signatures) in history.
@@ -230,7 +323,13 @@ class LLMService:
 
             contents.append(Content(role="user", parts=parts))
 
-        return ""
+        return LLMResult(
+            text="",
+            sources=sources,
+            failed_urls=failed_urls,
+            url_context_attempted=url_context_enabled,
+            urls_read=urls_read,
+        )
 
     def _build_messages(self, request: LLMRequest) -> list[Content]:
         messages: list[Content] = []

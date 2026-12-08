@@ -145,6 +145,20 @@ async def test_follow_uses_redirect_location(monkeypatch: pytest.MonkeyPatch) ->
     assert client.head_calls == ["https://example.com/start"]
 
 
+async def test_follow_resolves_a_relative_location(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_client(monkeypatch, _Client(location="/final"))
+    service = LinkFixerService(_settings({"example.com": {"follow": True}}))
+
+    assert await service.fix("https://example.com/start") == ["https://example.com/final"]
+
+
+async def test_follow_rejects_a_non_http_location(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_client(monkeypatch, _Client(location="javascript:alert(1)"))
+    service = LinkFixerService(_settings({"example.com": {"follow": True}}))
+
+    assert await service.fix("https://example.com/start") == ["https://example.com/start"]
+
+
 async def test_close_closes_the_shared_client(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _install_client(monkeypatch, _Client())
     service = LinkFixerService(_settings({}))
@@ -211,3 +225,35 @@ async def test_media_count_failure_returns_single_url(monkeypatch: pytest.Monkey
     service = LinkFixerService(_settings({"example.com": {"pagination": {"per_page": 1}}}))
 
     assert await service.fix("https://example.com/gallery") == ["https://example.com/gallery"]
+
+
+async def test_resolve_redirect_reads_the_location_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_client(monkeypatch, _Client(location="https://example.com/final"))
+    service = LinkFixerService(_settings({}))
+    redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
+
+    assert await service.resolve_redirect(redirect) == "https://example.com/final"
+
+
+async def test_resolve_redirect_keeps_the_original_without_a_location(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_client(monkeypatch, _Client())
+    service = LinkFixerService(_settings({}))
+    redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
+
+    assert await service.resolve_redirect(redirect) == redirect
+
+
+async def test_resolve_redirect_rejects_non_http_locations(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_client(monkeypatch, _Client(location="javascript:alert(1)"))
+    service = LinkFixerService(_settings({}))
+    redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
+
+    assert await service.resolve_redirect(redirect) == redirect
+
+
+async def test_resolve_redirect_keeps_the_original_on_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_client(monkeypatch, _Client(head_error=httpx.ConnectError("blocked")))
+    service = LinkFixerService(_settings({}))
+    redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
+
+    assert await service.resolve_redirect(redirect) == redirect

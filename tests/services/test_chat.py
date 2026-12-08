@@ -178,7 +178,9 @@ async def test_memory_is_injected_for_the_user_conversation(db: Database, settin
     await service.reply(context=DM_CONTEXT, message="hi")
 
     request = llm.requests[0]
-    assert "likes cats" in (request.system_prompt or "")
+    assert "likes cats" in request.user_prompt
+    assert "<memory>" in request.user_prompt
+    assert "<context>" in request.user_prompt
     assert request.context_messages is None
     assert llm.toolsets[0] is not None
 
@@ -192,7 +194,7 @@ async def test_memory_switch_off_stops_injection_and_tools(db: Database, setting
     await service.reply(context=DM_CONTEXT, message="hi")
 
     request = llm.requests[0]
-    assert "likes cats" not in (request.system_prompt or "")
+    assert "likes cats" not in request.user_prompt
     assert llm.toolsets[0] is None
 
 
@@ -204,7 +206,7 @@ async def test_guild_chat_does_not_use_memory(db: Database, settings: Settings) 
     await service.reply(context=GUILD_CONTEXT, message="hi")
 
     request = llm.requests[0]
-    assert "likes cats" not in (request.system_prompt or "")
+    assert "likes cats" not in request.user_prompt
     assert llm.toolsets[0] is None
     assert request.search_enabled is True
 

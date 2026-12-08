@@ -66,6 +66,7 @@ Songbird uses the following third-party services:
 |---|---|
 | Google Gemini API | AI conversation processing |
 | Google Search (via Gemini grounding) | Answering `/quickchat` queries and `/chat` when web search is enabled |
+| Google URL context (via Gemini) | Reading a linked page in `/summary`, `/quickchat`, and `/chat` |
 | Wolfram Alpha | Computational query answering |
 | Google Translate | Text translation |
 | Frankfurter | Currency exchange rates |

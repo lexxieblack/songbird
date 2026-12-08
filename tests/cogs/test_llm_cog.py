@@ -9,6 +9,7 @@ import pytest
 from songbird.bot import SongbirdBot
 from songbird.cogs.llm import LLMCog
 from songbird.models.conversation import ChatResult
+from songbird.models.llm import LLMResult, LLMSource
 from songbird.models.user_settings import UserSettings
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
@@ -38,26 +39,57 @@ def _capture_send(ctx: FakeCtx) -> AsyncMock:
 
 
 class FakeSummary:
-    def __init__(self, result: str | None) -> None:
+    def __init__(
+        self,
+        result: str | None,
+        *,
+        urls_requested: bool = False,
+        url_context_attempted: bool | None = None,
+        urls_read: bool = False,
+        failed_urls: list[str] | None = None,
+    ) -> None:
         self.result = result
+        self.urls_requested = urls_requested
+        self.url_context_attempted = urls_requested if url_context_attempted is None else url_context_attempted
+        self.urls_read = urls_read
+        self.failed_urls = failed_urls or []
         self.error: Exception | None = None
         self.texts: list[str] = []
 
-    async def generate(self, text: str) -> str | None:
+    async def generate(self, text: str) -> LLMResult | None:
         if self.error is not None:
             raise self.error
         self.texts.append(text)
-        return self.result
+        if self.result is None:
+            return None
+        return LLMResult(
+            text=self.result,
+            urls_requested=self.urls_requested,
+            url_context_attempted=self.url_context_attempted,
+            urls_read=self.urls_read,
+            failed_urls=self.failed_urls,
+        )
 
 
 class FakeQuickchat:
-    def __init__(self, answer: str) -> None:
+    def __init__(self, answer: str, sources: list[LLMSource] | None = None) -> None:
         self.answer = answer
+        self.sources = sources or []
         self.messages: list[str] = []
 
-    async def generate(self, message: str) -> str:
+    async def generate(self, message: str) -> LLMResult:
         self.messages.append(message)
-        return self.answer
+        return LLMResult(text=self.answer, sources=self.sources)
+
+
+class _Resolver:
+    def __init__(self, resolved: str) -> None:
+        self.resolved = resolved
+        self.calls: list[str] = []
+
+    async def resolve_redirect(self, url: str) -> str:
+        self.calls.append(url)
+        return self.resolved
 
 
 class FakeChatService:
@@ -77,6 +109,11 @@ class FakeChatService:
 @pytest.fixture
 def cog(fake_bot: SongbirdBot) -> LLMCog:
     return LLMCog(fake_bot)
+
+
+def test_summary_handler_is_url_context_only(cog: LLMCog) -> None:
+    assert cog.summary_handler.search_enabled is False
+    assert cog.quickchat_handler.search_enabled is True
 
 
 async def test_summary_defers_and_truncates_followup(
@@ -165,6 +202,121 @@ async def test_quickchat_sends_answer(
     assert handler.messages == ["meaning"]
     assert send.await_args is not None
     assert send.await_args.args[0] == "42"
+
+
+async def test_quickchat_attaches_source_buttons(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeQuickchat("42", sources=[LLMSource(url="https://example.com/page")])
+    monkeypatch.setattr(cog, "quickchat_handler", handler)
+    ctx = _fake(fake_ctx)
+    send = _capture_send(ctx)
+
+    await invoke(cog, "quickchat", fake_ctx, question="meaning")
+
+    assert send.await_args is not None
+    view = send.await_args.kwargs["view"]
+    assert view is not None
+    assert view.children[0].url == "https://example.com/page"
+
+
+async def test_quickchat_resolves_grounding_redirects(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
+    resolver = _Resolver("https://example.com/real")
+    monkeypatch.setattr(cog.bot.services, "link_fixer", resolver)
+    handler = FakeQuickchat("42", sources=[LLMSource(url=redirect)])
+    monkeypatch.setattr(cog, "quickchat_handler", handler)
+    ctx = _fake(fake_ctx)
+    send = _capture_send(ctx)
+
+    await invoke(cog, "quickchat", fake_ctx, question="meaning")
+
+    assert resolver.calls == [redirect]
+    assert send.await_args is not None
+    assert send.await_args.kwargs["view"].children[0].url == "https://example.com/real"
+
+
+async def test_quickchat_leaves_real_source_urls_alone(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ordinary = "https://example.com/page"
+    resolver = _Resolver("https://wrong.example")
+    monkeypatch.setattr(cog.bot.services, "link_fixer", resolver)
+    handler = FakeQuickchat("42", sources=[LLMSource(url=ordinary)])
+    monkeypatch.setattr(cog, "quickchat_handler", handler)
+    ctx = _fake(fake_ctx)
+    send = _capture_send(ctx)
+
+    await invoke(cog, "quickchat", fake_ctx, question="meaning")
+
+    assert resolver.calls == []
+    assert send.await_args is not None
+    assert send.await_args.kwargs["view"].children[0].url == ordinary
+
+
+async def test_summary_unreadable_link_sends_error(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeSummary("guess", urls_requested=True, urls_read=False)
+    monkeypatch.setattr(cog, "summary_handler", handler)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "summary", fake_ctx, text="https://example.com")
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "I could not read that link."
+
+
+async def test_summary_fallback_answer_without_url_context_is_shown(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeSummary(
+        "fallback answer",
+        urls_requested=True,
+        urls_read=False,
+        url_context_attempted=False,
+    )
+    monkeypatch.setattr(cog, "summary_handler", handler)
+    ctx = _fake(fake_ctx)
+    send = _capture_send(ctx)
+
+    await invoke(cog, "summary", fake_ctx, text="https://example.com")
+
+    assert send.await_args is not None
+    assert send.await_args.args[0] == "fallback answer"
+
+
+async def test_summary_notes_partial_failures(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeSummary(
+        "summary",
+        urls_requested=True,
+        urls_read=True,
+        failed_urls=["https://bad.example"],
+    )
+    monkeypatch.setattr(cog, "summary_handler", handler)
+    ctx = _fake(fake_ctx)
+    send = _capture_send(ctx)
+
+    await invoke(cog, "summary", fake_ctx, text="https://example.com")
+
+    assert send.await_args is not None
+    assert "Could not read: https://bad.example" in send.await_args.args[0]
 
 
 async def test_chat_passes_guild_and_channel_context(

@@ -18,7 +18,7 @@ def test_config_toml_is_not_visible() -> None:
 def test_settings_use_class_defaults(settings: Settings) -> None:
     assert settings.log_level == "INFO"
     assert settings.llm.model == "gemini-3.5-flash-lite"
-    assert settings.llm.system_prompt_path == "prompts/default.xml"
+    assert settings.llm.persona_prompt_path == "persona.md"
 
 
 def test_settings_use_fake_credentials(settings: Settings) -> None:

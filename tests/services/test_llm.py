@@ -37,7 +37,7 @@ async def test_call_builds_context_and_config(settings: Settings) -> None:
         context_messages=[_message("user", "earlier"), _message("model", "reply")],
     )
 
-    assert await service.call(request) == "answer"
+    assert (await service.call(request)).text == "answer"
 
     sent = calls[0]
     assert sent["model"] == settings.llm.model
@@ -54,7 +54,7 @@ async def test_empty_response_becomes_empty_string(settings: Settings) -> None:
 
     service = _service(settings, _make_namespace)
 
-    assert await service.call(LLMRequest(user_prompt="hi")) == ""
+    assert (await service.call(LLMRequest(user_prompt="hi"))).text == ""
 
 
 async def test_quota_error_falls_back_and_keeps_using_fallback(settings: Settings) -> None:
@@ -68,8 +68,8 @@ async def test_quota_error_falls_back_and_keeps_using_fallback(settings: Setting
 
     service = _service(settings, handler)
 
-    assert await service.call(LLMRequest(user_prompt="one")) == "fallback answer"
-    assert await service.call(LLMRequest(user_prompt="two")) == "fallback answer"
+    assert (await service.call(LLMRequest(user_prompt="one"))).text == "fallback answer"
+    assert (await service.call(LLMRequest(user_prompt="two"))).text == "fallback answer"
 
     assert seen == [settings.llm.model, settings.llm.fallback_model, settings.llm.fallback_model]
     assert service._primary_blocked_until is not None  # noqa: SLF001
@@ -100,7 +100,7 @@ async def test_primary_is_retried_after_the_block_expires(settings: Settings) ->
     service = _service(settings, handler)
     service._primary_blocked_until = datetime.now(UTC) - timedelta(seconds=1)  # noqa: SLF001
 
-    assert await service.call(LLMRequest(user_prompt="hi")) == "ok"
+    assert (await service.call(LLMRequest(user_prompt="hi"))).text == "ok"
 
     assert models == [settings.llm.model]
     assert service._primary_blocked_until is None  # noqa: SLF001
@@ -163,7 +163,7 @@ async def test_tool_call_runs_and_feeds_the_result_back(settings: Settings) -> N
     toolset = _Toolset()
     service = _service(settings, handler)
 
-    assert await service.call(LLMRequest(user_prompt="hi"), toolset=toolset) == "remembered"
+    assert (await service.call(LLMRequest(user_prompt="hi"), toolset=toolset)).text == "remembered"
 
     assert toolset.calls == [("save_memory", {"content": "likes tea"})]
     assert len(seen) == 2
@@ -184,7 +184,7 @@ async def test_search_plus_tools_retries_without_search(settings: Settings) -> N
 
     service = _service(settings, handler)
 
-    assert await service.call(LLMRequest(user_prompt="hi"), toolset=_Toolset()) == "answer"
+    assert (await service.call(LLMRequest(user_prompt="hi"), toolset=_Toolset())).text == "answer"
 
     assert len(seen) == 2
     assert len(seen[0]["config"].tools) == 2
@@ -192,3 +192,91 @@ async def test_search_plus_tools_retries_without_search(settings: Settings) -> N
     assert len(seen[1]["config"].tools) == 1
     assert seen[1]["config"].tool_config is None
     assert seen[1]["config"].tools[0].function_declarations is not None
+
+
+def _candidate(*, chunks: list[Any] | None = None, urls: list[Any] | None = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        grounding_metadata=SimpleNamespace(grounding_chunks=chunks or []),
+        url_context_metadata=SimpleNamespace(url_metadata=urls or []),
+    )
+
+
+async def test_url_context_is_attached_when_the_prompt_has_a_link(settings: Settings) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(**kwargs: Any) -> SimpleNamespace:
+        seen.append(kwargs)
+        return SimpleNamespace(text="answer", candidates=[])
+
+    service = _service(settings, handler)
+
+    await service.call(LLMRequest(user_prompt="read https://example.com/page"))
+
+    assert any(tool.url_context is not None for tool in seen[0]["config"].tools)
+
+
+async def test_url_context_is_not_attached_without_a_link(settings: Settings) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(**kwargs: Any) -> SimpleNamespace:
+        seen.append(kwargs)
+        return SimpleNamespace(text="answer", candidates=[])
+
+    service = _service(settings, handler)
+
+    await service.call(LLMRequest(user_prompt="hello"))
+
+    assert all(tool.url_context is None for tool in seen[0]["config"].tools)
+
+
+async def test_fallback_model_drops_url_context(settings: Settings) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(**kwargs: Any) -> SimpleNamespace:
+        seen.append(kwargs)
+        if kwargs["model"] == settings.llm.model:
+            raise RuntimeError("429 quota exceeded")
+        return SimpleNamespace(text="fallback answer", candidates=[])
+
+    service = _service(settings, handler)
+
+    result = await service.call(LLMRequest(user_prompt="read https://example.com"))
+
+    assert result.text == "fallback answer"
+    assert not seen[-1]["config"].tools
+
+
+async def test_sources_are_collected_and_deduped(settings: Settings) -> None:
+    candidate = _candidate(
+        chunks=[SimpleNamespace(web=SimpleNamespace(uri="https://a.example/x", title="A"))],
+        urls=[
+            SimpleNamespace(retrieved_url="https://b.example", url_retrieval_status="URL_RETRIEVAL_STATUS_SUCCESS"),
+            SimpleNamespace(retrieved_url="https://bad.example", url_retrieval_status="URL_RETRIEVAL_STATUS_ERROR"),
+            SimpleNamespace(retrieved_url="https://a.example/x", url_retrieval_status="URL_RETRIEVAL_STATUS_SUCCESS"),
+        ],
+    )
+    service = _service(settings, lambda **_: SimpleNamespace(text="answer", candidates=[candidate]))
+
+    result = await service.call(LLMRequest(user_prompt="read https://b.example"))
+
+    assert [source.url for source in result.sources] == ["https://a.example/x", "https://b.example"]
+    assert result.failed_urls == ["https://bad.example"]
+    assert result.urls_requested is True
+    assert result.url_context_attempted is True
+    assert result.urls_read is True
+
+
+async def test_all_url_failures_leave_urls_read_false(settings: Settings) -> None:
+    candidate = _candidate(
+        urls=[
+            SimpleNamespace(retrieved_url="https://bad.example", url_retrieval_status="URL_RETRIEVAL_STATUS_ERROR"),
+        ]
+    )
+    service = _service(settings, lambda **_: SimpleNamespace(text="guess", candidates=[candidate]))
+
+    result = await service.call(LLMRequest(user_prompt="read https://bad.example"))
+
+    assert result.urls_requested is True
+    assert result.url_context_attempted is True
+    assert result.urls_read is False
+    assert result.failed_urls == ["https://bad.example"]

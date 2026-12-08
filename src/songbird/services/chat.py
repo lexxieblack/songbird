@@ -17,7 +17,7 @@ from songbird.services.memory import MemoryService
 from songbird.services.memory_tools import MemoryToolset
 from songbird.services.user_settings import UserSettingsService
 from songbird.utils.logging import get_logger
-from songbird.utils.prompts import build_user_context, get_system_prompt
+from songbird.utils.prompts import build_context_block, get_system_prompt
 
 
 class ChatService:
@@ -68,11 +68,12 @@ class ChatService:
         )
 
         try:
-            reply = await self.llm.call(request, toolset=toolset)
+            result = await self.llm.call(request, toolset=toolset)
         except Exception as e:
             raise ChatUnavailableError() from e
 
-        if not reply or not reply.strip():
+        reply = result.text
+        if not reply.strip():
             self.logger.warning("Empty LLM response, skipping save", user_id=context.user_id, username=context.username)
             return ChatResult(text="")
 
@@ -207,27 +208,27 @@ class ChatService:
         message: str,
         search_enabled: bool,
     ) -> LLMRequest:
-        system_parts = [get_system_prompt(self.settings.llm.system_prompt_path), self._context_text(context)]
+        user_prompt_parts = [
+            build_context_block(
+                user_id=context.user_id,
+                username=context.username,
+                guild_name=context.guild_name,
+                channel_name=context.channel_name,
+            )
+        ]
         if memory_block:
-            system_parts.append(f"\n{memory_block}")
+            user_prompt_parts.append(f"<memory>\n{memory_block}\n</memory>")
+        user_prompt_parts.append(self._format_user_message(context, message))
 
         context_messages = [LLMContextMessage(role=item.role.value, content=item.content) for item in reversed(messages)]
         return LLMRequest(
-            system_prompt="\n".join(system_parts),
-            user_prompt=self._format_user_message(context, message),
+            system_prompt=get_system_prompt(
+                self.settings.llm.persona_prompt_path,
+                reload=self.settings.llm.reload_prompts,
+            ),
+            user_prompt="\n\n".join(user_prompt_parts),
             context_messages=context_messages or None,
             search_enabled=search_enabled,
-        )
-
-    def _context_text(self, context: ConversationContext) -> str:
-        if context.scope is ConversationScope.GUILD:
-            return f"\nServer Name: {context.guild_name}"
-
-        return "\nUser Context:\n" + build_user_context(
-            user_id=context.user_id,
-            username=context.username,
-            guild_name=context.guild_name,
-            channel_name=context.channel_name,
         )
 
     @staticmethod

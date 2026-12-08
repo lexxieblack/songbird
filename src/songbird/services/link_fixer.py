@@ -1,4 +1,4 @@
-from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 import httpx
 from structlog import BoundLogger
@@ -22,6 +22,27 @@ class LinkFixerService:
 
     async def close(self) -> None:
         await self._client.aclose()
+
+    async def resolve_redirect(self, url: str) -> str:
+        """Return the target of a redirect by reading Location, without fetching the page.
+
+        Used for Google's opaque grounding redirects, whose path carries no
+        information. Failure keeps the original URL, which still works as a link.
+        """
+        try:
+            return await self._redirect_target(url) or url
+        except httpx.HTTPError:
+            return url
+
+    async def _redirect_target(self, url: str) -> str | None:
+        """The one-hop redirect target, or None when there is no usable Location."""
+        response = await self._client.head(url)
+        location = response.headers.get("location")
+        if not location:
+            return None
+
+        resolved = urljoin(url, location)
+        return resolved if resolved.startswith(("http://", "https://")) else None
 
     async def fix(self, text: str) -> list[str]:
         urls = extract_urls(text)
@@ -61,9 +82,7 @@ class LinkFixerService:
 
     async def _follow_url(self, url: str) -> str:
         try:
-            response = await self._client.head(url)
-            location = response.headers.get("location")
-            return location if isinstance(location, str) else url
+            return await self._redirect_target(url) or url
         except httpx.HTTPError as e:
             self.logger.exception("Failed to follow link", url=url, error=e)
             return url

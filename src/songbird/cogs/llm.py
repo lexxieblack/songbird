@@ -1,4 +1,6 @@
+import asyncio
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 import discord
 
@@ -8,11 +10,21 @@ from songbird.db.models.chat.conversation import ConversationScope
 from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.listeners.common import send_messages
 from songbird.models.conversation import ChatSource, ConversationContext
+from songbird.models.llm import LLMSource
 from songbird.ui.views.memory import MemoryButtonView
+from songbird.ui.views.sources import SourceLinksView
 from songbird.utils.text import truncate_text
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
+
+_GROUNDING_REDIRECT_HOST = "vertexaisearch.cloud.google.com"
+
+
+def _is_grounding_redirect(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (host == _GROUNDING_REDIRECT_HOST or host.endswith(f".{_GROUNDING_REDIRECT_HOST}"))
 
 
 class LLMCog(BaseCog):
@@ -21,11 +33,17 @@ class LLMCog(BaseCog):
 
         self.summary_handler = LLMHandler(
             self.services.llm,
-            self.settings.llm.summary_system_prompt,
+            self.settings.llm.summary_prompt_path,
+            reload=self.settings.llm.reload_prompts,
+            search_enabled=False,
             empty_result=None,
             error_result="Error: failed to generate summary",
         )
-        self.quickchat_handler = LLMHandler(self.services.llm, self.settings.llm.quickchat_system_prompt)
+        self.quickchat_handler = LLMHandler(
+            self.services.llm,
+            self.settings.llm.quickchat_prompt_path,
+            reload=self.settings.llm.reload_prompts,
+        )
 
         self.logger.debug("LLM handlers initialized")
 
@@ -43,12 +61,24 @@ class LLMCog(BaseCog):
         self.logger.info("Summary command", user_id=ctx.author.id, username=ctx.author.name, text=text)
 
         try:
-            summary_result = await self.summary_handler.generate(text or "")
-            if not summary_result:
+            result = await self.summary_handler.generate(text or "")
+            if result is None or not result.text.strip():
                 await ctx.delete()
                 return
 
-            await ctx.followup.send(truncate_text(summary_result, 2000), allowed_mentions=discord.AllowedMentions.none())
+            if result.urls_requested and result.url_context_attempted and not result.urls_read:
+                await self.send_error(ctx, "I could not read that link.")
+                return
+
+            note = ""
+            if result.failed_urls:
+                missed = ", ".join(result.failed_urls[:3])
+                extra = len(result.failed_urls) - 3
+                suffix = f" and {extra} more" if extra > 0 else ""
+                note = f"\n\n-# Could not read: {missed}{suffix}"
+
+            body = truncate_text(result.text, 2000 - len(note)) + note
+            await ctx.followup.send(body, allowed_mentions=discord.AllowedMentions.none())
             self.logger.info("Summary success", user_id=ctx.author.id, username=ctx.author.name)
 
         except Exception as e:
@@ -69,8 +99,11 @@ class LLMCog(BaseCog):
         self.logger.info("Quickchat command", user_id=ctx.author.id, username=ctx.author.name, question=question)
 
         try:
-            answer = await self.quickchat_handler.generate(question)
-            await send_messages(ctx.followup, answer or "")
+            result = await self.quickchat_handler.generate(question)
+            text = result.text if result is not None else ""
+            sources = await self._resolve_sources(result.sources) if result is not None and result.sources else []
+            view = SourceLinksView(sources) if sources else None
+            await send_messages(ctx.followup, text, view=view)
             self.logger.info("Quickchat success", user_id=ctx.author.id, username=ctx.author.name)
 
         except Exception as e:
@@ -130,6 +163,15 @@ class LLMCog(BaseCog):
         except Exception as e:
             self.logger.exception("Chat failed", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Chat failed.")
+
+    async def _resolve_sources(self, sources: list[LLMSource]) -> list[LLMSource]:
+        async def resolve(source: LLMSource) -> LLMSource:
+            if not _is_grounding_redirect(source.url):
+                return source
+            resolved = await self.services.link_fixer.resolve_redirect(source.url)
+            return source.model_copy(update={"url": resolved})
+
+        return list(await asyncio.gather(*(resolve(source) for source in sources)))
 
     async def _maybe_send_chat_hint(
         self,

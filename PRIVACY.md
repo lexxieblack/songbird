@@ -73,7 +73,7 @@ When you chat with Songbird, your messages (including conversation history) are 
 - Your shared conversation history, including DM and `/chat` messages
 - Content of a message you reply to, when the bot can read it
 
-The model may use Google Search grounding when you enable web search for `/chat`, and `/quickchat` and `/summary` keep grounding on. When that happens, the search query is also processed by Google Search. `/summary` sends the text you provide to the same API.
+The model may use Google Search grounding for `/quickchat` and `/chat` when web search is enabled. `/quickchat`, `/chat`, and `/summary` may also use Google's URL context tool: when a message contains a link, the page content is retrieved and processed by Google alongside the text you provide. `/summary` sends the text you provide to the same API.
 
 Songbird uses Google's **paid tier**. Google states that on the paid tier, prompts and responses are not used to improve its products. Google's processing is otherwise governed by [Google's Privacy Policy](https://policies.google.com/privacy) and [Google's AI Terms](https://ai.google.dev/terms). Songbird does not control how Google handles data sent to their API.
 

@@ -1,88 +1,83 @@
+import os
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from songbird.utils.prompts import DEFAULT_SYSTEM_PROMPT, SafeDict, build_user_context, get_system_prompt, load_prompt
-
-
-def test_safe_dict_keeps_unknown_placeholders() -> None:
-    assert "{unknown}".format_map(SafeDict()) == "{unknown}"
-
-
-def test_safe_dict_formats_known_keys() -> None:
-    assert "{name} {missing}".format_map(SafeDict({"name": "Songbird"})) == "Songbird {missing}"
-
-
-@pytest.mark.parametrize(
-    ("guild_name", "channel_name", "expected"),
-    [
-        (None, None, "User: alice (ID: 1)\nContext: Direct message (DM)"),
-        ("Night City", None, "User: alice (ID: 1)\nServer: Night City\nContext: Guild/server conversation"),
-        (
-            "Night City",
-            "general",
-            "User: alice (ID: 1)\nServer: Night City\nServer channel: general\nContext: Guild/server conversation",
-        ),
-        (None, "general", "User: alice (ID: 1)\nContext: Direct message (DM)"),
-    ],
+from songbird.utils.prompts import (
+    PromptNotFoundError,
+    build_context_block,
+    get_system_prompt,
+    load_prompt,
 )
-def test_build_user_context(guild_name: str | None, channel_name: str | None, expected: str) -> None:
-    assert build_user_context(1, "alice", guild_name, channel_name) == expected
+
+PROMPTS = ["persona.md", "dev-persona.md", "summary.md", "quickchat.md"]
 
 
-def test_get_system_prompt_without_a_path_returns_the_default() -> None:
-    assert get_system_prompt() == DEFAULT_SYSTEM_PROMPT
+@pytest.mark.parametrize("name", PROMPTS)
+def test_packaged_prompt_loads(name: str) -> None:
+    assert load_prompt(name).strip()
 
 
-def test_get_system_prompt_falls_back_to_the_default_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "prompts").mkdir()
-    (tmp_path / "prompts" / "default.xml").write_text("Default persona {datetime}", encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-
-    prompt = get_system_prompt(str(tmp_path / "missing.xml"))
-
-    assert prompt.startswith("Default persona 20")
+def test_persona_stays_within_budget() -> None:
+    assert len(load_prompt("persona.md")) <= 7000
 
 
-def test_get_system_prompt_falls_back_to_hard_coded_prompt_when_default_is_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-
-    assert get_system_prompt(str(tmp_path / "missing.xml")) == DEFAULT_SYSTEM_PROMPT
-
-
-def test_get_system_prompt_formats_datetime_and_keeps_unknown_placeholders(tmp_path: Path) -> None:
-    prompt_file = tmp_path / "prompt.xml"
-    prompt_file.write_text("Now: {datetime}\nKeep {unknown}", encoding="utf-8")
-
-    prompt = get_system_prompt(str(prompt_file))
-
-    assert prompt.startswith("Now: 20")
-    assert "(UK local time)" in prompt
-    assert "{datetime}" not in prompt
-    assert "{unknown}" in prompt
-
-
-def test_load_prompt_reads_the_file_verbatim(tmp_path: Path) -> None:
-    prompt_file = tmp_path / "prompt.txt"
+def test_load_prompt_reads_an_absolute_path(tmp_path: Path) -> None:
+    prompt_file = tmp_path / "prompt.md"
     prompt_file.write_text("line one\nline two\n", encoding="utf-8")
 
     assert load_prompt(prompt_file) == "line one\nline two\n"
 
 
 def test_load_prompt_raises_for_a_missing_file(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError, match="Prompt file not found"):
-        load_prompt(tmp_path / "missing.txt")
+    with pytest.raises(PromptNotFoundError, match="Prompt file not found"):
+        load_prompt(tmp_path / "missing.md")
 
 
-def test_load_prompt_caches_by_resolved_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    prompt_file = tmp_path / "prompt.txt"
+def test_load_prompt_caches_until_the_mtime_changes(tmp_path: Path) -> None:
+    prompt_file = tmp_path / "prompt.md"
+    first_mtime = time.time() - 10
     prompt_file.write_text("first", encoding="utf-8")
+    os.utime(prompt_file, (first_mtime, first_mtime))
 
-    assert load_prompt("prompt.txt") == "first"
+    assert load_prompt(prompt_file, reload=True) == "first"
 
     prompt_file.write_text("second", encoding="utf-8")
+    os.utime(prompt_file, (first_mtime, first_mtime))
+    assert load_prompt(prompt_file, reload=True) == "first"
 
-    assert load_prompt(prompt_file) == "first"
+    later_mtime = first_mtime + 10
+    os.utime(prompt_file, (later_mtime, later_mtime))
+    assert load_prompt(prompt_file, reload=True) == "second"
+
+
+def test_get_system_prompt_strips_whitespace(tmp_path: Path) -> None:
+    prompt_file = tmp_path / "prompt.md"
+    prompt_file.write_text("\n  persona  \n", encoding="utf-8")
+
+    assert get_system_prompt(str(prompt_file)) == "persona"
+
+
+@pytest.mark.parametrize(
+    ("guild_name", "channel_name", "expected_lines"),
+    [
+        (None, None, ["Scope: direct message", "User: alice (ID: 1)"]),
+        ("Night City", "general", ["Scope: guild channel", "Server: Night City", "Channel: general"]),
+    ],
+)
+def test_build_context_block(guild_name: str | None, channel_name: str | None, expected_lines: list[str]) -> None:
+    block = build_context_block(
+        user_id=1,
+        username="alice",
+        guild_name=guild_name,
+        channel_name=channel_name,
+        now=datetime(2026, 1, 1, 12, 0, tzinfo=UTC),
+    )
+
+    assert block.startswith("<context>\n")
+    assert block.endswith("\n</context>")
+    assert "2026-01-01 12:00:00 UTC" in block
+    for line in expected_lines:
+        assert line in block

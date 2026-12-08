@@ -23,6 +23,7 @@ from songbird.services.translation import TranslationService
 from songbird.services.user_settings import UserSettingsService
 from songbird.services.wolfram import WolframService
 from songbird.utils.logging import get_logger
+from songbird.utils.prompts import validate_prompts
 
 if TYPE_CHECKING:
     from songbird.config import Settings
@@ -62,6 +63,14 @@ async def create_container(settings: "Settings") -> ServiceContainer:
     """Create the engine, long-lived services, and their shared dependencies."""
     log = logger.bind(component="container")
     log.info("Creating service container")
+
+    validate_prompts(
+        [
+            settings.llm.persona_prompt_path,
+            settings.llm.summary_prompt_path,
+            settings.llm.quickchat_prompt_path,
+        ]
+    )
 
     db = Database(settings.db)
     log.info("Database engine created", pool_size=settings.db.pool_size, max_overflow=settings.db.max_overflow)

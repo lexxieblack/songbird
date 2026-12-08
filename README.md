@@ -15,10 +15,10 @@ A Discord bot that embodies the persona of **Song So Mi (Songbird)** from Cyberp
 Conversational AI driven by Google Gemini, with per-user memory and a shared conversation history stored in PostgreSQL. DMs and `/chat` are one conversation: what you say in a DM is available when you use `/chat` in a server, and vice versa. `/chat` replies are private by default in servers and can be made public in `/user-settings`. Songbird can save durable facts about you and update them when you correct them. Server admins can toggle passive mention and reply responses independently with `/server-settings`.
 
 ### Quick Chat (`/quickchat`)
-One-off AI queries with Google Search grounding — no context, no history saved.
+One-off AI queries with Google Search grounding and URL context — no context, no history saved. When sources are found, they appear as link buttons on the reply.
 
 ### Summary (`/summary`)
-Summarize text or URL content using AI.
+Summarize pasted text or read a linked page with AI.
 
 ### Link Fixing (`/fix`)
 Fix social media embeds automatically (when the domain is marked `chat` in the config) or on demand:
@@ -138,6 +138,8 @@ Songbird loads settings from `config.toml`, constructor arguments, environment v
 | `BOT__FEEDBACK_CHANNEL_ID` | Forum channel ID for feedback |
 | `BOT__MANAGEMENT_GUILD_ID` | Optional server ID where owner-only management commands are visible |
 | `BOT__DEBUG_GUILD_ID` | Optional server ID for development |
+
+Prompt files ship inside the package at `src/songbird/prompts/` (`persona.md`, `dev-persona.md`, `summary.md`, and `quickchat.md`). `llm.persona_prompt_path`, `llm.summary_prompt_path`, and `llm.quickchat_prompt_path` accept a packaged filename or an absolute path. Set `llm.reload_prompts = true` to pick up edits without a restart; the dev bot selects `dev-persona.md` with `LLM__PERSONA_PROMPT_PATH="dev-persona.md"` in `.env`.
 
 ### System dependencies
 
