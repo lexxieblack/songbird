@@ -33,6 +33,15 @@ def test_setup_logging_configures_structlog(monkeypatch: pytest.MonkeyPatch) -> 
     assert structlog.is_configured()
 
 
+def test_http_client_logs_are_quieted(monkeypatch: pytest.MonkeyPatch) -> None:
+    _capture(monkeypatch)
+
+    setup_logging("DEBUG")
+
+    assert logging.getLogger("httpx").level == logging.WARNING
+    assert logging.getLogger("httpcore").level == logging.WARNING
+
+
 def test_info_level_filters_debug(monkeypatch: pytest.MonkeyPatch) -> None:
     stream = _capture(monkeypatch)
     logger = setup_logging("INFO")
