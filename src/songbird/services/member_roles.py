@@ -33,10 +33,6 @@ class MemberRolesService:
         async with self.db.session() as repos:
             return await repos.guild_member_roles.delete_for_guild(guild_id)
 
-    async def forget_user(self, user_id: int) -> int:
-        async with self.db.session() as repos:
-            return await repos.guild_member_roles.delete_for_user(user_id)
-
     async def purge_expired(self, days: int = RETENTION_DAYS) -> int:
         cutoff = datetime.now(UTC) - timedelta(days=days)
         async with self.db.session() as repos:

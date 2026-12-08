@@ -51,7 +51,6 @@ async def test_mark_left_is_idempotent_and_rejoin_clears_it(public_session: Asyn
     await public_session.commit()
 
     assert rejoined.left_at is None
-    assert [guild.guild_id for guild in await repo.list_left()] == []
 
 
 async def test_ensure_does_not_touch_but_touch_does(public_session: AsyncSession) -> None:

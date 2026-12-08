@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from datetime import datetime
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -52,8 +51,3 @@ class BotUserRepository:
         stmt = delete(bot_user_table).where(bot_user_table.c.user_id == user_id).returning(bot_user_table.c.user_id)
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none() is not None
-
-    async def list_stale(self, seen_before: datetime) -> list[BotUser]:
-        stmt = select(bot_user_table).where(bot_user_table.c.last_seen_at < seen_before).order_by(bot_user_table.c.last_seen_at)
-        result = await self.session.execute(stmt)
-        return [BotUser.model_validate(row) for row in result.mappings()]

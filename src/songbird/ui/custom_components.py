@@ -203,6 +203,12 @@ def generate_container(
     return container
 
 
+def success_view(title: str, description: str | None = None) -> DesignerView:
+    view = DesignerView(timeout=60)
+    view.add_item(generate_container(title=f"## {title}", subtitle=description, components=[]))
+    return view
+
+
 def generate_back_container(
     title: str,
     view: BaseView,

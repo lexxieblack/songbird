@@ -142,7 +142,6 @@ class FakeBot:
                 take=AsyncMock(return_value=None),
                 count_for_guild=AsyncMock(return_value=0),
                 forget_guild=AsyncMock(return_value=0),
-                forget_user=AsyncMock(return_value=0),
                 purge_expired=AsyncMock(return_value=0),
             ),
             feedback=None,

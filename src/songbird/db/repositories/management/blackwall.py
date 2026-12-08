@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,8 +49,3 @@ class BlackwallRepository:
         if row is None:
             raise BlackwallNotFoundError(data={"guild_id": guild_id})
         return Blackwall.model_validate(row)
-
-    async def delete(self, guild_id: int) -> bool:
-        stmt = delete(blackwall_table).where(blackwall_table.c.guild_id == guild_id).returning(blackwall_table.c.guild_id)
-        result = await self.session.execute(stmt)
-        return result.scalar_one_or_none() is not None

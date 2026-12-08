@@ -56,18 +56,13 @@ async def test_conversation_deletes(public_session: AsyncSession) -> None:
     await _setup(public_session)
 
     repo = ConversationRepository(public_session)
-    dm = await repo.get_or_create_user(1)
     guild = await repo.get_or_create_guild(1)
     await public_session.commit()
 
-    assert await repo.delete_for_user(1) is True
-    await public_session.commit()
-    assert await repo.find(dm.id) is None
-    assert await repo.find(guild.id) is not None
-
     assert await repo.delete_for_guild(1) is True
     await public_session.commit()
-    assert await repo.find(guild.id) is None
+    assert await repo.delete_for_guild(1) is False
+    assert (await repo.get_or_create_guild(1)).id != guild.id
 
 
 async def test_message_history_and_limits(public_session: AsyncSession) -> None:
@@ -87,7 +82,7 @@ async def test_message_history_and_limits(public_session: AsyncSession) -> None:
 
     assert [message.content for message in await repo.get_all(dm.id)] == expected
     assert [message.content for message in await repo.get_newest(dm.id, limit=3)] == ["m4", "u4", "m3"]
-    assert await repo.count(dm.id) == 10
+    assert len(await repo.get_all(dm.id)) == 10
 
 
 async def test_trim_boundaries(public_session: AsyncSession) -> None:
@@ -123,7 +118,7 @@ async def test_delete_last_and_delete_all(public_session: AsyncSession) -> None:
     assert [message.content for message in await repo.get_all(dm.id)] == ["m0", "m1"]
     assert await repo.delete_all(dm.id) == 2
     await public_session.commit()
-    assert await repo.count(dm.id) == 0
+    assert await repo.get_all(dm.id) == []
 
 
 async def test_delete_last_removes_the_user_turn_with_its_reply(public_session: AsyncSession) -> None:

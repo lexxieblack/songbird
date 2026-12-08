@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from uuid import UUID
 
 from sqlalchemy import Column, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -13,12 +12,6 @@ from songbird.utils.id_factory import make_id
 @dataclass
 class ConversationRepository:
     session: AsyncSession
-
-    async def find(self, conversation_id: UUID) -> Conversation | None:
-        stmt = select(conversation_table).where(conversation_table.c.id == conversation_id)
-        result = await self.session.execute(stmt)
-        row = result.mappings().one_or_none()
-        return Conversation.model_validate(row) if row is not None else None
 
     async def find_user(self, user_id: int) -> Conversation | None:
         return await self._find(ConversationScope.USER, conversation_table.c.user_id, user_id)
@@ -39,20 +32,6 @@ class ConversationRepository:
         The caller must have inserted the ``guild`` row first, because the FK requires it.
         """
         return await self._get_or_create(ConversationScope.GUILD, conversation_table.c.guild_id, guild_id)
-
-    async def delete(self, conversation_id: UUID) -> bool:
-        stmt = delete(conversation_table).where(conversation_table.c.id == conversation_id).returning(conversation_table.c.id)
-        result = await self.session.execute(stmt)
-        return result.scalar_one_or_none() is not None
-
-    async def delete_for_user(self, user_id: int) -> bool:
-        stmt = (
-            delete(conversation_table)
-            .where(conversation_table.c.user_id == user_id, conversation_table.c.scope == ConversationScope.USER.value)
-            .returning(conversation_table.c.id)
-        )
-        result = await self.session.execute(stmt)
-        return result.scalar_one_or_none() is not None
 
     async def delete_for_guild(self, guild_id: int) -> bool:
         stmt = (

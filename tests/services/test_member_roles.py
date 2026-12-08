@@ -58,18 +58,6 @@ async def test_count_and_forget_guild(db: Database, public_session: AsyncSession
     assert await service.count_for_guild(2) == 1
 
 
-async def test_forget_user_spans_guilds(db: Database, public_session: AsyncSession) -> None:
-    await _seed(public_session)
-    await _seed(public_session, guild_id=2)
-    service = MemberRolesService(db)
-    await service.record(1, 7, (2,))
-    await service.record(2, 7, (3,))
-    await service.record(1, 8, (4,))
-
-    assert await service.forget_user(7) == 2
-    assert await GuildMemberRolesRepository(public_session).count_for_guild(1) == 1
-
-
 async def test_purge_expired_only_removes_old_rows(db: Database, public_session: AsyncSession) -> None:
     await _seed(public_session)
     service = MemberRolesService(db)

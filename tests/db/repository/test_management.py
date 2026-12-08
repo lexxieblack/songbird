@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +13,7 @@ from songbird.db.models.management.audit_log import (
     BLACKWALL_TRIGGER_ACTIONS,
     AuditLogAction,
     CreateAuditLog,
+    audit_log_table,
 )
 from songbird.db.models.management.blackwall import BlackwallPunishment, CreateBlackwall, UpdateBlackwall
 from songbird.db.models.management.bot_settings import BotStatus, UpdateBotSettings
@@ -158,7 +159,7 @@ async def test_blackwall_create_requires_guild(public_session: AsyncSession) -> 
     await public_session.rollback()
 
 
-async def test_audit_listing_counting_and_global_filter(public_session: AsyncSession) -> None:
+async def test_audit_counting_and_global_rows(public_session: AsyncSession) -> None:
     await _setup(public_session)
     repo = AuditLogRepository(public_session)
 
@@ -168,21 +169,14 @@ async def test_audit_listing_counting_and_global_filter(public_session: AsyncSes
     await repo.create(CreateAuditLog(action=AuditLogAction.BLACKWALL_BAN, guild_id=1, target_id=1))
     await public_session.commit()
 
-    global_entries = await repo.list_entries(global_only=True)
-    assert [entry.action for entry in global_entries] == [AuditLogAction.USER_BAN]
-    assert global_entries[0].metadata == {"reason": "spam"}
-
-    guild_entries = await repo.list_entries(1)
-    assert {entry.action for entry in guild_entries} == {
+    rows = (await public_session.execute(select(audit_log_table))).mappings().all()
+    assert {row["action"] for row in rows} == {
+        AuditLogAction.USER_BAN,
         AuditLogAction.BLACKWALL_WARN,
         AuditLogAction.BLACKWALL_KICK,
         AuditLogAction.BLACKWALL_BAN,
     }
-
-    warns = await repo.list_entries(1, action=AuditLogAction.BLACKWALL_WARN)
-    assert [entry.action for entry in warns] == [AuditLogAction.BLACKWALL_WARN]
-
-    assert len(await repo.list_for_target(1)) == 4
+    assert next(row for row in rows if row["action"] == AuditLogAction.USER_BAN)["metadata"] == {"reason": "spam"}
     assert await repo.count(1, BLACKWALL_TRIGGER_ACTIONS) == 3
 
 
@@ -217,12 +211,12 @@ async def test_user_erasure_cascades_but_ban_survives(public_session: AsyncSessi
     assert await UserSettingsRepository(public_session).find(1) is None
     assert await UserMemoryRepository(public_session).count(1) == 0
     assert await FeedbackThreadRepository(public_session).find(1) is None
-    assert await ConversationRepository(public_session).find(dm.id) is None
+    assert await ConversationRepository(public_session).find_user(1) is None
     assert await UserBanRepository(public_session).is_banned(1) is True
 
     rows = await public_session.execute(text("SELECT content FROM message ORDER BY id"))
     assert [row[0] for row in rows] == ["theirs"]
-    assert await ConversationRepository(public_session).find(guild_conversation.id) is not None
+    assert await ConversationRepository(public_session).find_guild(1) is not None
 
 
 async def test_guild_ban_deletes_conversation_but_keeps_registry(public_session: AsyncSession) -> None:
@@ -239,4 +233,4 @@ async def test_guild_ban_deletes_conversation_but_keeps_registry(public_session:
 
     assert await GuildRepository(public_session).find(1) is not None
     assert await GuildBanRepository(public_session).is_banned(1) is True
-    assert await ConversationRepository(public_session).find(guild_conversation.id) is None
+    assert await ConversationRepository(public_session).find_guild(1) is None

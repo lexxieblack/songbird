@@ -6,7 +6,7 @@ from discord.ui import ActionRow, Button, DesignerView, Section, TextDisplay, Vi
 
 from songbird.db.models.chat.user_memory import UserMemory
 from songbird.services.memory import MEMORY_LIMIT, MemoryService
-from songbird.ui.custom_components import CallbackButton, ConfirmView, generate_container
+from songbird.ui.custom_components import CallbackButton, ConfirmView, generate_container, success_view
 from songbird.ui.modals.memory import MemoryEditModal
 from songbird.utils.permissions import can_interact
 
@@ -110,7 +110,7 @@ class MemoryEditorView(DesignerView):
                 if not deleted:
                     await confirm_interaction.followup.send("That memory no longer exists.", ephemeral=True)
                     return
-                await confirm_interaction.edit_original_response(view=_success_view("Memory forgotten"))
+                await confirm_interaction.edit_original_response(view=success_view("Memory forgotten"))
 
             async def cancel(cancel_interaction: Interaction) -> None:
                 await cancel_interaction.response.edit_message(view=self)
@@ -167,9 +167,3 @@ class MemoryButtonView(View):
     def __init__(self, memory_id: int, user_id: int, memory_service: MemoryService) -> None:
         super().__init__(timeout=180)
         self.add_item(_OpenMemoryButton(memory_id, user_id, memory_service))
-
-
-def _success_view(title: str) -> DesignerView:
-    view = DesignerView(timeout=60)
-    view.add_item(generate_container(title=f"## {title}", components=[]))
-    return view

@@ -78,11 +78,6 @@ class GuildRepository:
         row = result.mappings().one_or_none()
         return Guild.model_validate(row) if row is not None else None
 
-    async def list_left(self) -> list[Guild]:
-        stmt = select(guild_table).where(guild_table.c.left_at.is_not(None)).order_by(guild_table.c.left_at)
-        result = await self.session.execute(stmt)
-        return [Guild.model_validate(row) for row in result.mappings()]
-
     async def list_all(self) -> list[Guild]:
         stmt = select(guild_table).order_by(guild_table.c.guild_id)
         result = await self.session.execute(stmt)

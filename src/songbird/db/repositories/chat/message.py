@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from songbird.db.models.chat.conversation import ConversationScope, conversation_table
@@ -48,11 +48,6 @@ class MessageRepository:
 
         result = await self.session.execute(stmt)
         return [Message.model_validate(row) for row in result.mappings()]
-
-    async def count(self, conversation_id: UUID) -> int:
-        stmt = select(func.count()).select_from(message_table).where(message_table.c.conversation_id == conversation_id)
-        result = await self.session.execute(stmt)
-        return int(result.scalar_one())
 
     async def delete_all(self, conversation_id: UUID) -> int:
         stmt = delete(message_table).where(message_table.c.conversation_id == conversation_id)

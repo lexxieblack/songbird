@@ -59,13 +59,13 @@ async def test_ban_user_cascades_and_keeps_the_ban(db: Database, public_session:
         assert await repos.user_settings.find(1) is None
         assert await repos.user_memory.count(1) == 0
         assert await repos.feedback.find(1) is None
-        assert await repos.conversations.find(dm.id) is None
+        assert await repos.conversations.find_user(1) is None
         assert await repos.user_bans.is_banned(1) is True
         assert await repos.guild_member_roles.count_for_guild(1) == 0
-        assert await repos.conversations.find(guild_conversation.id) is not None
-        entries = await repos.audit.list_entries(global_only=True)
-        assert entries[0].action is AuditLogAction.USER_BAN
-        assert entries[0].actor_id == 999
+        assert await repos.conversations.find_guild(1) is not None
+
+    audit_rows = (await public_session.execute(text("SELECT action, actor_id FROM audit_log WHERE guild_id IS NULL"))).all()
+    assert [tuple(row) for row in audit_rows] == [(AuditLogAction.USER_BAN.value, 999)]
 
     rows = await public_session.execute(text("SELECT content FROM message ORDER BY id"))
     assert [row[0] for row in rows] == ["theirs"]
@@ -79,21 +79,20 @@ async def test_duplicate_ban_raises(db: Database) -> None:
         await service.ban_user(actor_id=999, user_id=1)
 
 
-async def test_unban_user_returns_bool_and_audits(db: Database) -> None:
+async def test_unban_user_returns_bool_and_audits(db: Database, public_session: AsyncSession) -> None:
     service = ManagementService(db)
     await service.ban_user(actor_id=999, user_id=1)
 
     assert await service.unban_user(actor_id=999, user_id=1) is True
     assert await service.unban_user(actor_id=999, user_id=1) is False
 
-    async with db.session() as repos:
-        entries = await repos.audit.list_entries(global_only=True)
-        assert {entry.action for entry in entries} == {AuditLogAction.USER_BAN, AuditLogAction.USER_UNBAN}
+    rows = (await public_session.execute(text("SELECT action FROM audit_log WHERE guild_id IS NULL"))).all()
+    assert {row[0] for row in rows} == {AuditLogAction.USER_BAN.value, AuditLogAction.USER_UNBAN.value}
 
 
 async def test_ban_guild_deletes_the_conversation_but_keeps_the_guild(db: Database, public_session: AsyncSession) -> None:
     await _seed(public_session)
-    guild_conversation = await ConversationRepository(public_session).get_or_create_guild(1)
+    await ConversationRepository(public_session).get_or_create_guild(1)
     await public_session.commit()
 
     service = ManagementService(db)
@@ -102,10 +101,11 @@ async def test_ban_guild_deletes_the_conversation_but_keeps_the_guild(db: Databa
     assert ban.guild_id == 1
     async with db.session() as repos:
         assert await repos.guilds.find(1) is not None
-        assert await repos.conversations.find(guild_conversation.id) is None
+        assert await repos.conversations.find_guild(1) is None
         assert await repos.guild_bans.is_banned(1) is True
-        entries = await repos.audit.list_entries(global_only=True)
-        assert entries[0].action is AuditLogAction.GUILD_BAN
+
+    audit_rows = (await public_session.execute(text("SELECT action FROM audit_log WHERE guild_id IS NULL"))).all()
+    assert [row[0] for row in audit_rows] == [AuditLogAction.GUILD_BAN.value]
 
     assert await service.unban_guild(actor_id=999, guild_id=1) is True
     assert await service.unban_guild(actor_id=999, guild_id=1) is False

@@ -9,7 +9,7 @@ from songbird.cogs.base import BaseCog
 from songbird.db.models.chat.user_memory import MemorySource
 from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.models.user_settings import UserSettings
-from songbird.ui.custom_components import ConfirmView, generate_container
+from songbird.ui.custom_components import ConfirmView, success_view
 from songbird.ui.modals.memory import MemoryEditModal
 from songbird.ui.views.memory import MemoryListView
 from songbird.ui.views.user_settings import UserSettingsCategory, UserSettingsView
@@ -146,7 +146,7 @@ class UserSettingsCog(BaseCog):
                 await confirm_interaction.followup.send("Failed to delete your memories.", ephemeral=True)
                 return
             await confirm_interaction.edit_original_response(
-                view=_success_view("Memories forgotten", f"Deleted {deleted} memories.")
+                view=success_view("Memories forgotten", f"Deleted {deleted} memories.")
             )
 
         async def cancel(cancel_interaction: discord.Interaction) -> None:
@@ -220,7 +220,7 @@ class UserSettingsCog(BaseCog):
                 self.logger.exception("Failed data action", user_id=user_id, action=action)
                 await confirm_interaction.followup.send("That action failed.", ephemeral=True)
                 return
-            await confirm_interaction.edit_original_response(view=_success_view(prompt.rstrip("?"), message))
+            await confirm_interaction.edit_original_response(view=success_view(prompt.rstrip("?"), message))
 
         async def cancel(cancel_interaction: discord.Interaction) -> None:
             await self._refresh(cancel_interaction, user_id, UserSettingsCategory.DATA)
@@ -234,12 +234,6 @@ class UserSettingsCog(BaseCog):
                 confirm_label=label,
             )
         )
-
-
-def _success_view(title: str, description: str) -> discord.ui.DesignerView:
-    view = discord.ui.DesignerView(timeout=60)
-    view.add_item(generate_container(title=f"## {title}", subtitle=description, components=[]))
-    return view
 
 
 def setup(bot: "SongbirdBot") -> None:

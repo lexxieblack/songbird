@@ -2,7 +2,6 @@
 
 import re
 from datetime import UTC, datetime, timedelta
-from io import BytesIO
 from typing import Any
 
 import discord
@@ -10,6 +9,7 @@ import discord
 from songbird.utils import emojis
 from songbird.utils.constants import Text
 from songbird.utils.diff import build_diff
+from songbird.utils.discord import create_file_text
 from songbird.utils.text import escape_markdown, format_code_block, humanize_timedelta, truncate_text
 
 INLINE_DIFF_LIMIT = 1200
@@ -107,7 +107,9 @@ def message_edited_embed(before: discord.Message, after: discord.Message) -> tup
         if diff.inline and len(diff.inline) <= INLINE_DIFF_LIMIT:
             parts.append(format_code_block(_neutralize_fences(diff.inline), "diff"))
         else:
-            file = _text_file(diff.full or f"-{before_content}\n+{after_content}", f"edit-{getattr(after, 'id', 'unknown')}.diff")
+            file = create_file_text(
+                diff.full or f"-{before_content}\n+{after_content}", f"edit-{getattr(after, 'id', 'unknown')}.diff"
+            )
             preview = format_code_block(_neutralize_fences(truncate_text(diff.inline or diff.full, 800)), "diff")
             parts.append(f"{preview}\n-# Full diff attached.")
 
@@ -142,7 +144,7 @@ def bulk_deleted_embed(
 
     file: discord.File | None = None
     if lines:
-        file = _text_file("\n".join(lines), f"purge-{getattr(channel, 'id', 'unknown')}.txt")
+        file = create_file_text("\n".join(lines), f"purge-{getattr(channel, 'id', 'unknown')}.txt")
         embed.add_field(name="Messages", value=f"-# Full list attached ({len(lines)}).", inline=False)
     else:
         embed.add_field(name="Messages", value="-# No cached message content.", inline=False)
@@ -259,7 +261,7 @@ def _content_block(content: str, filename: str) -> tuple[str, discord.File | Non
     if len(content) <= 900:
         return format_code_block(_neutralize_fences(content)), None
 
-    file = _text_file(content, filename)
+    file = create_file_text(content, filename)
     preview = format_code_block(_neutralize_fences(truncate_text(content, 800)))
     return f"{preview}\n-# Full content attached.", file
 
@@ -267,7 +269,3 @@ def _content_block(content: str, filename: str) -> tuple[str, discord.File | Non
 def _neutralize_fences(text: str) -> str:
     """Stop user code fences from closing the outer Discord code block."""
     return re.sub(r"`{3,}", lambda match: Text.ZERO_WIDTH_SPACE.join(match.group()), text)
-
-
-def _text_file(text: str, filename: str) -> discord.File:
-    return discord.File(fp=BytesIO(text.encode("utf-8")), filename=filename)

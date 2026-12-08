@@ -1,6 +1,7 @@
 """Integration tests for the blackwall service."""
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from songbird.db.models.management.audit_log import AuditLogAction, CreateAuditLog
@@ -78,10 +79,9 @@ async def test_count_punishments_includes_log_actions(db: Database, public_sessi
         await repos.audit.create(CreateAuditLog(action=AuditLogAction.BLACKWALL_LOG, guild_id=1, target_id=1))
 
     assert await service.count_punishments(1) == 3
-    async with db.session() as repos:
-        entries = await repos.audit.list_entries(1)
-    assert {entry.action for entry in entries} == {
-        AuditLogAction.BLACKWALL_WARN,
-        AuditLogAction.BLACKWALL_BAN,
-        AuditLogAction.BLACKWALL_LOG,
+    rows = (await public_session.execute(text("SELECT action FROM audit_log WHERE guild_id = 1"))).all()
+    assert {row[0] for row in rows} == {
+        AuditLogAction.BLACKWALL_WARN.value,
+        AuditLogAction.BLACKWALL_BAN.value,
+        AuditLogAction.BLACKWALL_LOG.value,
     }
