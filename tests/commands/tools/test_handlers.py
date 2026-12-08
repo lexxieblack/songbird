@@ -93,6 +93,30 @@ async def test_currency_autocomplete_filters_and_sorts() -> None:
     assert [choice.value for choice in choices] == ["AUD", "USD"]
 
 
+async def test_currency_autocomplete_empty_query_lists_all_sorted() -> None:
+    service = FakeCurrencyService()
+    service.currencies = [
+        Currency(iso_code="USD", name="United States Dollar"),
+        Currency(iso_code="EUR", name="Euro"),
+        Currency(iso_code="AUD", name="Australian Dollar"),
+    ]
+    handler = CurrencyHandler(cast(Any, service))
+
+    choices = await handler.autocomplete("")
+
+    assert [choice.value for choice in choices] == ["AUD", "EUR", "USD"]
+
+
+async def test_currency_autocomplete_caps_at_25() -> None:
+    service = FakeCurrencyService()
+    service.currencies = [Currency(iso_code=f"C{i:02d}", name="Coin") for i in range(30)]
+    handler = CurrencyHandler(cast(Any, service))
+
+    choices = await handler.autocomplete("coin")
+
+    assert len(choices) == 25
+
+
 async def test_currency_convert_rejects_non_positive_amount() -> None:
     service = FakeCurrencyService(_conversion())
     handler = CurrencyHandler(cast(Any, service))
@@ -143,11 +167,17 @@ def test_currency_format_result_keeps_tiny_rates() -> None:
     assert handler.format_result(result).splitlines()[1] == "Rate: 1 USD = 0.00002057 EUR"
 
 
-def test_currency_format_amount_trims_and_keeps_precision() -> None:
+@pytest.mark.parametrize(
+    ("amount", "converted", "expected"),
+    [
+        ("0.0001", "10", "**0.0001 USD = 10 EUR**"),
+        ("1234567.891", "9.1", "**1,234,567.89 USD = 9.1 EUR**"),
+    ],
+)
+def test_currency_format_amount_trims_and_keeps_precision(amount: str, converted: str, expected: str) -> None:
     handler = CurrencyHandler(cast(Any, FakeCurrencyService()))
 
-    assert handler.format_result(_conversion(amount="0.0001", converted="10")).splitlines()[0] == "**0.0001 USD = 10 EUR**"
-    assert handler.format_result(_conversion(amount="1234567.891")).splitlines()[0] == "**1,234,567.89 USD = 9.1 EUR**"
+    assert handler.format_result(_conversion(amount=amount, converted=converted)).splitlines()[0] == expected
 
 
 async def test_translate_with_explicit_source_skips_detection() -> None:
@@ -188,6 +218,7 @@ async def test_wolfram_handler_returns_gif_file() -> None:
 
     assert result is not None
     assert result.filename == "wolfram.gif"
+    assert result.fp.read() == b"gif-bytes"
     assert service.queries == ["2+2"]
 
 
