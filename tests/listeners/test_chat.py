@@ -253,6 +253,42 @@ async def test_reply_to_another_user_is_not_a_bot_reply(fake_bot: SongbirdBot, m
     send.assert_not_awaited()
 
 
+async def test_cached_reply_to_another_user_is_not_fetched(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch, mention=False, reply=True)
+    message, _, send = _guild_message("hello")
+    _reply_to(message, 999)
+    fetch = AsyncMock()
+    cast(Any, message.channel).fetch_message = fetch
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    fetch.assert_not_awaited()
+    handler.reply.assert_not_awaited()
+    send.assert_not_awaited()
+
+
+async def test_uncached_reply_is_fetched_before_being_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch, mention=False, reply=True)
+    message, _, send = _guild_message("hello")
+    referenced = make_message(content="from a user")
+    referenced.author = make_member(id=999)
+    cast(Any, message).reference = SimpleNamespace(resolved=None, message_id=99)
+    fetch = AsyncMock(return_value=referenced)
+    cast(Any, message.channel).fetch_message = fetch
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    fetch.assert_awaited_once_with(99)
+    handler.reply.assert_not_awaited()
+    send.assert_not_awaited()
+
+
 async def test_mention_still_works_when_reply_toggle_is_off(
     fake_bot: SongbirdBot,
     monkeypatch: pytest.MonkeyPatch,

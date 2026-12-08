@@ -24,6 +24,32 @@ async def _resolve_reference(message: Message) -> Message | DeletedReferencedMes
     return referred_message
 
 
+def _should_resolve_reference(bot: SongbirdBot, message: Message) -> bool:
+    """Cheap gate: only fetch a referenced message when it could actually be for Songbird."""
+    if message.author.bot or not message.content:
+        return False
+
+    if isinstance(message.channel, DMChannel):
+        return True
+
+    if not isinstance(message.channel, (TextChannel, Thread)) or message.guild is None or bot.user is None:
+        return False
+
+    if bot.user in message.mentions:
+        return True
+
+    reference = message.reference
+    if reference is None:
+        return False
+
+    resolved = reference.resolved
+    if isinstance(resolved, Message):
+        return resolved.author.id == bot.user.id
+    # Unresolved messages need a fetch to learn the author. A deleted reference is
+    # unknown too, but is treated as irrelevant even after resolution, so do not fetch it.
+    return resolved is None
+
+
 async def _is_message_relevant(
     bot: SongbirdBot,
     message: Message,
@@ -155,6 +181,9 @@ async def _handle_guild_message(
 def load_chat(bot: SongbirdBot) -> None:
     @bot.listen()
     async def on_message(message: Message) -> None:
+        if not _should_resolve_reference(bot, message):
+            return
+
         reference = await _resolve_reference(message)
         if not await _is_message_relevant(bot, message, reference):
             return
