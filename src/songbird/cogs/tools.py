@@ -8,10 +8,11 @@ import discord
 from discord.commands import AutocompleteContext
 from discord.ext import commands
 
-from songbird.cogs.base import BaseCog
+from songbird.cogs.base import BOTH_APPS, BaseCog
 from songbird.commands.tools.currency import CurrencyHandler
 from songbird.commands.tools.translate import TranslateHandler
 from songbird.commands.tools.wolfram import WolframHandler
+from songbird.listeners.common import send_messages
 from songbird.models.currency import CurrencyError
 from songbird.models.exception import GifError
 from songbird.models.translation import TranslationError
@@ -59,6 +60,7 @@ class ToolsCog(BaseCog):
     @discord.slash_command(
         name="translate",
         description="Translate text between languages using Google Cloud Translation",
+        **BOTH_APPS,
     )
     async def translate(
         self,
@@ -112,6 +114,7 @@ class ToolsCog(BaseCog):
 
     @discord.message_command(
         name="Translate",
+        **BOTH_APPS,
     )
     async def translate_message(
         self,
@@ -151,6 +154,7 @@ class ToolsCog(BaseCog):
     @discord.slash_command(
         name="file",
         description="Sends a text file with the given content",
+        **BOTH_APPS,
     )
     async def file(self, ctx: discord.ApplicationContext) -> None:
         modal = FileModal()
@@ -159,6 +163,7 @@ class ToolsCog(BaseCog):
     @discord.slash_command(
         name="wolfram",
         description="Query Wolfram Alpha for computational knowledge",
+        **BOTH_APPS,
     )
     async def wolfram(
         self,
@@ -196,6 +201,7 @@ class ToolsCog(BaseCog):
     @discord.slash_command(
         name="convert",
         description="Convert between currencies using current exchange rates",
+        **BOTH_APPS,
     )
     async def convert(
         self,
@@ -243,6 +249,7 @@ class ToolsCog(BaseCog):
     @discord.slash_command(
         name="fix",
         description="Fix social media links for better embeds",
+        **BOTH_APPS,
     )
     async def fix(
         self,
@@ -264,10 +271,12 @@ class ToolsCog(BaseCog):
 
         try:
             fixed_links = await self.services.link_fixer.fix(link)
+            if not fixed_links:
+                await self.send_error(ctx, "Link fixing failed.")
+                return
 
-            for fixed_link in fixed_links:
-                domain = domain_of(fixed_link)
-                await ctx.followup.send(format_link(domain, fixed_link), allowed_mentions=discord.AllowedMentions.none())
+            reply = "\n".join(format_link(domain_of(fixed_link), fixed_link) for fixed_link in fixed_links)
+            await send_messages(ctx.followup, reply, max_chunks=self.followup_limit(ctx))
 
             self.logger.info("Fix success", user_id=ctx.author.id, username=ctx.author.name)
 
@@ -278,6 +287,7 @@ class ToolsCog(BaseCog):
     @discord.slash_command(
         name="gif",
         description="Turn a short video or still image into a GIF",
+        **BOTH_APPS,
     )
     async def gif(
         self,
@@ -370,6 +380,7 @@ class ToolsCog(BaseCog):
     @discord.slash_command(
         name="ping",
         description="Ping the bot",
+        **BOTH_APPS,
     )
     async def ping(self, ctx: discord.ApplicationContext) -> None:
         latency = round(self.bot.latency * 1000)

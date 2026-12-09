@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from songbird.cogs.base import BaseCog
+from songbird.cogs.base import SERVER_APP, BaseCog
 from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
 from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettingsLogging
 from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
@@ -50,8 +50,7 @@ class ServerSettingsCog(BaseCog):
     @discord.slash_command(
         name="server-settings",
         description="Configure Songbird for this server",
-        contexts={discord.InteractionContextType.guild},
-        integration_types={discord.IntegrationType.guild_install},
+        **SERVER_APP,
         default_member_permissions=discord.Permissions(administrator=True),
     )
     async def server_settings(self, ctx: discord.ApplicationContext) -> None:

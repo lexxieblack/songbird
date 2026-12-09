@@ -50,8 +50,8 @@ Query Wolfram Alpha for computational knowledge, math, and factual answers — r
 ### Convert (`/convert`)
 Convert between currencies using ECB reference rates.
 
-### User settings (`/user-settings`)
-Your personal panel, split into Overview, AI, and Data. Under AI you can make `/chat` replies private or public in servers, toggle Google Search in chat, turn memory on or off, and manage the facts Songbird remembers. Under Data you can reset your shared conversation, delete the last exchange, export everything as JSON (two-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`), or erase all of your stored data. Conversation retention is 200 messages by default and configurable via `DB__RETENTION_COUNT`.
+### User settings (`/user-settings`, personal install)
+Your personal panel, split into Overview, AI, and Data. Requires a personal install; it works in servers too, with replies forced private where the server restricts external apps. Under AI you can make `/chat` replies private or public in servers, toggle Google Search in chat, turn memory on or off, and manage the facts Songbird remembers. Under Data you can reset your shared conversation, delete the last exchange, export everything as JSON (two-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`), or erase all of your stored data. Conversation retention is 200 messages by default and configurable via `DB__RETENTION_COUNT`.
 
 ### Feedback (`/feedback`)
 Send feedback through a modal — creates a forum thread for follow-up discussion.
@@ -76,7 +76,7 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/chat` | Conversational AI with shared memory and history |
 | `/quickchat` | One-off AI query (no history) |
 | `/summary` | Summarize text or a URL |
-| `/user-settings` | Memory, chat visibility, search, and your data |
+| `/user-settings` | Memory, chat visibility, search, and your data (requires personal install) |
 | `/translate` | Translate text between languages |
 | Translate (context menu) | Translate a message, or an image in it |
 | `/wolfram` | Query Wolfram Alpha |
@@ -89,11 +89,13 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/about` | Bot info with invite and source links |
 | `/support` | Tip jar for API and hosting costs |
 | `/feedback` | Send feedback |
-| `/blackwall` | Configure a honeypot channel (server admins) |
-| `/server-settings` | Configure passive AI chat, moderation logs, and roles (server admins) |
+| `/blackwall` | Configure a honeypot channel (requires server install; admins only) |
+| `/server-settings` | Configure passive AI chat, moderation logs, and roles (requires server install; admins only) |
 | `/ban-user`, `/unban-user`, `/list-user-bans` | Bot-owner user moderation |
 | `/ban-guild`, `/unban-guild`, `/list-guild-bans` | Bot-owner server moderation |
 | `/bot-settings` | Bot-owner status and custom status message |
+
+Personal-install commands also work in servers, including servers where Songbird is not a member; Discord forces their replies to be ephemeral where the server restricts external apps.
 
 ---
 

@@ -8,6 +8,7 @@ import pytest
 from discord.commands import MessageCommand, SlashCommand
 from discord.ui import ActionRow, MediaGallery, Section, Select, TextDisplay
 
+from songbird.cogs.base import BOTH_APPS
 from songbird.cogs.bot import BotCog
 from songbird.config import BotSettings
 from songbird.ui.custom_components import ForwardButton
@@ -56,28 +57,33 @@ def _with_cog[C: (SlashCommand, MessageCommand)](cmd: C, cog: Any) -> C:
 
 
 def _slash(
-    cog: object, name: str = "convert", description: str = "Convert between currencies", options: bool = True
+    cog: object,
+    name: str = "convert",
+    description: str = "Convert between currencies",
+    options: bool = True,
+    **command_kwargs: Any,
 ) -> SlashCommand:
+    kwargs = {**BOTH_APPS, **command_kwargs}
     if options:
 
         async def with_options(ctx: Any, amount: float, target: str) -> None:
             pass
 
-        cmd = SlashCommand(with_options, name=name, description=description)
+        cmd = SlashCommand(with_options, name=name, description=description, **kwargs)
     else:
 
         async def without_options(ctx: Any) -> None:
             pass
 
-        cmd = SlashCommand(without_options, name=name, description=description)
+        cmd = SlashCommand(without_options, name=name, description=description, **kwargs)
     return _with_cog(cmd, cog)
 
 
-def _message_command(cog: object) -> MessageCommand:
+def _message_command(cog: object, **command_kwargs: Any) -> MessageCommand:
     async def callback(ctx: Any, message: Any) -> None:
         pass
 
-    cmd = MessageCommand(callback, name="Translate")
+    cmd = MessageCommand(callback, name="Translate", **{**BOTH_APPS, **command_kwargs})
     return _with_cog(cmd, cog)
 
 
@@ -171,20 +177,32 @@ def test_build_docs_falls_back_to_the_category_emoji() -> None:
     assert doc.emoji == "🛠️"
 
 
-def test_build_docs_hides_guild_only_commands_in_dms() -> None:
-    async def blackwall(_ctx: Any) -> None:
-        return None
-
-    cmd = SlashCommand(
-        blackwall,
+def test_build_docs_marks_integration_types() -> None:
+    server = _slash(
+        ToolsCog(),
         name="blackwall",
         description="Arm the channel",
+        options=False,
         contexts={discord.InteractionContextType.guild},
+        integration_types={discord.IntegrationType.guild_install},
     )
-    _with_cog(cmd, ToolsCog())
+    personal = _slash(
+        ToolsCog(),
+        name="user-settings",
+        description="Personal settings",
+        options=False,
+        integration_types={discord.IntegrationType.user_install},
+    )
+    both = _slash(ToolsCog(), name="ping", description="Ping", options=False)
 
-    assert [doc.name for doc in build_docs([cmd])] == ["blackwall"]
-    assert build_docs([cmd], in_guild=False) == []
+    assert [doc.integrations for doc in build_docs([server, personal, both])] == [
+        {discord.IntegrationType.guild_install},
+        {discord.IntegrationType.user_install},
+        {
+            discord.IntegrationType.guild_install,
+            discord.IntegrationType.user_install,
+        },
+    ]
 
 
 def test_group_by_category_keeps_registry_order() -> None:
@@ -258,11 +276,41 @@ async def test_category_view_lists_commands_and_jump_select() -> None:
     view = HelpView(_bot(), docs)
 
     tools = view.category_views["Tools"]
-    assert [section.items[0].content for section in _category_sections(tools)] == ["🏓 **/ping** — Ping the bot"]
+    assert [section.items[0].content for section in _category_sections(tools)] == ["🏓 **/ping** 🏰 👤\n-# Ping the bot"]
+    assert isinstance(_items(tools)[-1], TextDisplay)
+    assert _items(tools)[-1].content == "-# 🏰 Server app · 👤 Personal app · both badges = both"
 
     options = _jump_select(tools).options
     assert [option.label for option in options] == ["Tools", "LLM"]
     assert [option.default for option in options] == [True, False]
+
+
+async def test_category_view_renders_single_integration_badges() -> None:
+    docs = build_docs(
+        [
+            _slash(
+                ToolsCog(),
+                name="blackwall",
+                description="Arm the channel",
+                options=False,
+                contexts={discord.InteractionContextType.guild},
+                integration_types={discord.IntegrationType.guild_install},
+            ),
+            _slash(
+                ToolsCog(),
+                name="user-settings",
+                description="Your settings",
+                options=False,
+                integration_types={discord.IntegrationType.user_install},
+            ),
+        ]
+    )
+    tools = HelpView(_bot(), docs).category_views["Tools"]
+
+    assert [section.items[0].content for section in _category_sections(tools)] == [
+        "🛡️ **/blackwall** 🏰\n-# Arm the channel",
+        "👤 **/user-settings** 👤\n-# Your settings",
+    ]
 
 
 async def test_category_select_jumps_to_another_category() -> None:
@@ -302,6 +350,7 @@ async def test_command_detail_renders_usage_options_examples_and_notes() -> None
     body = _body(view)
 
     assert body.startswith("## 💱 /convert")
+    assert "### Availability\n🏰 Server app · 👤 Personal app" in body
     assert "### Usage\n`/convert <amount> <target>`" in body
     assert "### Options" in body
     assert "### Examples\n- /convert amount:100 from:USD to:EUR" in body

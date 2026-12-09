@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 import discord
 
-from songbird.cogs.base import BaseCog
+from songbird.cogs.base import BOTH_APPS, BaseCog
 from songbird.commands.llm.handler import LLMHandler
 from songbird.db.models.chat.conversation import ConversationScope
 from songbird.db.models.registry.user_settings import UpdateUserSettings
@@ -49,6 +49,7 @@ class LLMCog(BaseCog):
     @discord.slash_command(
         name="summary",
         description="Summarise text or content from a URL",
+        **BOTH_APPS,
     )
     async def summary(
         self,
@@ -77,7 +78,7 @@ class LLMCog(BaseCog):
                 note = f"\n\n-# Could not read: {missed}{suffix}"
 
             body = result.text + note
-            await send_messages(ctx.followup, body)
+            await send_messages(ctx.followup, body, max_chunks=self.followup_limit(ctx))
             self.logger.info("Summary success", user_id=ctx.author.id, username=ctx.author.name)
 
         except Exception as e:
@@ -87,6 +88,7 @@ class LLMCog(BaseCog):
     @discord.slash_command(
         name="quickchat",
         description="Ask a quick question",
+        **BOTH_APPS,
     )
     async def quickchat(
         self,
@@ -105,7 +107,7 @@ class LLMCog(BaseCog):
                 return
             sources = await self._resolve_sources(result.sources) if result is not None and result.sources else []
             view = SourceLinksView(sources) if sources else None
-            await send_messages(ctx.followup, text, view=view)
+            await send_messages(ctx.followup, text, view=view, max_chunks=self.followup_limit(ctx))
             self.logger.info("Quickchat success", user_id=ctx.author.id, username=ctx.author.name)
 
         except Exception as e:
@@ -115,6 +117,7 @@ class LLMCog(BaseCog):
     @discord.slash_command(
         name="chat",
         description="Chat with Songbird — works in DMs too",
+        **BOTH_APPS,
     )
     async def chat(
         self,
@@ -156,7 +159,13 @@ class LLMCog(BaseCog):
                     if result.memory_id is not None
                     else None
                 )
-                await send_messages(ctx.followup, result.text, view=view, ephemeral=ephemeral)
+                await send_messages(
+                    ctx.followup,
+                    result.text,
+                    view=view,
+                    ephemeral=ephemeral,
+                    max_chunks=self.followup_limit(ctx, reserve=0 if user_settings.chat_hint_seen else 1),
+                )
                 self.logger.info("Chat success", user_id=ctx.author.id, username=ctx.author.name)
                 await self._maybe_send_chat_hint(ctx, user_settings.chat_hint_seen)
             else:
@@ -184,8 +193,12 @@ class LLMCog(BaseCog):
             return
 
         try:
+            if ctx.is_user_authorised():
+                change = "You can change that in `/user-settings` → AI."
+            else:
+                change = "Add Songbird to your account (Add App in `/help`) to change that in `/user-settings` → AI."
             await ctx.followup.send(
-                "Heads up: `/chat` replies are private by default in servers. You can change that in `/user-settings` → AI.",
+                f"Heads up: `/chat` replies are private by default in servers. {change}",
                 ephemeral=True,
                 allowed_mentions=discord.AllowedMentions.none(),
             )

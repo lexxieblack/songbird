@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import discord
 from discord.ext import commands
 
-from songbird.cogs.base import BaseCog
+from songbird.cogs.base import PERSONAL_APP, BaseCog
 from songbird.db.models.chat.user_memory import MemorySource
 from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.models.user_settings import UserSettings
@@ -30,6 +30,7 @@ class UserSettingsCog(BaseCog):
     @discord.slash_command(
         name="user-settings",
         description="Configure your personal Songbird settings",
+        **PERSONAL_APP,
     )
     async def user_settings(self, ctx: discord.ApplicationContext) -> None:
         await ctx.defer(ephemeral=True)

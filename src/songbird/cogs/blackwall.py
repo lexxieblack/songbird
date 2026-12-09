@@ -4,7 +4,7 @@ from typing import Any, NamedTuple
 import discord
 
 from songbird.bot import SongbirdBot
-from songbird.cogs.base import BaseCog
+from songbird.cogs.base import SERVER_APP, BaseCog
 from songbird.config import Settings
 from songbird.db.models.management.blackwall import Blackwall, BlackwallPunishment, UpdateBlackwall
 from songbird.ui.views.blackwall.__main__ import BlackwallView
@@ -31,8 +31,7 @@ class BlackwallCog(BaseCog):
     @discord.slash_command(
         name="blackwall",
         description="Manage the blackwall channel for this server",
-        contexts={discord.InteractionContextType.guild},
-        integration_types={discord.IntegrationType.guild_install},
+        **SERVER_APP,
         default_member_permissions=discord.Permissions(administrator=True),
     )
     async def blackwall(self, ctx: discord.ApplicationContext) -> None:

@@ -433,7 +433,31 @@ async def test_chat_sends_the_one_time_hint(
     assert send.await_count == 2
     assert send.await_args is not None
     assert "private by default" in send.await_args.args[0]
+    assert "Add Songbird to your account" in send.await_args.args[0]
     update.assert_awaited_once_with(7, UpdateUserSettings(chat_hint_seen=True))
+
+
+async def test_chat_hint_for_user_install_skips_the_add_app_step(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+) -> None:
+    ctx = FakeCtx(user_authorised=True)
+    _set_author_names(ctx, user_id=7)
+    conversation = FakeChatService("hi there")
+    monkeypatch.setattr(cog.bot.services, "chat", conversation)
+    monkeypatch.setattr(cog.bot.services.user_settings, "get", AsyncMock(return_value=UserSettings(chat_hint_seen=False)))
+    monkeypatch.setattr(
+        cog.bot.services.user_settings,
+        "update",
+        AsyncMock(return_value=UserSettings(chat_hint_seen=True)),
+    )
+    send = _capture_send(ctx)
+
+    await invoke(cog, "chat", cast(discord.ApplicationContext, ctx), message="hello")
+
+    assert send.await_args is not None
+    assert "You can change that in `/user-settings`" in send.await_args.args[0]
+    assert "Add Songbird to your account" not in send.await_args.args[0]
 
 
 async def test_chat_hint_failure_keeps_the_reply(

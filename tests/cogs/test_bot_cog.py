@@ -10,7 +10,7 @@ from songbird.bot import SongbirdBot
 from songbird.cogs.bot import BotCog
 from songbird.ui.modals.feedback import FeedbackModal
 from songbird.ui.views.about import AboutView
-from songbird.ui.views.help import HelpView, build_docs
+from songbird.ui.views.help import HelpView
 from songbird.ui.views.support import SupportView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
@@ -89,22 +89,6 @@ async def test_help_autocomplete_caps_choices_at_25(cog: BotCog, fake_bot: Songb
     choices = await cog.help_autocomplete(ctx)
 
     assert len(choices) == 25
-
-
-def test_build_docs_hides_guild_only_commands_outside_guilds() -> None:
-    async def callback(self: object, ctx: discord.ApplicationContext) -> None: ...
-
-    command = discord.SlashCommand(
-        callback,
-        name="guild_only",
-        description="Guild-only test command",
-        contexts={discord.InteractionContextType.guild},
-    )
-    # py-cord only validates options once a cog owns the command.
-    command.cog = object()
-
-    assert [doc.name for doc in build_docs([command])] == ["guild_only"]
-    assert build_docs([command], in_guild=False) == []
 
 
 async def test_feedback_disabled_when_no_channel(cog: BotCog, fake_ctx: discord.ApplicationContext) -> None:

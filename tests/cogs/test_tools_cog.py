@@ -355,7 +355,7 @@ async def test_fix_sends_formatted_links(
     cog: ToolsCog,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
-    handler = FakeFix(["https://example.com/a"])
+    handler = FakeFix(["https://example.com/a", "https://example.com/b"])
     monkeypatch.setattr(cog.services, "link_fixer", handler)
 
     def extract(_url: str) -> SimpleNamespace:
@@ -367,8 +367,9 @@ async def test_fix_sends_formatted_links(
     await invoke(cog, "fix", fake_ctx, link="https://example.com/a")
 
     assert handler.links == ["https://example.com/a"]
+    assert send.await_count == 1
     assert send.await_args is not None
-    assert send.await_args.args[0] == "[example.com](https://example.com/a)"
+    assert send.await_args.args[0] == ("[example.com](https://example.com/a)\n[example.com](https://example.com/b)")
 
 
 async def test_fix_rejects_empty_link(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:

@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import discord
 import structlog
@@ -11,6 +11,29 @@ if TYPE_CHECKING:
 
 
 logger = structlog.get_logger(__name__)
+
+_ALL_CONTEXTS = {
+    discord.InteractionContextType.guild,
+    discord.InteractionContextType.bot_dm,
+    discord.InteractionContextType.private_channel,
+}
+
+# Explicit per-command policy. Commands without one inherit the bot defaults (both installs, all contexts).
+SERVER_APP: dict[str, Any] = {
+    "contexts": {discord.InteractionContextType.guild},
+    "integration_types": {discord.IntegrationType.guild_install},
+}
+PERSONAL_APP: dict[str, Any] = {
+    "contexts": _ALL_CONTEXTS,
+    "integration_types": {discord.IntegrationType.user_install},
+}
+BOTH_APPS: dict[str, Any] = {
+    "contexts": _ALL_CONTEXTS,
+    "integration_types": {
+        discord.IntegrationType.guild_install,
+        discord.IntegrationType.user_install,
+    },
+}
 
 
 class BaseCog(commands.Cog):
@@ -66,6 +89,12 @@ class BaseCog(commands.Cog):
 
     async def is_owner(self, ctx: discord.ApplicationContext) -> bool:
         return await self.bot.is_owner(ctx.author)
+
+    def followup_limit(self, ctx: discord.ApplicationContext, *, reserve: int = 0) -> int | None:
+        """User-install interactions may send at most five followups; guild installs are unlimited."""
+        if not ctx.is_user_authorised():
+            return None
+        return 5 - reserve
 
     async def cog_before_invoke(self, ctx: discord.ApplicationContext) -> None:
         """Runs before every application command in every cog, including message commands."""

@@ -70,7 +70,7 @@ def make_message(**overrides: Any) -> discord.Message:
 
 
 class FakeCtx:
-    def __init__(self) -> None:
+    def __init__(self, user_authorised: bool = False) -> None:
         self.author = make_member()
         self.guild = make_guild()
         self.channel = make_channel()
@@ -78,6 +78,7 @@ class FakeCtx:
         self.interaction = SimpleNamespace(response=FakeResponse())
         # cogs/bot.py reaches the interaction response through ctx.response.
         self.response = self.interaction.response
+        self.user_authorised = user_authorised
 
         self.respond_calls: list[dict[str, Any]] = []
         self.last_embed: discord.Embed | None = None
@@ -86,6 +87,9 @@ class FakeCtx:
         self.sent_modals: list[object] = []
         self.delete_calls: list[dict[str, Any]] = []
         self.deferred = False
+
+    def is_user_authorised(self) -> bool:
+        return self.user_authorised
 
     async def defer(self, **kwargs: Any) -> None:
         self.defer_calls.append(kwargs)

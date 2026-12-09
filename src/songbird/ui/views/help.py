@@ -13,7 +13,7 @@ import discord
 from discord import MediaGalleryItem
 from discord.commands import MessageCommand, SlashCommand, UserCommand
 from discord.ui import ActionRow, BaseView, DesignerView, MediaGallery, Section, Select, Separator, TextDisplay
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from songbird.models.help import CategoryDef
 from songbird.ui.custom_components import BotLinkRow, ForwardButton, SupportRow, generate_back_container, generate_container
@@ -58,7 +58,8 @@ _EMOJI: dict[str, str] = {
 _NOTES: dict[str, str] = {
     "chat": (
         "DMs and `/chat` share one conversation. Replies are private by default in servers; "
-        "change that, manage memories, or reset your data in `/user-settings`."
+        "change that, manage memories, or reset your data in `/user-settings` "
+        "(add Songbird to your account if it is not listed)."
     ),
     "quickchat": "One-off answer, not saved to your conversation history.",
     "translate": (
@@ -72,7 +73,10 @@ _NOTES: dict[str, str] = {
         "so whitelist roles that need legitimate access."
     ),
     "summary": "Paste long text or a URL and get a short version back.",
-    "user-settings": "Your memory, chat visibility, web search, and data controls.",
+    "user-settings": (
+        "Your memory, chat visibility, web search, and data controls. Requires a personal install; "
+        "it works in servers too, with replies forced private where the server restricts external apps."
+    ),
     "server-settings": "Server admins only. Configure passive AI chat and moderation log channels.",
 }
 
@@ -87,6 +91,8 @@ _EXAMPLES: dict[str, list[str]] = {
 
 
 class CommandDoc(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
     name: str
     label: str
     emoji: str
@@ -94,6 +100,7 @@ class CommandDoc(BaseModel):
     usage: str
     options: list[str]
     examples: list[str]
+    integrations: frozenset[discord.IntegrationType]
     notes: str | None = None
     category: CategoryDef
 
@@ -119,15 +126,40 @@ def _slash_options(cmd: SlashCommand) -> list[str]:
     ]
 
 
-def build_docs(commands: Iterable[discord.ApplicationCommand[Any, Any, Any]], *, in_guild: bool = True) -> list[CommandDoc]:
+_LEGEND = "-# 🏰 Server app · 👤 Personal app · both badges = both"
+
+
+def _integration_badges(integrations: frozenset[discord.IntegrationType]) -> str:
+    badges = []
+    if discord.IntegrationType.guild_install in integrations:
+        badges.append("🏰")
+    if discord.IntegrationType.user_install in integrations:
+        badges.append("👤")
+    return " ".join(badges)
+
+
+def _availability(integrations: frozenset[discord.IntegrationType]) -> str:
+    apps = []
+    if discord.IntegrationType.guild_install in integrations:
+        apps.append("🏰 Server app")
+    if discord.IntegrationType.user_install in integrations:
+        apps.append("👤 Personal app")
+    text = " · ".join(apps)
+    return f"{text} only" if len(apps) == 1 else text
+
+
+def _command_row(doc: CommandDoc) -> str:
+    return f"{doc.emoji} **{doc.label}** {_integration_badges(doc.integrations)}\n-# {doc.summary}"
+
+
+def build_docs(commands: Iterable[discord.ApplicationCommand[Any, Any, Any]]) -> list[CommandDoc]:
     docs: list[CommandDoc] = []
     for cmd in commands:
         if type(cmd.cog).__name__ in _HIDDEN_COGS:
             continue
-        if not in_guild and cmd.contexts == {discord.InteractionContextType.guild}:
-            continue
         category = _category(cmd)
         key = cmd.name.lower()
+        integrations = frozenset(cmd.integration_types or {discord.IntegrationType.guild_install})
         if isinstance(cmd, SlashCommand):
             docs.append(
                 CommandDoc(
@@ -138,6 +170,7 @@ def build_docs(commands: Iterable[discord.ApplicationCommand[Any, Any, Any]], *,
                     usage=_slash_usage(cmd),
                     options=_slash_options(cmd),
                     examples=_EXAMPLES.get(key, []),
+                    integrations=integrations,
                     notes=_NOTES.get(key),
                     category=category,
                 )
@@ -153,6 +186,7 @@ def build_docs(commands: Iterable[discord.ApplicationCommand[Any, Any, Any]], *,
                     usage=f"Right-click a {target} → **Apps** → **{cmd.name}**",
                     options=[],
                     examples=_EXAMPLES.get(key, []),
+                    integrations=integrations,
                     notes=_NOTES.get(key),
                     category=category,
                 )
@@ -171,7 +205,12 @@ def group_by_category(docs: list[CommandDoc]) -> list[CategoryGroup]:
 
 
 def _render_detail(doc: CommandDoc) -> str:
-    parts = [f"## {doc.emoji} {doc.label}", doc.summary, f"### Usage\n{doc.usage}"]
+    parts = [
+        f"## {doc.emoji} {doc.label}",
+        doc.summary,
+        f"### Availability\n{_availability(doc.integrations)}",
+        f"### Usage\n{doc.usage}",
+    ]
     if doc.options:
         parts.append("### Options\n" + "\n".join(doc.options))
     if doc.examples:
@@ -232,7 +271,7 @@ class CategoryMenuView(DesignerView):
         # shortcut: one page per category; paginate if a category passes ~10 rows (Discord caps 40 components).
         components: list[Any] = [
             Section(
-                TextDisplay(f"{doc.emoji} **{doc.label}** — {doc.summary}"),
+                TextDisplay(_command_row(doc)),
                 accessory=ForwardButton(CommandMenuView(doc, self)),
             )
             for doc in group.docs
@@ -240,6 +279,7 @@ class CategoryMenuView(DesignerView):
         components += [
             Separator(),
             ActionRow(_CategorySelect(groups, group.category.label, back_view, author_id)),
+            TextDisplay(_LEGEND),
         ]
         self.add_item(
             generate_back_container(

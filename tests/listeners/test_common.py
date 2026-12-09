@@ -72,3 +72,40 @@ async def test_ephemeral_chunks_are_sent_as_ephemeral() -> None:
     assert webhook.send.await_count == 2
     assert all(call.kwargs["ephemeral"] is True for call in webhook.send.await_args_list)
     assert all(call.kwargs["allowed_mentions"].everyone is False for call in webhook.send.await_args_list)
+
+
+async def test_max_chunks_falls_back_to_a_single_file() -> None:
+    send = AsyncMock()
+    channel = make_channel(send=send)
+    text = "\n\n".join("a" * 1500 for _ in range(6))
+
+    await send_messages(channel, text, max_chunks=5)
+
+    send.assert_awaited_once()
+    assert send.await_args is not None
+    assert send.await_args.kwargs["file"].filename == "reply.txt"
+    assert send.await_args.kwargs["content"].startswith("The reply was too long")
+
+
+async def test_max_chunks_fallback_keeps_the_view() -> None:
+    send = AsyncMock()
+    channel = make_channel(send=send)
+    view = MagicMock()
+    text = "\n\n".join("a" * 1500 for _ in range(6))
+
+    await send_messages(channel, text, view=view, max_chunks=5)
+
+    assert send.await_args is not None
+    assert send.await_args.kwargs["view"] is view
+
+
+async def test_max_chunks_fallback_is_ephemeral_on_a_webhook() -> None:
+    webhook = AsyncMock()
+    text = "\n\n".join("a" * 1500 for _ in range(6))
+
+    await send_messages(webhook, text, ephemeral=True, max_chunks=5)
+
+    webhook.send.assert_awaited_once()
+    assert webhook.send.await_args is not None
+    assert webhook.send.await_args.kwargs["ephemeral"] is True
+    assert webhook.send.await_args.kwargs["file"].filename == "reply.txt"
