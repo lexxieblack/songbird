@@ -5,6 +5,7 @@ import structlog
 from discord.ext import commands
 
 from songbird.services.container import ServiceContainer, close_container
+from songbird.ui.games import RENDERERS, validate_renderers
 
 if TYPE_CHECKING:
     from songbird.config import Settings
@@ -64,6 +65,7 @@ class SongbirdBot(discord.Bot):
         # Store settings and services
         self.settings = settings
         self.services = services
+        validate_renderers(services.games, RENDERERS)
 
         # Initialise logger
         self.logger = logger.bind(component="bot")

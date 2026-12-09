@@ -1,0 +1,40 @@
+"""The single place engines are constructed and looked up."""
+
+from collections.abc import Iterable, Mapping
+
+from songbird.config import GamesSettings
+from songbird.games.base import Engine, GameMeta, UnknownGame
+
+
+def build_registry(settings: GamesSettings) -> dict[str, Engine]:
+    """Construct one engine per kind. Games register here as they land."""
+    del settings  # Engines with tuning will read their own [games.<kind>] block here.
+    return {}
+
+
+def validate_registry(registry: Mapping[str, Engine], disabled_games: Iterable[str]) -> None:
+    unknown = sorted(set(disabled_games) - registry.keys())
+    if unknown:
+        raise ValueError(f"disabled_games names unknown games: {', '.join(unknown)}")
+
+    for kind, engine in registry.items():
+        if engine.meta.kind != kind:
+            raise ValueError(f"registry key {kind!r} does not match meta.kind {engine.meta.kind!r}")
+        if not engine.meta.name or not engine.meta.emoji:
+            raise ValueError(f"game {kind!r} needs a name and an emoji")
+
+
+def meta(registry: Mapping[str, Engine], kind: str) -> GameMeta:
+    engine = registry.get(kind)
+    if engine is None:
+        raise UnknownGame(f"Unknown game: {kind}")
+    return engine.meta
+
+
+def enabled(registry: Mapping[str, Engine], disabled_games: Iterable[str], kind: str) -> bool:
+    return kind in registry and kind not in set(disabled_games)
+
+
+def all_enabled(registry: Mapping[str, Engine], disabled_games: Iterable[str]) -> list[GameMeta]:
+    disabled = set(disabled_games)
+    return [engine.meta for kind, engine in sorted(registry.items()) if kind not in disabled]

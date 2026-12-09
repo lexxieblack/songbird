@@ -5,11 +5,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from songbird.db.session import Database
+from songbird.games.base import Engine
+from songbird.games.registry import build_registry, validate_registry
 from songbird.services.blackwall import BlackwallService
 from songbird.services.bot_settings import BotSettingsService
 from songbird.services.chat import ChatService
 from songbird.services.currency import CurrencyService
 from songbird.services.feedback import FeedbackService
+from songbird.services.games.game import GameService
+from songbird.services.games.leaderboard import LeaderboardService
+from songbird.services.games.wallet import WalletService
 from songbird.services.gif import GifService
 from songbird.services.guilds import GuildService
 from songbird.services.image_translation import ImageTranslationService
@@ -52,6 +57,10 @@ class ServiceContainer:
     memory: MemoryService
     member_roles: MemberRolesService
     server_settings: ServerSettingsService
+    games: dict[str, Engine]
+    game: GameService
+    wallet: WalletService
+    leaderboard: LeaderboardService
     management: ManagementService
     blackwall: BlackwallService
     bot_settings: BotSettingsService
@@ -100,7 +109,21 @@ async def create_container(settings: "Settings") -> ServiceContainer:
     guilds = GuildService(db, logger=log.bind(service="guilds"))
     member_roles = MemberRolesService(db)
     server_settings = ServerSettingsService(db, logger=log.bind(service="server_settings"))
-    management = ManagementService(db, logger=log.bind(service="management"))
+
+    registry = build_registry(settings.games)
+    validate_registry(registry, settings.games.disabled_games)
+    wallet = WalletService(db, settings.games, logger=log.bind(service="wallet"))
+    leaderboard = LeaderboardService(db, logger=log.bind(service="leaderboard"))
+    game = GameService(
+        db,
+        settings.games,
+        registry,
+        wallet,
+        leaderboard,
+        logger=log.bind(service="game"),
+    )
+
+    management = ManagementService(db, games=game, logger=log.bind(service="management"))
     blackwall = BlackwallService(db, logger=log.bind(service="blackwall"))
     bot_settings = BotSettingsService(db, logger=log.bind(service="bot_settings"))
     feedback = FeedbackService(db, settings, logger=log.bind(service="feedback"))
@@ -121,6 +144,10 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         memory=memory,
         member_roles=member_roles,
         server_settings=server_settings,
+        games=registry,
+        game=game,
+        wallet=wallet,
+        leaderboard=leaderboard,
         management=management,
         blackwall=blackwall,
         bot_settings=bot_settings,

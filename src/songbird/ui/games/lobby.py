@@ -1,0 +1,121 @@
+"""The shared lobby surface for every game with capacity > 1."""
+
+from typing import TYPE_CHECKING, Any
+
+from discord import ButtonStyle, Interaction
+from discord.ui import ActionRow, BaseView, Button, DesignerView, TextDisplay
+
+from songbird.db.models.games.game import GameSnapshot, GameStatus
+from songbird.games.base import GameError
+from songbird.ui.custom_components import generate_container
+
+if TYPE_CHECKING:
+    from songbird.services.container import ServiceContainer
+
+
+class _LobbyButton(Button[Any]):
+    def __init__(self, game_id: str, action: str, label: str, style: ButtonStyle) -> None:
+        super().__init__(label=label, style=style, custom_id=f"game:{game_id}:{action}")
+        self.game_id = game_id
+        self.action = action
+
+    async def callback(self, interaction: Interaction) -> None:
+        view = self.view
+        if not isinstance(view, LobbyView):
+            return
+        await view.act(interaction, self.action)
+
+
+class LobbyView(DesignerView):
+    """Persistent: each button resolves the game from its custom_id."""
+
+    def __init__(
+        self,
+        snapshot: GameSnapshot,
+        services: "ServiceContainer",
+        *,
+        seat: int | None = None,
+    ) -> None:
+        super().__init__(timeout=None)
+        self.services = services
+        self.seat = seat
+        self.game_id = snapshot.game.game_id
+        self.meta = services.game.meta(snapshot.game.kind)
+
+        players = snapshot.players
+        seats = "\n".join(
+            f"`{player.seat + 1}.` <@{player.user_id}>" + (" · host" if player.seat == 0 else "") for player in players
+        )
+        if not seats:
+            seats = "-# Nobody yet."
+
+        components: list[Any] = [
+            TextDisplay(
+                f"**{self.meta.emoji} {self.meta.name}**\n"
+                f"-# Waiting for {len(players)}/{snapshot.game.capacity} · "
+                f"Bet: {snapshot.game.bet:,} eddies"
+            ),
+            TextDisplay(seats),
+        ]
+        if snapshot.game.invitee_id is not None:
+            components.append(TextDisplay(f"-# Reserved for <@{snapshot.game.invitee_id}>."))
+
+        components.append(
+            ActionRow(
+                _LobbyButton(str(self.game_id), "join", "Join", ButtonStyle.success),
+                _LobbyButton(str(self.game_id), "leave", "Leave", ButtonStyle.secondary),
+                _LobbyButton(str(self.game_id), "start", "Start", ButtonStyle.primary),
+                _LobbyButton(str(self.game_id), "cancel", "Cancel", ButtonStyle.danger),
+            )
+        )
+
+        self.add_item(
+            generate_container(
+                title=f"## {self.meta.emoji} {self.meta.name}",
+                subtitle="-# The host starts once every seat is filled.",
+                components=components,
+                delete_button=False,
+            )
+        )
+
+    async def act(self, interaction: Interaction, action: str) -> None:
+        user = interaction.user
+        if user is None:
+            return
+        await interaction.response.defer()
+        try:
+            if action == "join":
+                snapshot = await self.services.game.join(self.game_id, user.id)
+            elif action == "leave":
+                snapshot = await self.services.game.leave(self.game_id, user.id)
+            elif action == "start":
+                snapshot = await self.services.game.start(self.game_id, user.id)
+            else:
+                snapshot = await self.services.game.leave(self.game_id, user.id)
+        except GameError as error:
+            await interaction.followup.send(str(error), ephemeral=True)
+            return
+
+        await interaction.edit_original_response(view=self.render(snapshot), content=None)
+
+    def render(self, snapshot: GameSnapshot) -> BaseView:
+        if snapshot.game.status is GameStatus.LOBBY:
+            return LobbyView(snapshot, self.services, seat=self.seat)
+        if snapshot.game.status is not GameStatus.ACTIVE:
+            return _closed_view()
+
+        from songbird.ui.games import render
+
+        return render(snapshot, self.services, seat=self.seat)
+
+
+def _closed_view() -> DesignerView:
+    view = DesignerView(timeout=None)
+    view.add_item(
+        generate_container(
+            title="## Lobby closed",
+            subtitle="-# This table is no longer open.",
+            components=[],
+        )
+    )
+    return view

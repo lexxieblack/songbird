@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-09
 **Bot:** Songbird
 **Contact:** Open an issue at https://github.com/lexxieblack/songbird/issues or message the bot owner on Discord.
 
@@ -29,10 +29,15 @@ Songbird is an AI-powered Discord bot. It provides:
 - Currency conversion
 - Personal settings and data controls through `/user-settings`
 - Server settings, moderation logs, auto-roles, and role restoration through `/server-settings`
+- Games, a virtual eddies wallet, daily claims, lobbies, challenges, stats, and leaderboards through `/games`
 - The blackwall honeypot and user or server bans
 - Feedback and other utility features
 
 Songbird is provided as-is, for entertainment and practical use.
+
+### 2.1 Games and virtual currency
+
+Eddies are a virtual game currency. They have no monetary value, cannot be bought, sold, traded, or cashed out, and do not represent any real-world asset. Game outcomes, balances, ratings, and leaderboards are virtual records that we may reset, adjust, or remove at any time, including to fix a bug or an exploit. Wagers are virtual stakes between players. Songbird is not a gambling service, and no real money is involved.
 
 ---
 
@@ -114,7 +119,7 @@ You agree to indemnify and hold harmless the bot operator from any claims, damag
 
 ### 10.1 Cooldowns and rate limits
 
-Some commands have cooldowns. Image translation and GIF conversion have short per-user cooldowns. The data export in `/user-settings` has a two-hour per-user cooldown by default, which the operator can change. These limits exist to prevent abuse and keep the bot fair for everyone.
+Some commands have cooldowns. Image translation and GIF conversion have short per-user cooldowns. The data export in `/user-settings` has a two-hour per-user cooldown by default, which the operator can change. Creating lobbies and challenges is limited to five per minute. These limits exist to prevent abuse and keep the bot fair for everyone.
 
 ### 10.2 Bans and removal
 

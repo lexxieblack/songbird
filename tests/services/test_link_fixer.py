@@ -20,6 +20,7 @@ def _settings(links: dict[str, Any]) -> Settings:
         "wolfram": {"api_key": "test-wolfram-key"},
         "translation": {"api_key": "test-translation-key"},
         "gif": {},
+        "games": {},
         "links": links,
     }
     return Settings(**values)

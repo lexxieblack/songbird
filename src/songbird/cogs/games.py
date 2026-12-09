@@ -1,0 +1,535 @@
+"""The /games surface: hub, wallet, leaderboards, lobbies, and settings."""
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+import discord
+from discord.commands import AutocompleteContext
+from discord.ext import commands
+
+from songbird.cogs.base import BOTH_APPS, SERVER_APP, BaseCog
+from songbird.db.models.games.game import GameSnapshot, GameStats
+from songbird.db.models.games.wallet import GameWallet, LedgerEntry
+from songbird.games.base import GameError
+from songbird.games.registry import all_enabled, enabled
+from songbird.ui.games.hub import GamesHubView, GamesSettingsView, LeaderboardView, WalletView
+from songbird.ui.games.lobby import LobbyView
+from songbird.utils.cooldown import check_cooldown
+
+if TYPE_CHECKING:
+    from songbird.bot import SongbirdBot
+
+
+class GamesCog(BaseCog):
+    games = discord.SlashCommandGroup("games", "Games, puzzles, and eddies", **BOTH_APPS)
+
+    def __init__(self, bot: "SongbirdBot") -> None:
+        super().__init__(bot)
+        # Decorator cooldowns are fixed at import time; this one tracks the configured window.
+        self._lobby_cooldown: commands.CooldownMapping = commands.CooldownMapping.from_cooldown(5, 60, commands.BucketType.user)
+
+    async def game_autocomplete(self, ctx: AutocompleteContext) -> list[discord.OptionChoice]:
+        query = (ctx.value or "").strip().lower()
+        metas = all_enabled(self.services.games, self.settings.games.disabled_games)
+        return [
+            discord.OptionChoice(name=f"{meta.emoji} {meta.name}", value=meta.kind)
+            for meta in metas
+            if not query or query in meta.name.lower() or query in meta.kind
+        ][:25]
+
+    @games.command(name="hub", description="Open the games hub")
+    async def hub(self, ctx: discord.ApplicationContext) -> None:
+        if await self._blocked(ctx):
+            return
+        await ctx.defer(ephemeral=True)
+
+        try:
+            wallet, ledger = await self._wallet_data(ctx.author.id)
+        except Exception:
+            self.logger.exception("Failed to load games hub", user_id=ctx.author.id, username=ctx.author.name)
+            await self.send_error(ctx, "Failed to load your wallet.")
+            return
+
+        view = self._hub_view(ctx.author.id, wallet, ledger)
+        await ctx.followup.send(view=view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @games.command(name="wallet", description="Your eddies balance and recent transactions")
+    async def wallet(self, ctx: discord.ApplicationContext) -> None:
+        if await self._blocked(ctx):
+            return
+        await ctx.defer(ephemeral=True)
+
+        try:
+            wallet, ledger = await self._wallet_data(ctx.author.id)
+        except Exception:
+            self.logger.exception("Failed to load wallet", user_id=ctx.author.id, username=ctx.author.name)
+            await self.send_error(ctx, "Failed to load your wallet.")
+            return
+
+        view = self._wallet_view(ctx.author.id, wallet, ledger)
+        await ctx.followup.send(view=view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @games.command(name="claim", description="Claim your daily eddies")
+    async def claim(self, ctx: discord.ApplicationContext) -> None:
+        if await self._blocked(ctx):
+            return
+        await ctx.defer(ephemeral=True)
+
+        try:
+            updated = await self._claim(ctx.author.id)
+        except Exception:
+            self.logger.exception("Failed to claim eddies", user_id=ctx.author.id, username=ctx.author.name)
+            await self.send_error(ctx, "Failed to claim your eddies.")
+            return
+
+        if updated is None:
+            await ctx.followup.send("You have already claimed today.", ephemeral=True)
+            return
+        await ctx.followup.send(
+            f"Claimed **{self.settings.games.claim_amount:,} eddies**. Balance: **{updated.balance:,}**.",
+            ephemeral=True,
+        )
+
+    @games.command(name="stats", description="Your record and rating")
+    async def stats(
+        self,
+        ctx: discord.ApplicationContext,
+        user: discord.User | None = discord.Option(discord.User, description="Whose stats to show", required=False, default=None),  # type: ignore[assignment]
+    ) -> None:
+        if await self._blocked(ctx):
+            return
+        await ctx.defer(ephemeral=True)
+
+        target = user or ctx.author
+        metas = all_enabled(self.services.games, self.settings.games.disabled_games)
+        if not metas:
+            await ctx.followup.send("No games are enabled yet.", ephemeral=True)
+            return
+
+        guild_id = ctx.guild.id if ctx.guild is not None else None
+        lines: list[str] = []
+        try:
+            for meta in metas:
+                global_stats = await self.services.leaderboard.stats(target.id, meta.kind, None)
+                guild_stats = await self.services.leaderboard.stats(target.id, meta.kind, guild_id) if guild_id else None
+                lines.append(self._stats_line(meta.name, meta.emoji, global_stats, "Global"))
+                if guild_id is not None:
+                    lines.append(self._stats_line(meta.name, meta.emoji, guild_stats, "Server", indent=True))
+        except Exception:
+            self.logger.exception("Failed to load game stats", user_id=target.id, username=target.name)
+            await self.send_error(ctx, "Failed to load those stats.")
+            return
+
+        await ctx.followup.send(
+            content=f"### {target.display_name}\n" + "\n".join(lines),
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+    @games.command(name="leaderboard", description="Rankings for a game")
+    async def leaderboard(
+        self,
+        ctx: discord.ApplicationContext,
+        game: str = discord.Option(str, description="Which game", autocomplete=game_autocomplete),  # type: ignore[assignment]
+        scope: str = discord.Option(  # type: ignore[assignment]
+            str,
+            description="Global or this server",
+            choices=["Global", "Server"],
+            default="Global",
+        ),
+    ) -> None:
+        if await self._blocked(ctx):
+            return
+        await ctx.defer(ephemeral=True)
+
+        metas = all_enabled(self.services.games, self.settings.games.disabled_games)
+        if not enabled(self.services.games, self.settings.games.disabled_games, game):
+            await self.send_error(ctx, "That game is not available.")
+            return
+        meta = next(candidate for candidate in metas if candidate.kind == game)
+        guild_id = ctx.guild.id if scope == "Server" and ctx.guild is not None else None
+        if scope == "Server" and guild_id is None:
+            await self.send_error(ctx, "Server rankings only work in a server.")
+            return
+
+        view = await self._leaderboard_view(
+            meta.kind,
+            meta.name,
+            guild_id,
+            0,
+            ctx.author.id,
+            ctx.guild,
+        )
+        await ctx.followup.send(view=view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @games.command(name="challenge", description="Challenge someone to a game")
+    async def challenge(
+        self,
+        ctx: discord.ApplicationContext,
+        user: discord.User = discord.Option(discord.User, description="Who to challenge"),  # type: ignore[assignment]
+        game: str = discord.Option(str, description="Which game", autocomplete=game_autocomplete),  # type: ignore[assignment]
+        bet: int = discord.Option(int, description="Eddies to wager", min_value=0, default=0),  # type: ignore[assignment]
+    ) -> None:
+        if await self._blocked(ctx):
+            return
+        await check_cooldown(self._lobby_cooldown, ctx.author, self.bot)
+
+        if user.id == ctx.author.id:
+            await self.send_error(ctx, "You cannot challenge yourself.")
+            return
+        if user.bot:
+            await self.send_error(ctx, "You cannot challenge a bot.")
+            return
+        if not enabled(self.services.games, self.settings.games.disabled_games, game):
+            await self.send_error(ctx, "That game is not available.")
+            return
+        meta = self.services.game.meta(game)
+        if meta.players < 2:
+            await self.send_error(ctx, "That game is single-player. Start it from its own command.")
+            return
+
+        await ctx.defer()
+        guild_id = ctx.guild.id if ctx.guild is not None else None
+        if guild_id is not None and ctx.guild is not None and ctx.guild.get_member(user.id) is None:
+            await self.send_error(ctx, "That user is not in this server.")
+            return
+        if guild_id is None and not meta.dm:
+            await self.send_error(ctx, "That game cannot be played in direct messages.")
+            return
+        channel_id = ctx.channel_id if guild_id is not None else None
+        if guild_id is not None and channel_id is None:
+            await self.send_error(ctx, "I cannot tell which channel this challenge belongs to.")
+            return
+
+        try:
+            snapshot = await self.services.game.create_lobby(
+                game,
+                ctx.author.id,
+                guild_id,
+                channel_id,
+                bet,
+                invitee_id=user.id,
+            )
+        except GameError as error:
+            await self.send_error(ctx, str(error))
+            return
+        except Exception:
+            self.logger.exception("Failed to create challenge", user_id=ctx.author.id, username=ctx.author.name, kind=game)
+            await self.send_error(ctx, "Failed to create that challenge.")
+            return
+
+        if guild_id is None:
+            await self._send_dm_challenge(ctx, snapshot, user)
+            return
+
+        view = LobbyView(snapshot, self.services)
+
+        message = await ctx.followup.send(view=view, allowed_mentions=discord.AllowedMentions.none(), wait=True)
+        if message is not None and channel_id is not None:
+            self.bot.add_view(view, message_id=message.id)
+            await self.services.game.attach_board(snapshot.game.game_id, channel_id, message.id)
+        self.logger.info("Challenge created", user_id=ctx.author.id, username=ctx.author.name, kind=game, bet=bet)
+
+    @games.command(name="lobby", description="Open a table anyone can join")
+    async def lobby(
+        self,
+        ctx: discord.ApplicationContext,
+        game: str = discord.Option(str, description="Which game", autocomplete=game_autocomplete),  # type: ignore[assignment]
+        bet: int = discord.Option(int, description="Eddies to wager", min_value=0, default=0),  # type: ignore[assignment]
+    ) -> None:
+        if await self._blocked(ctx):
+            return
+        if ctx.guild is None:
+            await self.send_error(ctx, "Open lobbies need a server. Use `/games challenge` in a DM instead.")
+            return
+        await check_cooldown(self._lobby_cooldown, ctx.author, self.bot)
+
+        if not enabled(self.services.games, self.settings.games.disabled_games, game):
+            await self.send_error(ctx, "That game is not available.")
+            return
+        if self.services.game.meta(game).players < 2:
+            await self.send_error(ctx, "That game is single-player. Start it from its own command.")
+            return
+
+        channel_id = ctx.channel_id
+        if channel_id is None:
+            await self.send_error(ctx, "I cannot tell which channel this lobby belongs to.")
+            return
+
+        await ctx.defer()
+        try:
+            snapshot = await self.services.game.create_lobby(
+                game,
+                ctx.author.id,
+                ctx.guild.id,
+                channel_id,
+                bet,
+            )
+        except GameError as error:
+            await self.send_error(ctx, str(error))
+            return
+        except Exception:
+            self.logger.exception("Failed to create lobby", user_id=ctx.author.id, username=ctx.author.name, kind=game)
+            await self.send_error(ctx, "Failed to create that lobby.")
+            return
+
+        view = LobbyView(snapshot, self.services)
+        message = await ctx.followup.send(view=view, allowed_mentions=discord.AllowedMentions.none(), wait=True)
+        if message is not None:
+            self.bot.add_view(view, message_id=message.id)
+            await self.services.game.attach_board(snapshot.game.game_id, channel_id, message.id)
+        self.logger.info("Lobby created", user_id=ctx.author.id, username=ctx.author.name, kind=game, bet=bet)
+
+    @games.command(
+        name="settings",
+        description="Configure games for this server",
+        **SERVER_APP,
+        default_member_permissions=discord.Permissions(administrator=True),
+    )
+    async def settings_command(self, ctx: discord.ApplicationContext) -> None:
+        if ctx.guild is None or not isinstance(ctx.author, discord.Member):
+            await self.send_error(ctx, "This command can only be used in a server.")
+            return
+        if not ctx.author.guild_permissions.administrator:
+            await ctx.respond("You do not have permission to use this command.", ephemeral=True)
+            return
+
+        await ctx.defer(ephemeral=True)
+        guild = ctx.guild
+        try:
+            current = await self.services.game.guild_settings(guild.id)
+        except Exception:
+            self.logger.exception("Failed to load games settings", guild_id=guild.id)
+            await self.send_error(ctx, "Failed to load games settings.")
+            return
+
+        async def on_toggle(interaction: discord.Interaction, value: bool) -> None:
+            await interaction.response.defer()
+            try:
+                updated = await self.services.game.set_guild_enabled(guild.id, value)
+            except Exception:
+                self.logger.exception("Failed to update games settings", guild_id=guild.id, enabled=value)
+                await interaction.followup.send("Failed to update that setting.", ephemeral=True)
+                return
+            await interaction.edit_original_response(
+                view=GamesSettingsView(updated.enabled, on_toggle=on_toggle, author_id=ctx.author.id)
+            )
+
+        await ctx.followup.send(
+            view=GamesSettingsView(current.enabled, on_toggle=on_toggle, author_id=ctx.author.id),
+            ephemeral=True,
+        )
+
+    async def _send_dm_challenge(
+        self,
+        ctx: discord.ApplicationContext,
+        snapshot: GameSnapshot,
+        user: discord.User,
+    ) -> None:
+        host_view = LobbyView(snapshot, self.services)
+        host_message = await ctx.followup.send(
+            view=host_view,
+            allowed_mentions=discord.AllowedMentions.none(),
+            wait=True,
+        )
+        host_channel_id = ctx.channel_id
+        if host_message is not None and host_channel_id is not None:
+            self.bot.add_view(host_view, message_id=host_message.id)
+            await self.services.game.attach_seat_board(
+                snapshot.game.game_id,
+                0,
+                host_channel_id,
+                host_message.id,
+            )
+        try:
+            invitee_view = LobbyView(snapshot, self.services)
+            invitee_message = await user.send(
+                view=invitee_view,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except discord.Forbidden:
+            self.logger.info(
+                "DM challenge failed; user has DMs closed",
+                user_id=user.id,
+                username=user.name,
+                kind=snapshot.game.kind,
+            )
+            await self.services.game.leave(snapshot.game.game_id, ctx.author.id)
+            await self.send_error(ctx, "I cannot message that user. They may have DMs closed.")
+            return
+
+        self.bot.add_view(invitee_view, message_id=invitee_message.id)
+        await self.services.game.attach_seat_board(
+            snapshot.game.game_id,
+            1,
+            invitee_message.channel.id,
+            invitee_message.id,
+        )
+        self.logger.info(
+            "DM challenge created",
+            user_id=ctx.author.id,
+            username=ctx.author.name,
+            invitee_id=user.id,
+            kind=snapshot.game.kind,
+        )
+
+    @staticmethod
+    def _claim_available(wallet: GameWallet) -> bool:
+        return wallet.last_claim_on is None or wallet.last_claim_on < datetime.now(UTC).date()
+
+    def _hub_view(self, user_id: int, wallet: GameWallet, ledger: list[LedgerEntry]) -> GamesHubView:
+        return GamesHubView(
+            wallet,
+            ledger,
+            all_enabled(self.services.games, self.settings.games.disabled_games),
+            on_wallet=lambda interaction: self._show_wallet(interaction, user_id),
+            on_claim=lambda interaction: self._claim_and_show(interaction, user_id),
+            author_id=user_id,
+            claim_available=self._claim_available(wallet),
+        )
+
+    def _wallet_view(self, user_id: int, wallet: GameWallet, ledger: list[LedgerEntry]) -> WalletView:
+        return WalletView(
+            wallet,
+            ledger,
+            on_claim=lambda interaction: self._claim_and_show(interaction, user_id),
+            on_back=lambda interaction: self._back_to_hub(interaction, user_id),
+            author_id=user_id,
+            claim_available=self._claim_available(wallet),
+        )
+
+    async def _wallet_data(self, user_id: int) -> tuple[GameWallet, list[LedgerEntry]]:
+        wallet = await self.services.wallet.get(user_id)
+        ledger = await self.services.wallet.history(user_id, 10)
+        return wallet, ledger
+
+    async def _claim(self, user_id: int) -> GameWallet | None:
+        return await self.services.wallet.claim(user_id, datetime.now(UTC).date())
+
+    async def _show_wallet(self, interaction: discord.Interaction, user_id: int) -> None:
+        await interaction.response.defer()
+        try:
+            wallet, ledger = await self._wallet_data(user_id)
+        except Exception:
+            self.logger.exception("Failed to refresh wallet", user_id=user_id)
+            await interaction.followup.send("Failed to load your wallet.", ephemeral=True)
+            return
+
+        await interaction.edit_original_response(view=self._wallet_view(user_id, wallet, ledger))
+
+    async def _back_to_hub(self, interaction: discord.Interaction, user_id: int) -> None:
+        await interaction.response.defer()
+        try:
+            wallet, ledger = await self._wallet_data(user_id)
+        except Exception:
+            self.logger.exception("Failed to refresh games hub", user_id=user_id)
+            await interaction.followup.send("Failed to load the games hub.", ephemeral=True)
+            return
+
+        await interaction.edit_original_response(view=self._hub_view(user_id, wallet, ledger))
+
+    async def _claim_and_show(self, interaction: discord.Interaction, user_id: int) -> None:
+        await interaction.response.defer()
+        try:
+            updated = await self._claim(user_id)
+        except Exception:
+            self.logger.exception("Failed to claim eddies", user_id=user_id)
+            await interaction.followup.send("Failed to claim your eddies.", ephemeral=True)
+            return
+
+        if updated is None:
+            await interaction.followup.send("You have already claimed today.", ephemeral=True)
+            return
+
+        wallet, ledger = await self._wallet_data(user_id)
+        await interaction.edit_original_response(view=self._wallet_view(user_id, wallet, ledger))
+        await interaction.followup.send(
+            f"Claimed **{self.settings.games.claim_amount:,} eddies**. Balance: **{wallet.balance:,}**.",
+            ephemeral=True,
+        )
+
+    async def _leaderboard_view(
+        self,
+        kind: str,
+        name: str,
+        guild_id: int | None,
+        offset: int,
+        author_id: int,
+        guild: discord.Guild | None,
+    ) -> LeaderboardView:
+        rows = await self.services.leaderboard.top(kind, guild_id, limit=11, offset=offset)
+        has_next = len(rows) > 10
+        rows = rows[:10]
+        names = await self._resolve_names(rows, guild)
+        return LeaderboardView(
+            kind,
+            name,
+            rows,
+            names,
+            offset=offset,
+            has_next=has_next,
+            on_page=lambda interaction, page: self._leaderboard_page(
+                interaction,
+                kind,
+                name,
+                guild_id,
+                page,
+                author_id,
+                guild,
+            ),
+            author_id=author_id,
+        )
+
+    async def _leaderboard_page(
+        self,
+        interaction: discord.Interaction,
+        kind: str,
+        name: str,
+        guild_id: int | None,
+        offset: int,
+        author_id: int,
+        guild: discord.Guild | None,
+    ) -> None:
+        await interaction.response.defer()
+        view = await self._leaderboard_view(kind, name, guild_id, offset, author_id, guild)
+        await interaction.edit_original_response(view=view)
+
+    async def _resolve_names(
+        self,
+        rows: list[GameStats],
+        guild: discord.Guild | None,
+    ) -> dict[int, str]:
+        names: dict[int, str] = {}
+        for row in rows:
+            user_id = row.user_id
+            member = guild.get_member(user_id) if guild is not None else None
+            if member is not None:
+                names[user_id] = member.display_name
+                continue
+            user = self.bot.get_user(user_id)
+            if user is None:
+                try:
+                    user = await self.bot.fetch_user(user_id)
+                except discord.HTTPException:
+                    user = None
+            names[user_id] = user.display_name if user is not None else f"User {user_id}"
+        return names
+
+    @staticmethod
+    def _stats_line(name: str, emoji: str, stats: GameStats | None, scope: str, *, indent: bool = False) -> str:
+        wins = stats.wins if stats is not None else 0
+        losses = stats.losses if stats is not None else 0
+        draws = stats.draws if stats is not None else 0
+        rating = stats.rating if stats is not None else 1000
+        prefix = "-# " if indent else ""
+        return f"{prefix}{emoji} **{name}** ({scope}): {wins}W {losses}L {draws}D · {rating}"
+
+    async def _blocked(self, ctx: discord.ApplicationContext) -> bool:
+        if self.settings.games.enabled:
+            return False
+        await ctx.respond("Games are currently disabled.", ephemeral=True)
+        return True
+
+
+def setup(bot: "SongbirdBot") -> None:
+    bot.add_cog(GamesCog(bot))

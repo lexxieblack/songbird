@@ -1,5 +1,7 @@
 """Owner-level management: who may use the bot at all."""
 
+from typing import TYPE_CHECKING
+
 from cachetools import TTLCache
 from structlog import BoundLogger
 
@@ -9,12 +11,21 @@ from songbird.db.models.management.user_ban import UserBan
 from songbird.db.session import Database
 from songbird.utils.logging import get_logger
 
+if TYPE_CHECKING:
+    from songbird.services.games.game import GameService
+
 
 class ManagementService:
     """Bot-owner ban management with an in-memory TTL cache."""
 
-    def __init__(self, db: Database, logger: BoundLogger | None = None) -> None:
+    def __init__(
+        self,
+        db: Database,
+        games: "GameService | None" = None,
+        logger: BoundLogger | None = None,
+    ) -> None:
         self.db = db
+        self.games = games
         self.logger = logger or get_logger(__name__)
         self._user_cache: TTLCache[int, bool] = TTLCache[int, bool](maxsize=1024, ttl=60)
         self._guild_cache: TTLCache[int, bool] = TTLCache[int, bool](maxsize=1024, ttl=60)
@@ -42,6 +53,9 @@ class ManagementService:
         return banned
 
     async def ban_user(self, *, actor_id: int, user_id: int, reason: str | None = None) -> UserBan:
+        if self.games is not None:
+            await self.games.abandon_for_user(user_id)
+
         async with self.db.session() as repos:
             ban = await repos.user_bans.create_ban(user_id, reason)
             await repos.audit.create(
@@ -60,6 +74,9 @@ class ManagementService:
 
     async def erase_user(self, user_id: int) -> bool:
         """Erase the user and every cascading row; ban and audit records stay."""
+        if self.games is not None:
+            await self.games.abandon_for_user(user_id)
+
         async with self.db.session() as repos:
             await repos.guild_member_roles.delete_for_user(user_id)
             return await repos.users.delete(user_id)

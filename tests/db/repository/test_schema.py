@@ -21,6 +21,11 @@ TRIGGERS = {
     "user_memory_set_updated_at",
     "blackwall_set_updated_at",
     "bot_settings_set_updated_at",
+    "game_set_updated_at",
+    "game_stats_set_updated_at",
+    "game_wallet_set_updated_at",
+    "guild_games_settings_set_updated_at",
+    "user_games_settings_set_updated_at",
 }
 
 

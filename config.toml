@@ -38,6 +38,22 @@ cooldown_seconds = 30
 ffmpeg_timeout_seconds = 120
 
 # cookies_file = "cookies.txt" # optional; unlocks Instagram and age-gated videos
+[games]
+enabled = true
+starting_balance = 500
+claim_amount = 100
+streak_bonus = 25
+streak_bonus_cap = 250
+wager_cap_percent = 10
+game_ttl_hours = 24
+idle_claim_minutes = 10
+lobby_ttl_minutes = 30
+match_retention_days = 90
+daily_max_guesses = 6
+answer_list = "answers.txt"
+allowed_list = "allowed.txt"
+disabled_games = []
+
 [bot]
 # status and activity seed the bot_settings table on first startup, then /bot-settings owns them.
 source_code_url = "https://github.com/lexxieblack/songbird"

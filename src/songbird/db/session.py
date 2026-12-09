@@ -11,6 +11,10 @@ from songbird.db.repositories.chat.conversation import ConversationRepository
 from songbird.db.repositories.chat.message import MessageRepository
 from songbird.db.repositories.chat.user_memory import UserMemoryRepository
 from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
+from songbird.db.repositories.games.game import GameRepository
+from songbird.db.repositories.games.settings import GuildGamesSettingsRepository
+from songbird.db.repositories.games.stats import GameStatsRepository
+from songbird.db.repositories.games.wallet import WalletRepository
 from songbird.db.repositories.management.audit_log import AuditLogRepository
 from songbird.db.repositories.management.blackwall import BlackwallRepository
 from songbird.db.repositories.management.bot_settings import BotSettingsRepository
@@ -46,6 +50,10 @@ class Repositories:
     blackwall: BlackwallRepository
     bot_settings: BotSettingsRepository
     audit: AuditLogRepository
+    games: GameRepository
+    game_stats: GameStatsRepository
+    wallets: WalletRepository
+    games_settings: GuildGamesSettingsRepository
 
 
 def make_repositories(session: AsyncSession) -> Repositories:
@@ -68,6 +76,10 @@ def make_repositories(session: AsyncSession) -> Repositories:
         blackwall=BlackwallRepository(session),
         bot_settings=BotSettingsRepository(session),
         audit=AuditLogRepository(session),
+        games=GameRepository(session),
+        game_stats=GameStatsRepository(session),
+        wallets=WalletRepository(session),
+        games_settings=GuildGamesSettingsRepository(session),
     )
 
 

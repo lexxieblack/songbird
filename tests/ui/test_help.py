@@ -47,6 +47,10 @@ class ManagementCog(_FakeCog):
     pass
 
 
+class GamesCog(_FakeCog):
+    pass
+
+
 def _with_cog[C: (SlashCommand, MessageCommand)](cmd: C, cog: Any) -> C:
     # SlashCommand validates through the cog property setter; context menus hold a plain attribute.
     if isinstance(cmd, SlashCommand):
@@ -169,6 +173,14 @@ def test_build_docs_adds_notes_and_examples() -> None:
     chat = build_docs([_slash(LLMCog(), name="chat", description="Chat", options=False)])[0]
     assert chat.notes is not None
     assert "/user-settings" in chat.notes
+
+
+def test_build_docs_uses_the_games_category() -> None:
+    doc = build_docs([_slash(GamesCog(), name="games", description="Games hub", options=False)])[0]
+
+    assert doc.category.label == "Games"
+    assert doc.emoji == "🎮"
+    assert doc.notes is not None and "/games hub" in doc.notes
 
 
 def test_build_docs_falls_back_to_the_category_emoji() -> None:

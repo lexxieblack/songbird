@@ -54,6 +54,14 @@ EXPECTED_TABLES = {
     "blackwall",
     "bot_settings",
     "audit_log",
+    "game",
+    "game_player",
+    "game_message",
+    "game_stats",
+    "game_wallet",
+    "game_ledger",
+    "guild_games_settings",
+    "user_games_settings",
 }
 
 

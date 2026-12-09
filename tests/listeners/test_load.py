@@ -29,7 +29,7 @@ def test_load_listeners_registers_every_callback(fake_bot: SongbirdBot) -> None:
     assert names.count("on_guild_channel_delete") == 2
     assert names.count("on_thread_delete") == 1
     assert names.count("on_guild_role_delete") == 2
-    assert names.count("on_ready") == 1
+    assert names.count("on_ready") == 2
 
 
 def test_unload_listeners_clears_link_cache() -> None:

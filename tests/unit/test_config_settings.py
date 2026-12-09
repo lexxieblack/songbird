@@ -17,6 +17,7 @@ BASE: dict[str, object] = {
     "wolfram": {"api_key": "init-wolfram"},
     "translation": {"api_key": "init-translation"},
     "gif": {},
+    "games": {},
     "links": {},
 }
 
@@ -83,7 +84,7 @@ def test_nested_env_vars_use_double_underscore(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("WOLFRAM__API_KEY", "env-wolfram")
     monkeypatch.setenv("TRANSLATION__API_KEY", "env-translation")
 
-    settings = _build(blackwall={}, gif={}, links={})
+    settings = _build(blackwall={}, gif={}, games={}, links={})
 
     assert settings.discord_token == "env-token"
     assert settings.log_level == "DEBUG"
@@ -148,6 +149,7 @@ def test_toml_beats_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
                 "[translation]",
                 'api_key = "toml-translation"',
                 "[gif]",
+                "[games]",
                 "[links]",
             ]
         )
@@ -184,6 +186,7 @@ def test_load_config_reads_config_toml(tmp_path: Path, monkeypatch: pytest.Monke
                 "[translation]",
                 'api_key = "toml-translation"',
                 "[gif]",
+                "[games]",
                 "[links]",
             ]
         )
@@ -417,3 +420,36 @@ def test_support_links_are_capped_at_five() -> None:
 
     with pytest.raises(ValidationError):
         _settings(bot={"support_links": links})
+
+
+def test_games_defaults_match_the_plan() -> None:
+    games = _settings().games
+
+    assert games.enabled is True
+    assert games.starting_balance == 500
+    assert games.claim_amount == 100
+    assert games.streak_bonus == 25
+    assert games.streak_bonus_cap == 250
+    assert games.wager_cap_percent == 10
+    assert games.game_ttl_hours == 24
+    assert games.idle_claim_minutes == 10
+    assert games.lobby_ttl_minutes == 30
+    assert games.match_retention_days == 90
+    assert games.daily_max_guesses == 6
+    assert games.answer_list == "answers.txt"
+    assert games.allowed_list == "allowed.txt"
+
+
+def test_games_reject_impossible_bounds() -> None:
+    with pytest.raises(ValidationError):
+        _settings(games={"wager_cap_percent": 0})
+    with pytest.raises(ValidationError):
+        _settings(games={"starting_balance": -1})
+    with pytest.raises(ValidationError):
+        _settings(games={"lobby_ttl_minutes": 0})
+
+
+def test_disabled_games_are_trimmed_and_deduplicated() -> None:
+    settings = _settings(games={"disabled_games": [" dummy ", "", "dummy", "other"]})
+
+    assert settings.games.disabled_games == ["dummy", "other"]

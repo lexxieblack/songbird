@@ -238,6 +238,28 @@ class GifSettings(_ConfigModel):
         return self
 
 
+class GamesSettings(_ConfigModel):
+    enabled: bool = True
+    starting_balance: int = Field(default=500, ge=0)
+    claim_amount: int = Field(default=100, ge=0)
+    streak_bonus: int = Field(default=25, ge=0)
+    streak_bonus_cap: int = Field(default=250, ge=0)
+    wager_cap_percent: int = Field(default=10, ge=1, le=100)
+    game_ttl_hours: int = Field(default=24, ge=1)
+    idle_claim_minutes: int = Field(default=10, ge=1)
+    lobby_ttl_minutes: int = Field(default=30, ge=1)
+    match_retention_days: int = Field(default=90, ge=1)
+    daily_max_guesses: int = Field(default=6, ge=1)
+    answer_list: str = "answers.txt"
+    allowed_list: str = "allowed.txt"
+    disabled_games: list[str] = Field(default_factory=list)
+
+    @field_validator("disabled_games")
+    @classmethod
+    def _normalise_disabled_games(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(name.strip() for name in value if name.strip()))
+
+
 class LinksSettings(RootModel[dict[str, _DomainMapping]]):
     pass
 
@@ -255,6 +277,7 @@ class Settings(BaseSettings):
     wolfram: WolframSettings
     translation: TranslationSettings
     gif: GifSettings
+    games: GamesSettings
     links: LinksSettings
 
     model_config = SettingsConfigDict(

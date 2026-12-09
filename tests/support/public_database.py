@@ -11,6 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "database" / "public"
 PUBLIC_TABLE_NAMES = (
+    "game_ledger",
+    "game_wallet",
+    "game_stats",
+    "game_message",
+    "game_player",
+    "game",
+    "guild_games_settings",
+    "user_games_settings",
     "audit_log",
     "blackwall",
     "bot_settings",

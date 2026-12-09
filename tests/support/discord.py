@@ -5,6 +5,7 @@ the only place a caller meets a plain fake as a real py-cord type.
 """
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
@@ -14,6 +15,7 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.config import Settings
+from songbird.db.models.games.wallet import GameWallet
 from songbird.models.server_settings import ServerSettings
 from songbird.models.user_settings import UserSettings
 from songbird.utils.logging import get_logger
@@ -39,9 +41,13 @@ class FakeResponse:
 class FakeFollowup:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.next_message_id = 999
 
-    async def send(self, **kwargs: Any) -> None:
+    async def send(self, content: Any = None, **kwargs: Any) -> SimpleNamespace:
+        if content is not None:
+            kwargs["content"] = content
         self.calls.append(("send", kwargs))
+        return SimpleNamespace(id=self.next_message_id)
 
     async def delete(self, **kwargs: Any) -> None:
         self.calls.append(("delete", kwargs))
@@ -74,6 +80,7 @@ class FakeCtx:
         self.author = make_member()
         self.guild = make_guild()
         self.channel = make_channel()
+        self.channel_id = 123
         self.followup = FakeFollowup()
         self.interaction = SimpleNamespace(response=FakeResponse())
         # cogs/bot.py reaches the interaction response through ctx.response.
@@ -159,6 +166,37 @@ class FakeBot:
             gif=None,
             blackwall=None,
             bot_settings=None,
+            games={},
+            game=SimpleNamespace(
+                meta=MagicMock(),
+                guild_settings=AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=None, last_posted_on=None)),
+                set_guild_enabled=AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=None, last_posted_on=None)),
+                create_lobby=AsyncMock(return_value=None),
+                join=AsyncMock(return_value=None),
+                leave=AsyncMock(return_value=None),
+                start=AsyncMock(return_value=None),
+                play=AsyncMock(return_value=None),
+                attach_board=AsyncMock(return_value=None),
+                attach_seat_board=AsyncMock(return_value=None),
+            ),
+            wallet=SimpleNamespace(
+                get=AsyncMock(
+                    return_value=GameWallet(
+                        user_id=1,
+                        balance=500,
+                        lifetime_earned=0,
+                        last_claim_on=None,
+                        updated_at=datetime.now(UTC),
+                    )
+                ),
+                history=AsyncMock(return_value=[]),
+                claim=AsyncMock(return_value=None),
+            ),
+            leaderboard=SimpleNamespace(
+                stats=AsyncMock(return_value=None),
+                top=AsyncMock(return_value=[]),
+                rating=AsyncMock(return_value=1000),
+            ),
         )
         self.user = SimpleNamespace(
             id=0,
@@ -173,6 +211,7 @@ class FakeBot:
         self.cogs: list[object] = []
         self.application_commands: list[object] = []
         self.presence: list[tuple[str, str | None]] = []
+        self.views: list[tuple[object, int | None]] = []
 
     def walk_application_commands(self) -> list[object]:
         return self.application_commands
@@ -199,6 +238,15 @@ class FakeBot:
 
     def get_guild(self, _guild_id: int) -> object:
         return SimpleNamespace()
+
+    def get_user(self, user_id: int) -> SimpleNamespace:
+        return SimpleNamespace(id=user_id, name="tester", display_name="tester")
+
+    async def fetch_user(self, user_id: int) -> SimpleNamespace:
+        return self.get_user(user_id)
+
+    def add_view(self, view: object, *, message_id: int | None = None) -> None:
+        self.views.append((view, message_id))
 
     def message_owner(self, _message: str) -> None:
         return None

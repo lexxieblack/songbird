@@ -53,6 +53,17 @@ Convert between currencies using ECB reference rates.
 ### User settings (`/user-settings`, personal install)
 Your personal panel, split into Overview, AI, and Data. Requires a personal install; it works in servers too, with replies forced private where the server restricts external apps. Under AI you can make `/chat` replies private or public in servers, toggle Google Search in chat, turn memory on or off, and manage the facts Songbird remembers. Under Data you can reset your shared conversation, delete the last exchange, export everything as JSON (two-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`), or erase all of your stored data. Conversation retention is 200 messages by default and configurable via `DB__RETENTION_COUNT`.
 
+### Games and eddies (`/games`)
+The shared games framework is live: a global **eddies** wallet, a once-per-day claim, lobbies and direct challenges, per-game stats, ELO leaderboards, and a per-server games toggle. Individual games appear in the hub as they ship. Game state is stored in PostgreSQL, so a table survives a restart, and every match is escrowed and settled atomically.
+
+- `/games hub` opens the hub and wallet.
+- `/games wallet` shows your balance and recent transactions.
+- `/games claim` grants the daily amount.
+- `/games stats [user]`, `/games leaderboard <game> [scope]`, `/games challenge <user> <game> [bet]`, and `/games lobby <game> [bet]` cover play and rankings.
+- `/games settings` is the server admin toggle.
+
+Eddies are virtual and have no monetary value. Wagers are capped as a percentage of both players’ balances, and expired matches refund their stakes automatically.
+
 ### Feedback (`/feedback`)
 Send feedback through a modal — creates a forum thread for follow-up discussion.
 
@@ -89,6 +100,14 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/about` | Bot info with invite and source links |
 | `/support` | Tip jar for API and hosting costs |
 | `/feedback` | Send feedback |
+| `/games hub` | Games hub, wallet, and daily claim |
+| `/games wallet` | Balance and recent eddies transactions |
+| `/games claim` | Claim your daily eddies |
+| `/games stats [user]` | Wins, losses, draws, and ratings |
+| `/games leaderboard <game> [scope]` | Global or server rankings |
+| `/games challenge <user> <game> [bet]` | Challenge someone to a match |
+| `/games lobby <game> [bet]` | Open a table anyone can join |
+| `/games settings` | Enable or disable games for a server (admins only) |
 | `/blackwall` | Configure a honeypot channel (requires server install; admins only) |
 | `/server-settings` | Configure passive AI chat, moderation logs, and roles (requires server install; admins only) |
 | `/ban-user`, `/unban-user`, `/list-user-bans` | Bot-owner user moderation |
@@ -142,6 +161,8 @@ Songbird loads settings from `config.toml`, constructor arguments, environment v
 | `BOT__FEEDBACK_CHANNEL_ID` | Forum channel ID for feedback |
 | `BOT__MANAGEMENT_GUILD_ID` | Optional server ID where owner-only management commands are visible |
 | `BOT__DEBUG_GUILD_ID` | Optional server ID for development |
+
+The `[games]` block controls the wallet starting balance, daily claim, wager cap, lobby and match lifetimes, retention window, and `disabled_games`. Per-server enablement is stored in the database and changed with `/games settings`, not in `config.toml`.
 
 Prompt files ship inside the package at `src/songbird/prompts/` (`persona.md`, `dev-persona.md`, `summary.md`, and `quickchat.md`). `llm.persona_prompt_path`, `llm.summary_prompt_path`, and `llm.quickchat_prompt_path` accept a packaged filename or an absolute path. Set `llm.reload_prompts = true` to pick up edits without a restart; the dev bot selects `dev-persona.md` with `LLM__PERSONA_PROMPT_PATH="dev-persona.md"` in `.env`.
 

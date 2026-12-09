@@ -29,6 +29,7 @@ _CATEGORY_BY_COG: dict[str, CategoryDef] = {
     "BlackwallCog": CategoryDef(label="Moderation", emoji="🛡️", description="Server configuration and moderation commands"),
     "ServerSettingsCog": CategoryDef(label="Settings", emoji="⚙️", description="Server configuration"),
     "UserSettingsCog": CategoryDef(label="Personal", emoji="👤", description="Your own Songbird settings"),
+    "GamesCog": CategoryDef(label="Games", emoji="🎮", description="Daily puzzles, versus games, and the eddies wallet"),
 }
 # Owner-only cogs are never listed, not even for the owner: there is nothing to browse.
 _HIDDEN_COGS = frozenset({"ManagementCog"})
@@ -52,6 +53,7 @@ _EMOJI: dict[str, str] = {
     "convert": "💱",
     "user-settings": "👤",
     "server-settings": "⚙️",
+    "games": "🎮",
 }
 
 # Hints the registry cannot know. Usage, options and descriptions are generated.
@@ -78,6 +80,9 @@ _NOTES: dict[str, str] = {
         "it works in servers too, with replies forced private where the server restricts external apps."
     ),
     "server-settings": "Server admins only. Configure passive AI chat and moderation log channels.",
+    "games": (
+        "Open the hub with `/games hub`. Your eddies wallet, stats, leaderboards, lobbies, and challenges all live under `/games`."
+    ),
 }
 
 _EXAMPLES: dict[str, list[str]] = {

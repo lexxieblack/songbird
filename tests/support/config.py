@@ -7,7 +7,18 @@ import pytest
 from songbird.config import Settings
 
 # Any variable with one of these prefixes in the developer's shell leaks into Settings().
-AMBIENT_PREFIXES = ("BOT__", "DB__", "LLM__", "WOLFRAM__", "TRANSLATION__", "GIF__", "DISCORD_TOKEN", "LINKS", "LOG_LEVEL")
+AMBIENT_PREFIXES = (
+    "BOT__",
+    "DB__",
+    "LLM__",
+    "WOLFRAM__",
+    "TRANSLATION__",
+    "GIF__",
+    "GAMES__",
+    "DISCORD_TOKEN",
+    "LINKS",
+    "LOG_LEVEL",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -32,5 +43,6 @@ def settings() -> Settings:
         "wolfram": {"api_key": "test-wolfram-key"},
         "translation": {"api_key": "test-translation-key"},
         "gif": {},
+        "games": {},
     }
     return Settings(**values)

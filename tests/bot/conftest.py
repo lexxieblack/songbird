@@ -15,5 +15,6 @@ def bot(settings: Settings) -> SongbirdBot:
         management=None,
         guilds=SimpleNamespace(sync=AsyncMock()),
         bot_settings=SimpleNamespace(ensure=AsyncMock(return_value=make_bot_settings())),
+        games={},
     )
     return SongbirdBot(settings, services)

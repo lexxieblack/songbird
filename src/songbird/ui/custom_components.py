@@ -185,10 +185,14 @@ def generate_container(
     subtitle: str | None = None,
     color: Color = SColor.SONGBIRD,
     delete_author_id: int | None = None,
+    *,
+    delete_button: bool = True,
 ) -> Container[Any]:
     container: Container[Any] = Container(color=color)
 
-    header: Section[Any] = Section(TextDisplay(title), accessory=DeleteButton(delete_author_id))
+    header: Section[Any] = (
+        Section(TextDisplay(title), accessory=DeleteButton(delete_author_id)) if delete_button else Section(TextDisplay(title))
+    )
     if subtitle:
         header.add_text(subtitle)
 
@@ -323,8 +327,9 @@ class CallbackButton(Button[Any]):
         *,
         style: ButtonStyle = ButtonStyle.secondary,
         author_id: int | None = None,
+        disabled: bool = False,
     ) -> None:
-        super().__init__(label=label, style=style)
+        super().__init__(label=label, style=style, disabled=disabled)
         self._callback_fn = callback_fn
         self._author_id = author_id
 
