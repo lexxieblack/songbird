@@ -6,6 +6,7 @@ through :class:`GameContext`.
 """
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
@@ -122,6 +123,8 @@ class GameContext(BaseModel):
     """Data that only exists at call time, never static configuration."""
 
     guilds: tuple[tuple[int, str, int], ...] = ()
+    # Injected at start so a game with a placement window never reads the clock itself.
+    now: datetime | None = None
 
 
 class Finish(BaseModel):
@@ -195,16 +198,19 @@ class BaseEngine:
     def finish(self, state: BaseModel) -> Finish | None:
         raise NotImplementedError
 
-    def migrate(self, raw: dict[str, Any], _from_version: int) -> dict[str, Any]:
+    def migrate(self, raw: dict[str, Any], from_version: int) -> dict[str, Any]:
+        del from_version
         return raw
 
     def public_text(self, state: BaseModel) -> str:
         raise NotImplementedError
 
-    def private_text(self, _state: BaseModel, _seat: int) -> str | None:
+    def private_text(self, state: BaseModel, seat: int) -> str | None:
+        del state, seat
         return None
 
-    def legal_actions(self, _state: BaseModel, _seat: int) -> list[str]:
+    def legal_actions(self, state: BaseModel, seat: int) -> list[str]:
+        del state, seat
         return []
 
 

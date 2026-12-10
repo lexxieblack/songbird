@@ -124,18 +124,19 @@ class Connect4Engine(BaseEngine):
             reason="complete",
         )
 
-    def public_text(self, state: BaseModel) -> str:
+    def public_text(self, state: BaseModel, *, status: bool = True) -> str:
         if not isinstance(state, Connect4State):
             raise InvalidMove("Wrong state for Connect 4.")
 
         rows = ["".join(_DISCS[cell] for cell in state.board[start : start + COLUMNS]) for start in range(0, CELLS, COLUMNS)]
         if state.winner is not None:
-            status = f"{_DISCS[state.winner + 1]} wins."
+            headline = f"{_DISCS[state.winner + 1]} wins."
         elif EMPTY not in state.board:
-            status = "The board is full. It is a draw."
+            headline = "The board is full. It is a draw."
         else:
-            status = f"{_DISCS[state.turn + 1]} to move."
-        return "1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣\n" + "\n".join(rows) + f"\n\n**{status}**"
+            headline = f"{_DISCS[state.turn + 1]} to move."
+        grid = "1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣\n" + "\n".join(rows)
+        return f"{grid}\n\n**{headline}**" if status else grid
 
     def legal_actions(self, state: BaseModel, seat: int) -> list[str]:
         if not isinstance(state, Connect4State) or state.winner is not None:

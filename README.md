@@ -64,6 +64,8 @@ The shared games framework is live: a global **eddies** wallet, a once-per-day c
 
 **Connect 4** is the first versus table. Press **Play** next to it in the hub to open a table in the current channel, or use `/games challenge` (including in a DM) for a private match. The board is shared and rated, so a win or loss moves your server and global ELO; draw or resign as usual, and a resign forfeits the stake.
 
+**Battleship** is the hidden-info table: two secret fleets on a 10×10 grid, A–J by 1–10. Each player gets a private placement grid (shuffle then confirm, or accept the automatic layout after five minutes), then fires from a private control panel opened with **Fire**; the public board shows the current shooter's target grid, and only fired-at cells ever appear, so an untouched ship is never revealed. **My fleet** shows your own grid, and in a DM match each board shows that player's own target grid.
+
 Eddies are virtual and have no monetary value. A wager can be your whole balance, checked against both players' balances, and expired matches refund their stakes automatically.
 
 ### Daily transmission (`/transmission`)

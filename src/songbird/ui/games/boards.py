@@ -4,11 +4,28 @@ from collections.abc import Callable
 
 import discord
 from discord.ui import BaseView
+from pydantic import BaseModel
 
-from songbird.db.models.games.game import GameSnapshot
+from songbird.db.models.games.game import GameSnapshot, GameStatus, Outcome
+from songbird.games.base import Engine
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+_COLOURS = ("🔴", "🟡")
+
+
+def forfeit_text(snapshot: GameSnapshot, engine: Engine, state: BaseModel) -> str | None:
+    """A natural win names itself; a forfeit needs a line of its own."""
+    if snapshot.game.status is not GameStatus.FINISHED or engine.finish(state) is not None:
+        return None
+
+    outcomes = {player.seat: player.outcome for player in snapshot.players}
+    winners = [seat for seat, outcome in outcomes.items() if outcome is Outcome.WIN]
+    forfeits = [seat for seat, outcome in outcomes.items() if outcome is Outcome.FORFEIT]
+    if winners and forfeits:
+        return f"**🏳️ {_COLOURS[forfeits[0]]} forfeited. {_COLOURS[winners[0]]} wins.**"
+    return "**Game over.**"
 
 
 async def refresh_boards(

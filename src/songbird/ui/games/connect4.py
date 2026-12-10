@@ -1,6 +1,6 @@
 """The Connect 4 board: seven column buttons plus Resign."""
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 from discord import ButtonStyle, Interaction
@@ -8,9 +8,9 @@ from discord.ui import ActionRow, BaseView, Button, DesignerView, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, StaleMove
-from songbird.games.connect4 import Connect4State
+from songbird.games.connect4 import Connect4Engine, Connect4State
 from songbird.ui.custom_components import generate_container
-from songbird.ui.games.boards import refresh_boards
+from songbird.ui.games.boards import forfeit_text, refresh_boards
 from songbird.utils.constants import SColor
 
 if TYPE_CHECKING:
@@ -62,17 +62,20 @@ class Connect4View(DesignerView):
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
 
-        engine = services.games[snapshot.game.kind]
+        engine = cast(Connect4Engine, services.games[snapshot.game.kind])
         state = services.game.state(snapshot.game)
         active = snapshot.game.status is GameStatus.ACTIVE
+        forfeit = forfeit_text(snapshot, engine, state)
 
         players = "\n".join(f"{'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>" for player in snapshot.players)
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
         components: list[Any] = [
-            TextDisplay(engine.public_text(state)),
-            TextDisplay(f"{players}{bet}"),
+            TextDisplay(engine.public_text(state, status=forfeit is None)),
         ]
+        if forfeit:
+            components.append(TextDisplay(forfeit))
+        components.append(TextDisplay(f"{players}{bet}"))
 
         # A shared board cannot know who is looking, so full columns are the only
         # cosmetic disable; a non-player click is refused by the service.
@@ -93,7 +96,7 @@ class Connect4View(DesignerView):
         self.add_item(
             generate_container(
                 title=f"## {self.meta.emoji} {self.meta.name}",
-                subtitle="-# First to four in a row wins.",
+                subtitle="-# First to four in a row wins." if active else "-# Game over.",
                 components=components,
                 delete_button=False,
                 color=SColor.SONGBIRD,

@@ -8,11 +8,11 @@ from uuid import uuid4
 
 import pytest
 
-from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus
+from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus, Outcome
 from songbird.games.base import NotPlaying
 from songbird.games.connect4 import CELLS, COLUMNS, EMPTY, Connect4Engine, Connect4State
 from songbird.ui.games.connect4 import Connect4View
-from tests.ui.fakes import FakeInteraction, as_interaction, button_in
+from tests.ui.fakes import FakeInteraction, as_interaction, button_in, container_of
 
 pytestmark = pytest.mark.discord
 
@@ -111,6 +111,21 @@ async def test_a_finished_game_disables_every_button() -> None:
     view, _ = _board(snapshot, _state(r5c0=1, r5c1=1, r5c2=1, r5c3=1))
 
     assert all(button_in(view, label).disabled for label in ("1", "2", "3", "4", "5", "6", "7", "Resign"))
+
+
+async def test_a_resigned_game_says_who_forfeited() -> None:
+    snapshot = _snapshot(status=GameStatus.FINISHED)
+    players = [
+        player.model_copy(update={"outcome": Outcome.WIN if player.seat == 0 else Outcome.FORFEIT}) for player in snapshot.players
+    ]
+    snapshot = snapshot.model_copy(update={"players": players})
+    view, _ = _board(snapshot, _state())
+
+    contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
+
+    assert "**🏳️ 🟡 forfeited. 🔴 wins.**" in contents
+    assert "-# Game over." in contents
+    assert not any("to move" in content for content in contents)
 
 
 async def test_a_column_click_plays_the_move_and_redraws_the_board() -> None:

@@ -214,6 +214,7 @@ class GameService:
                 [player.user_id for player in players],
                 seed=str(make_id()),
                 bet=game.bet,
+                context=GameContext(now=self._now()),
             )
             expires_at = self._now() + timedelta(minutes=self._ttl_minutes(engine))
             updated = await repos.games.update_state(
