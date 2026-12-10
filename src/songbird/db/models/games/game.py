@@ -16,6 +16,7 @@ from sqlalchemy import (
     SmallInteger,
     Table,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -77,6 +78,8 @@ game_table = Table(
     PrimaryKeyConstraint("game_id", name="game_pkey"),
     CheckConstraint("capacity >= 1", name="game_capacity_check"),
     CheckConstraint("bet >= 0", name="game_bet_check"),
+    CheckConstraint("state_version >= 0", name="game_state_version_check"),
+    CheckConstraint("schema_version >= 1", name="game_schema_version_check"),
     CheckConstraint(
         "status IN ('lobby', 'active', 'finished', 'abandoned', 'expired')",
         name="game_status_check",
@@ -134,6 +137,8 @@ game_player_table = Table(
     Column("rating_before", Integer, nullable=True),
     Column("rating_after", Integer, nullable=True),
     PrimaryKeyConstraint("game_id", "user_id", name="game_player_pkey"),
+    UniqueConstraint("game_id", "seat", name="game_player_game_id_seat_key"),
+    CheckConstraint("seat >= 0", name="game_player_seat_check"),
     CheckConstraint(
         "outcome IN ('win', 'loss', 'draw', 'forfeit')",
         name="game_player_outcome_check",
@@ -141,7 +146,6 @@ game_player_table = Table(
     CheckConstraint("stake >= 0", name="game_player_stake_check"),
 )
 
-Index("game_player_seat_uk", game_player_table.c.game_id, game_player_table.c.seat, unique=True)
 Index("game_player_user_idx", game_player_table.c.user_id)
 
 
@@ -168,6 +172,7 @@ game_message_table = Table(
     Column("channel_id", BigInteger, nullable=False),
     Column("message_id", BigInteger, nullable=False),
     PrimaryKeyConstraint("game_id", "seat", name="game_message_pkey"),
+    CheckConstraint("seat >= 0", name="game_message_seat_check"),
 )
 
 
@@ -201,10 +206,14 @@ game_stats_table = Table(
     Column("rating", Integer, nullable=False, server_default="1000"),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     PrimaryKeyConstraint("stat_id", name="game_stats_pkey"),
+    CheckConstraint("wins >= 0", name="game_stats_wins_check"),
+    CheckConstraint("losses >= 0", name="game_stats_losses_check"),
+    CheckConstraint("draws >= 0", name="game_stats_draws_check"),
+    CheckConstraint("rating >= 0", name="game_stats_rating_check"),
 )
 
 Index(
-    "game_stats_guild_uk",
+    "game_stats_guild_key_idx",
     game_stats_table.c.user_id,
     game_stats_table.c.kind,
     game_stats_table.c.guild_id,
@@ -212,7 +221,7 @@ Index(
     postgresql_where=game_stats_table.c.guild_id.is_not(None),
 )
 Index(
-    "game_stats_global_uk",
+    "game_stats_global_key_idx",
     game_stats_table.c.user_id,
     game_stats_table.c.kind,
     unique=True,

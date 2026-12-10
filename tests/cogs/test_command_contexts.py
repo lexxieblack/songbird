@@ -45,6 +45,7 @@ EXPECTED = {
     "server-settings": _SERVER,
     "blackwall": _SERVER,
     "games": _BOTH,
+    "transmission": _BOTH,
 }
 
 # Owner commands deliberately inherit the bot defaults and never appear in /help.

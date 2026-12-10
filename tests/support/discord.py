@@ -15,6 +15,7 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.config import Settings
+from songbird.db.models.games.daily import DailyStats, DailyStatus
 from songbird.db.models.games.wallet import GameWallet
 from songbird.models.server_settings import ServerSettings
 from songbird.models.user_settings import UserSettings
@@ -196,6 +197,16 @@ class FakeBot:
                 stats=AsyncMock(return_value=None),
                 top=AsyncMock(return_value=[]),
                 rating=AsyncMock(return_value=1000),
+            ),
+            daily=SimpleNamespace(
+                start=AsyncMock(return_value=DailyStatus(day=datetime.now(UTC).date())),
+                stats=AsyncMock(return_value=DailyStats()),
+                leaderboard=AsyncMock(return_value=[]),
+                set_channel=AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=None, last_posted_on=None)),
+                draft=MagicMock(return_value=""),
+                type_letter=MagicMock(return_value=""),
+                backspace=MagicMock(return_value=""),
+                guess=AsyncMock(return_value=DailyStatus(day=datetime.now(UTC).date())),
             ),
         )
         self.user = SimpleNamespace(

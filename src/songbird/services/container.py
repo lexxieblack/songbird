@@ -7,11 +7,13 @@ from typing import TYPE_CHECKING, Protocol
 from songbird.db.session import Database
 from songbird.games.base import Engine
 from songbird.games.registry import build_registry, validate_registry
+from songbird.games.words import load_word_lists
 from songbird.services.blackwall import BlackwallService
 from songbird.services.bot_settings import BotSettingsService
 from songbird.services.chat import ChatService
 from songbird.services.currency import CurrencyService
 from songbird.services.feedback import FeedbackService
+from songbird.services.games.daily import DailyService
 from songbird.services.games.game import GameService
 from songbird.services.games.leaderboard import LeaderboardService
 from songbird.services.games.wallet import WalletService
@@ -61,6 +63,7 @@ class ServiceContainer:
     game: GameService
     wallet: WalletService
     leaderboard: LeaderboardService
+    daily: DailyService
     management: ManagementService
     blackwall: BlackwallService
     bot_settings: BotSettingsService
@@ -80,6 +83,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
             settings.llm.quickchat_prompt_path,
         ]
     )
+    load_word_lists(settings.games.answer_list, settings.games.allowed_list)
 
     db = Database(settings.db)
     log.info("Database engine created", pool_size=settings.db.pool_size, max_overflow=settings.db.max_overflow)
@@ -122,6 +126,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         leaderboard,
         logger=log.bind(service="game"),
     )
+    daily = DailyService(db, settings.games, wallet, logger=log.bind(service="daily"))
 
     management = ManagementService(db, games=game, logger=log.bind(service="management"))
     blackwall = BlackwallService(db, logger=log.bind(service="blackwall"))
@@ -148,6 +153,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         game=game,
         wallet=wallet,
         leaderboard=leaderboard,
+        daily=daily,
         management=management,
         blackwall=blackwall,
         bot_settings=bot_settings,

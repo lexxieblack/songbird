@@ -11,6 +11,7 @@ from songbird.db.repositories.chat.conversation import ConversationRepository
 from songbird.db.repositories.chat.message import MessageRepository
 from songbird.db.repositories.chat.user_memory import UserMemoryRepository
 from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
+from songbird.db.repositories.games.daily import DailyPlayRepository, DailyResultRepository
 from songbird.db.repositories.games.game import GameRepository
 from songbird.db.repositories.games.settings import GuildGamesSettingsRepository
 from songbird.db.repositories.games.stats import GameStatsRepository
@@ -54,6 +55,8 @@ class Repositories:
     game_stats: GameStatsRepository
     wallets: WalletRepository
     games_settings: GuildGamesSettingsRepository
+    daily_results: DailyResultRepository
+    daily_plays: DailyPlayRepository
 
 
 def make_repositories(session: AsyncSession) -> Repositories:
@@ -80,6 +83,8 @@ def make_repositories(session: AsyncSession) -> Repositories:
         game_stats=GameStatsRepository(session),
         wallets=WalletRepository(session),
         games_settings=GuildGamesSettingsRepository(session),
+        daily_results=DailyResultRepository(session),
+        daily_plays=DailyPlayRepository(session),
     )
 
 

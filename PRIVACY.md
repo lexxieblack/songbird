@@ -22,6 +22,7 @@ In this policy, “we” means the person or people who run Songbird.
 | Feedback you send with `/feedback` | A Discord forum thread, plus a small record in our database linking that thread to you | So we can reply to your feedback |
 | Other command inputs, such as `/quickchat`, `/summary`, `/wolfram`, `/convert`, and `/translate` | Used to answer you; not saved to our database | To run the command you asked for |
 | Game actions, wagers, and match results | Our database | To run games, settle escrow, and keep scores |
+| Daily transmission guesses, solve or fail result, and streak | Our database | To rebuild the board, score guesses, and keep streaks |
 
 Some command text may still appear in logs while we debug problems. See section 4.
 
@@ -38,10 +39,11 @@ Some command text may still appear in logs while we debug problems. See section 
 | Role snapshots, if a server uses role keeping | Our database | To restore a member’s roles if they rejoin within 30 days |
 | Your Discord username, and your display name in passive server conversations | Sent to the AI as context; passive server messages also include them in the stored message text | So the AI knows who it is talking to |
 | Message IDs and timestamps | Our database | To keep conversation history in the right order |
+| The daily transmission answer served on each date | Our database | So editing the word list never changes a day that has already been played |
 | Your eddies balance, lifetime winnings, claim date, and a ledger of every change | Our database | To run the wallet and make every balance auditable |
 | Per-game wins, losses, draws, and ELO ratings, globally and per server | Our database | To show stats and leaderboards |
 | Game board channel and message IDs, including per-player DM boards | Our database | To restore a table after a restart |
-| Per-server games settings | Our database | To remember whether games are enabled |
+| Per-server games settings, daily post channel, and the last date a daily post was made | Our database | To remember whether games are enabled and where to post the daily |
 
 **Blackwall:** A server admin can turn a channel into a blackwall. If a member who is not an admin and not on the allowed-role list posts there, Songbird deletes the message and applies the configured punishment: a warning DM, a kick, a ban, or log only. Songbird ignores bot accounts. Successful actions are recorded in our moderation records. If a log channel is set, the log shows the user’s username, avatar, account age, join date, roles, message content, and attachment names. That log stays in the server’s Discord channel; we do not save it in our database.
 
@@ -68,6 +70,7 @@ Some command text may still appear in logs while we debug problems. See section 
 - To run the blackwall and server moderation tools a server admin has configured
 - To enforce user and server bans
 - To run games, settle wagers, keep scores, and render leaderboards
+- To run the daily transmission, score guesses, keep streaks, and pay the streak bonus
 
 We do not use third-party analytics.
 
@@ -134,6 +137,8 @@ Songbird runs on Discord. Messages, forum threads, and moderation logs that exis
 - **Your settings:** Kept until you erase your data.
 - **Your wallet and game stats:** Kept until you erase your data.
 - **Finished, expired, and abandoned matches:** Deleted 90 days after their last update. Wallet ledger entries are deleted on the same schedule. Game stats and ratings are kept until you erase your data.
+- **Daily transmission guesses, results, and streaks:** Kept until you erase your data.
+- **Daily answers served:** Deleted 400 days after the puzzle date.
 - **Ban records:** Kept until the bot owner removes them.
 - **Moderation records:** Kept until the bot owner cleans them up.
 - **Server moderation logs:** Kept in the server’s Discord channel, not in our database.
@@ -159,7 +164,7 @@ It does not include model replies in server conversations that were not linked t
 | Reset conversation | `/user-settings` → Data → Reset conversation | Deletes your shared DM and `/chat` messages from our database |
 | Delete last exchange | `/user-settings` → Data → Delete last message | Deletes the newest user message and its reply from your shared conversation |
 | Forget a memory | `/user-settings` → AI → Manage memories | Deletes one stored fact |
-| Erase everything | `/user-settings` → Data → Erase everything | Deletes your settings, memories, shared conversation, authored messages, feedback link, wallet, ledger, game stats, and stored role snapshots. Any live game you are in is abandoned and the other seats are refunded first. Discord messages, moderation records, and ban records stay |
+| Erase everything | `/user-settings` → Data → Erase everything | Deletes your settings, memories, shared conversation, authored messages, feedback link, wallet, ledger, game stats, daily transmission plays and streak, and stored role snapshots. Any live game you are in is abandoned and the other seats are refunded first. Discord messages, moderation records, and ban records stay |
 
 ### 6.3 Ask us to delete something
 
@@ -173,7 +178,7 @@ If you do not want your data processed by the AI, do not use the chat features.
 
 Ban records are kept for moderation and are not user-deletable. They are managed by the bot owner. If you believe you were banned incorrectly, open an issue at https://github.com/lexxieblack/songbird/issues.
 
-When a user is banned, their settings, memories, shared conversation, feedback link, messages they authored in DMs and servers, wallet, game stats, role snapshots, and live-game seats are handled by the erasure path: live games are abandoned and the other seats refunded, then the user’s data is permanently deleted. When a server is banned, its conversation history is deleted, while the server record and its settings remain. The ban record and its moderation record are kept. If a ban is later lifted, no previous data is restored.
+When a user is banned, their settings, memories, shared conversation, feedback link, messages they authored in DMs and servers, wallet, game stats, daily transmission plays, role snapshots, and live-game seats are handled by the erasure path: live games are abandoned and the other seats refunded, then the user’s data is permanently deleted. When a server is banned, its conversation history is deleted, while the server record and its settings remain. The ban record and its moderation record are kept. If a ban is later lifted, no previous data is restored.
 
 User and server bans, and blackwall punishments, are recorded in our moderation records. These records are not user-deletable and are managed by the bot owner. Server admins control the blackwall channel itself with `/blackwall`.
 

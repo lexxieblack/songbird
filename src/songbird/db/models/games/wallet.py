@@ -30,6 +30,9 @@ class LedgerReason(StrEnum):
     DAILY_STREAK = "daily_streak"
 
 
+_LEDGER_REASONS = ", ".join(f"'{reason.value}'" for reason in LedgerReason)
+
+
 game_wallet_table = Table(
     "game_wallet",
     metadata,
@@ -45,6 +48,7 @@ game_wallet_table = Table(
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     PrimaryKeyConstraint("user_id", name="game_wallet_pkey"),
     CheckConstraint("balance >= 0", name="game_wallet_balance_check"),
+    CheckConstraint("lifetime_earned >= 0", name="game_wallet_lifetime_earned_check"),
 )
 
 
@@ -77,6 +81,8 @@ game_ledger_table = Table(
     Column("balance_after", BigInteger, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     PrimaryKeyConstraint("entry_id", name="game_ledger_pkey"),
+    CheckConstraint("balance_after >= 0", name="game_ledger_balance_after_check"),
+    CheckConstraint(f"reason IN ({_LEDGER_REASONS})", name="game_ledger_reason_check"),
 )
 
 Index("game_ledger_user_idx", game_ledger_table.c.user_id, game_ledger_table.c.created_at.desc())

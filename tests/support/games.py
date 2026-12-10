@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from songbird.config import GamesSettings
 from songbird.db.session import Database
 from songbird.games.base import BaseEngine, Finish, GameContext, GameMeta, InvalidMove, NotYourTurn, versus_payouts
+from songbird.services.games.daily import DailyService
 from songbird.services.games.game import GameService
 from songbird.services.games.leaderboard import LeaderboardService
 from songbird.services.games.wallet import WalletService
@@ -85,6 +86,7 @@ class GamesHarness:
     wallet: WalletService
     leaderboard: LeaderboardService
     game: GameService
+    daily: DailyService
     registry: dict[str, DummyEngine] = field(default_factory=dict)
 
     async def start_bet_game(self, host_id: int = 1, joiner_id: int = 2, bet: int = 100, guild_id: int = 1) -> Any:
@@ -113,4 +115,12 @@ def make_harness(db: Database, **overrides: Any) -> GamesHarness:
     wallet = WalletService(db, settings)
     leaderboard = LeaderboardService(db)
     game = GameService(db, settings, registry, wallet, leaderboard)
-    return GamesHarness(settings=settings, wallet=wallet, leaderboard=leaderboard, game=game, registry=registry)
+    daily = DailyService(db, settings, wallet)
+    return GamesHarness(
+        settings=settings,
+        wallet=wallet,
+        leaderboard=leaderboard,
+        game=game,
+        daily=daily,
+        registry=registry,
+    )

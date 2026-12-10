@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "database" / "public"
 PUBLIC_TABLE_NAMES = (
+    "daily_play",
+    "daily_result",
     "game_ledger",
     "game_wallet",
     "game_stats",

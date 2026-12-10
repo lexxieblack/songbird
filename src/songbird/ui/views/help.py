@@ -54,6 +54,7 @@ _EMOJI: dict[str, str] = {
     "user-settings": "👤",
     "server-settings": "⚙️",
     "games": "🎮",
+    "transmission": "📡",
 }
 
 # Hints the registry cannot know. Usage, options and descriptions are generated.
@@ -82,6 +83,10 @@ _NOTES: dict[str, str] = {
     "server-settings": "Server admins only. Configure passive AI chat and moderation log channels.",
     "games": (
         "Open the hub with `/games hub`. Your eddies wallet, stats, leaderboards, lobbies, and challenges all live under `/games`."
+    ),
+    "transmission": (
+        "One five-letter word per UTC day, six guesses. The board is private. "
+        "Solving grows your streak and pays a bonus; the daily eddies claim is separate."
     ),
 }
 

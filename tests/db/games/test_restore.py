@@ -47,7 +47,9 @@ async def test_restore_registers_the_canonical_board_once(
     await _ready(bot)
     await _ready(bot)
 
-    assert [message_id for _, message_id in cast(Any, bot).views] == [555]
+    views = cast(Any, bot).views
+    assert [message_id for _, message_id in views if message_id is not None] == [555]
+    assert sum(1 for _, message_id in views if message_id is None) == 1  # the persistent Daily button
 
 
 async def test_restore_registers_every_dm_board(
@@ -68,7 +70,8 @@ async def test_restore_registers_every_dm_board(
 
     await _ready(bot)
 
-    assert [message_id for _, message_id in cast(Any, bot).views] == [556, 557]
+    views = cast(Any, bot).views
+    assert [message_id for _, message_id in views if message_id is not None] == [556, 557]
 
 
 async def test_a_game_without_a_renderer_is_skipped(
@@ -88,4 +91,5 @@ async def test_a_game_without_a_renderer_is_skipped(
 
     await _ready(bot)
 
-    assert cast(Any, bot).views == []
+    views = cast(Any, bot).views
+    assert [message_id for _, message_id in views if message_id is not None] == []

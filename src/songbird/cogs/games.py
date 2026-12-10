@@ -9,15 +9,21 @@ from discord.ext import commands
 
 from songbird.cogs.base import BOTH_APPS, SERVER_APP, BaseCog
 from songbird.db.models.games.game import GameSnapshot, GameStats
+from songbird.db.models.games.settings import GuildGamesSettings
 from songbird.db.models.games.wallet import GameWallet, LedgerEntry
 from songbird.games.base import GameError
+from songbird.games.daily import DAILY_EMOJI, DAILY_KIND, DAILY_NAME
 from songbird.games.registry import all_enabled, enabled
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, LeaderboardView, WalletView
 from songbird.ui.games.lobby import LobbyView
+from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
 from songbird.utils.cooldown import check_cooldown
+from songbird.utils.permissions import missing_channel_permissions
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
+
+_DAILY_PERMISSIONS = ["view_channel", "send_messages", "embed_links"]
 
 
 class GamesCog(BaseCog):
@@ -31,11 +37,15 @@ class GamesCog(BaseCog):
     async def game_autocomplete(self, ctx: AutocompleteContext) -> list[discord.OptionChoice]:
         query = (ctx.value or "").strip().lower()
         metas = all_enabled(self.services.games, self.settings.games.disabled_games)
-        return [
+        options: list[discord.OptionChoice] = []
+        if self.settings.games.enabled and (not query or query in DAILY_NAME.lower() or query in DAILY_KIND):
+            options.append(discord.OptionChoice(name=f"{DAILY_EMOJI} {DAILY_NAME}", value=DAILY_KIND))
+        options.extend(
             discord.OptionChoice(name=f"{meta.emoji} {meta.name}", value=meta.kind)
             for meta in metas
             if not query or query in meta.name.lower() or query in meta.kind
-        ][:25]
+        )
+        return options[:25]
 
     @games.command(name="hub", description="Open the games hub")
     async def hub(self, ctx: discord.ApplicationContext) -> None:
@@ -90,6 +100,32 @@ class GamesCog(BaseCog):
             ephemeral=True,
         )
 
+    @discord.slash_command(
+        name=DAILY_KIND,
+        description="Play today's daily word puzzle",
+        **BOTH_APPS,
+    )
+    async def transmission(self, ctx: discord.ApplicationContext) -> None:
+        if await self._blocked(ctx):
+            return
+        await ctx.defer(ephemeral=True)
+
+        try:
+            status = await self.services.daily.start(ctx.author.id)
+        except GameError as error:
+            await self.send_error(ctx, str(error))
+            return
+        except Exception:
+            self.logger.exception("Failed to start daily transmission", user_id=ctx.author.id, username=ctx.author.name)
+            await self.send_error(ctx, "The daily transmission could not be loaded.")
+            return
+
+        await ctx.followup.send(
+            view=TransmissionView(status, self.services, ctx.author.id),
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
     @games.command(name="stats", description="Your record and rating")
     async def stats(
         self,
@@ -102,13 +138,12 @@ class GamesCog(BaseCog):
 
         target = user or ctx.author
         metas = all_enabled(self.services.games, self.settings.games.disabled_games)
-        if not metas:
-            await ctx.followup.send("No games are enabled yet.", ephemeral=True)
-            return
-
         guild_id = ctx.guild.id if ctx.guild is not None else None
         lines: list[str] = []
         try:
+            if self.settings.games.enabled:
+                daily = await self.services.daily.stats(target.id)
+                lines.append(f"{DAILY_EMOJI} **{DAILY_NAME}**: {daily.current_streak} streak · {daily.total_solved} solved")
             for meta in metas:
                 global_stats = await self.services.leaderboard.stats(target.id, meta.kind, None)
                 guild_stats = await self.services.leaderboard.stats(target.id, meta.kind, guild_id) if guild_id else None
@@ -118,6 +153,10 @@ class GamesCog(BaseCog):
         except Exception:
             self.logger.exception("Failed to load game stats", user_id=target.id, username=target.name)
             await self.send_error(ctx, "Failed to load those stats.")
+            return
+
+        if not lines:
+            await ctx.followup.send("No games are enabled yet.", ephemeral=True)
             return
 
         await ctx.followup.send(
@@ -142,15 +181,24 @@ class GamesCog(BaseCog):
             return
         await ctx.defer(ephemeral=True)
 
+        guild_id = ctx.guild.id if scope == "Server" and ctx.guild is not None else None
+        if scope == "Server" and guild_id is None:
+            await self.send_error(ctx, "Server rankings only work in a server.")
+            return
+
+        if game == DAILY_KIND:
+            if not self.settings.games.enabled:
+                await self.send_error(ctx, "The daily transmission is currently disabled.")
+                return
+            daily_view = await self._daily_leaderboard_view(guild_id, 0, ctx.author.id, ctx.guild)
+            await ctx.followup.send(view=daily_view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+            return
+
         metas = all_enabled(self.services.games, self.settings.games.disabled_games)
         if not enabled(self.services.games, self.settings.games.disabled_games, game):
             await self.send_error(ctx, "That game is not available.")
             return
         meta = next(candidate for candidate in metas if candidate.kind == game)
-        guild_id = ctx.guild.id if scope == "Server" and ctx.guild is not None else None
-        if scope == "Server" and guild_id is None:
-            await self.send_error(ctx, "Server rankings only work in a server.")
-            return
 
         view = await self._leaderboard_view(
             meta.kind,
@@ -303,22 +351,46 @@ class GamesCog(BaseCog):
             await self.send_error(ctx, "Failed to load games settings.")
             return
 
+        def render(settings: GuildGamesSettings) -> GamesSettingsView:
+            return GamesSettingsView(
+                settings.enabled,
+                on_toggle=on_toggle,
+                daily_channel_id=settings.daily_channel_id,
+                on_channel=on_channel,
+                author_id=ctx.author.id,
+            )
+
         async def on_toggle(interaction: discord.Interaction, value: bool) -> None:
+            nonlocal current
             await interaction.response.defer()
             try:
-                updated = await self.services.game.set_guild_enabled(guild.id, value)
+                current = await self.services.game.set_guild_enabled(guild.id, value)
             except Exception:
                 self.logger.exception("Failed to update games settings", guild_id=guild.id, enabled=value)
                 await interaction.followup.send("Failed to update that setting.", ephemeral=True)
                 return
-            await interaction.edit_original_response(
-                view=GamesSettingsView(updated.enabled, on_toggle=on_toggle, author_id=ctx.author.id)
-            )
+            await interaction.edit_original_response(view=render(current))
 
-        await ctx.followup.send(
-            view=GamesSettingsView(current.enabled, on_toggle=on_toggle, author_id=ctx.author.id),
-            ephemeral=True,
-        )
+        async def on_channel(interaction: discord.Interaction, channel_id: int | None) -> None:
+            nonlocal current
+            await interaction.response.defer()
+
+            if channel_id is not None and (error := missing_channel_permissions(guild, channel_id, _DAILY_PERMISSIONS)):
+                await interaction.followup.send(error, ephemeral=True)
+                await interaction.edit_original_response(view=render(current))
+                return
+
+            try:
+                current = await self.services.daily.set_channel(guild.id, channel_id)
+            except Exception:
+                self.logger.exception("Failed to update daily channel", guild_id=guild.id, channel_id=channel_id)
+                await interaction.followup.send("Failed to update the daily channel.", ephemeral=True)
+                await interaction.edit_original_response(view=render(current))
+                return
+
+            await interaction.edit_original_response(view=render(current))
+
+        await ctx.followup.send(view=render(current), ephemeral=True)
 
     async def _send_dm_challenge(
         self,
@@ -384,8 +456,10 @@ class GamesCog(BaseCog):
             all_enabled(self.services.games, self.settings.games.disabled_games),
             on_wallet=lambda interaction: self._show_wallet(interaction, user_id),
             on_claim=lambda interaction: self._claim_and_show(interaction, user_id),
+            on_daily=lambda interaction: self._start_daily(interaction, user_id),
             author_id=user_id,
             claim_available=self._claim_available(wallet),
+            daily_available=self.settings.games.enabled,
         )
 
     def _wallet_view(self, user_id: int, wallet: GameWallet, ledger: list[LedgerEntry]) -> WalletView:
@@ -428,6 +502,24 @@ class GamesCog(BaseCog):
 
         await interaction.edit_original_response(view=self._hub_view(user_id, wallet, ledger))
 
+    async def _start_daily(self, interaction: discord.Interaction, user_id: int) -> None:
+        await interaction.response.defer()
+        try:
+            status = await self.services.daily.start(user_id)
+        except GameError as error:
+            await interaction.followup.send(str(error), ephemeral=True)
+            return
+        except Exception:
+            self.logger.exception("Failed to start the daily transmission", user_id=user_id)
+            await interaction.followup.send("The daily transmission could not be loaded. Try again later.", ephemeral=True)
+            return
+
+        await interaction.followup.send(
+            view=TransmissionView(status, self.services, user_id),
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
     async def _claim_and_show(self, interaction: discord.Interaction, user_id: int) -> None:
         await interaction.response.defer()
         try:
@@ -460,7 +552,7 @@ class GamesCog(BaseCog):
         rows = await self.services.leaderboard.top(kind, guild_id, limit=11, offset=offset)
         has_next = len(rows) > 10
         rows = rows[:10]
-        names = await self._resolve_names(rows, guild)
+        names = await self._resolve_names([row.user_id for row in rows], guild)
         return LeaderboardView(
             kind,
             name,
@@ -480,6 +572,37 @@ class GamesCog(BaseCog):
             author_id=author_id,
         )
 
+    async def _daily_leaderboard_view(
+        self,
+        guild_id: int | None,
+        offset: int,
+        author_id: int,
+        guild: discord.Guild | None,
+    ) -> DailyLeaderboardView:
+        user_ids = None
+        if guild_id is not None and guild is not None:
+            user_ids = [member.id for member in guild.members if not member.bot]
+        rows = await self.services.daily.leaderboard(user_ids=user_ids, limit=11, offset=offset)
+        has_next = len(rows) > 10
+        rows = rows[:10]
+        names = await self._resolve_names([row.user_id for row in rows], guild)
+        return DailyLeaderboardView(
+            rows,
+            names,
+            offset=offset,
+            has_next=has_next,
+            on_page=lambda interaction, page: self._leaderboard_page(
+                interaction,
+                DAILY_KIND,
+                DAILY_NAME,
+                guild_id,
+                page,
+                author_id,
+                guild,
+            ),
+            author_id=author_id,
+        )
+
     async def _leaderboard_page(
         self,
         interaction: discord.Interaction,
@@ -491,17 +614,19 @@ class GamesCog(BaseCog):
         guild: discord.Guild | None,
     ) -> None:
         await interaction.response.defer()
+        if kind == DAILY_KIND:
+            await interaction.edit_original_response(view=await self._daily_leaderboard_view(guild_id, offset, author_id, guild))
+            return
         view = await self._leaderboard_view(kind, name, guild_id, offset, author_id, guild)
         await interaction.edit_original_response(view=view)
 
     async def _resolve_names(
         self,
-        rows: list[GameStats],
+        user_ids: list[int],
         guild: discord.Guild | None,
     ) -> dict[int, str]:
         names: dict[int, str] = {}
-        for row in rows:
-            user_id = row.user_id
+        for user_id in user_ids:
             member = guild.get_member(user_id) if guild is not None else None
             if member is not None:
                 names[user_id] = member.display_name

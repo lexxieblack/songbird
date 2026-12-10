@@ -9,7 +9,7 @@ from discord.ui import ActionRow, DesignerView, TextDisplay
 from songbird.db.models.games.game import GameStats
 from songbird.db.models.games.wallet import GameWallet, LedgerEntry
 from songbird.games.base import GameMeta
-from songbird.ui.custom_components import CallbackButton, generate_container, toggle_section
+from songbird.ui.custom_components import CallbackButton, ChannelSelect, generate_container, toggle_section
 
 
 def _on_off(enabled: bool) -> str:
@@ -33,8 +33,10 @@ class GamesHubView(DesignerView):
         *,
         on_wallet: Callable[[Interaction], Awaitable[None]],
         on_claim: Callable[[Interaction], Awaitable[None]],
+        on_daily: Callable[[Interaction], Awaitable[None]] | None = None,
         author_id: int | None = None,
         claim_available: bool = True,
+        daily_available: bool = False,
     ) -> None:
         super().__init__(timeout=300)
 
@@ -53,17 +55,21 @@ class GamesHubView(DesignerView):
         else:
             components.append(TextDisplay("**Games**\n-# The tables are being prepared. Your wallet is live now."))
 
-        components.append(
-            ActionRow(
-                CallbackButton("Wallet", on_wallet, author_id=author_id),
-                CallbackButton(
-                    "Claim" if claim_available else "Claimed",
-                    on_claim,
-                    author_id=author_id,
-                    disabled=not claim_available,
-                ),
+        if daily_available:
+            components.append(TextDisplay("**📡 Daily transmission**\n-# Five letters, six guesses, one UTC day."))
+
+        buttons = [CallbackButton("Wallet", on_wallet, author_id=author_id)]
+        if daily_available and on_daily is not None:
+            buttons.append(CallbackButton("Daily", on_daily, author_id=author_id))
+        buttons.append(
+            CallbackButton(
+                "Claim" if claim_available else "Claimed",
+                on_claim,
+                author_id=author_id,
+                disabled=not claim_available,
             )
         )
+        components.append(ActionRow(*buttons))
 
         self.add_item(
             generate_container(
@@ -177,6 +183,8 @@ class GamesSettingsView(DesignerView):
         enabled: bool,
         *,
         on_toggle: Callable[[Interaction, bool], Awaitable[None]],
+        daily_channel_id: int | None = None,
+        on_channel: Callable[[Interaction, int | None], Awaitable[None]] | None = None,
         author_id: int | None = None,
     ) -> None:
         super().__init__(timeout=300)
@@ -191,6 +199,21 @@ class GamesSettingsView(DesignerView):
                 author_id=author_id,
             ),
         ]
+
+        if on_channel is not None:
+            components.extend(
+                [
+                    TextDisplay("**Daily transmission**\n-# Post each UTC day's puzzle in this channel."),
+                    ActionRow(
+                        ChannelSelect(
+                            placeholder="Daily post channel",
+                            current=daily_channel_id,
+                            on_change=on_channel,
+                            author_id=author_id,
+                        )
+                    ),
+                ]
+            )
 
         self.add_item(
             generate_container(

@@ -88,6 +88,22 @@ class GameStateVersionError(GameError):
     default_message = "This game was saved by a newer version and cannot be loaded."
 
 
+class DailyError(GameError):
+    default_message = "The daily transmission is unavailable."
+
+
+class DailyFinished(DailyError):
+    default_message = "Today's transmission is already finished."
+
+
+class InvalidGuess(DailyError):
+    default_message = "Enter a five-letter word."
+
+
+class NotAWord(DailyError):
+    default_message = "That word is not in the allowed list."
+
+
 class GameMeta(BaseModel):
     kind: str = Field(min_length=1)
     name: str = Field(min_length=1)

@@ -62,6 +62,8 @@ EXPECTED_TABLES = {
     "game_ledger",
     "guild_games_settings",
     "user_games_settings",
+    "daily_result",
+    "daily_play",
 }
 
 

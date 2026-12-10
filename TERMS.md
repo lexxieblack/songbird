@@ -30,6 +30,7 @@ Songbird is an AI-powered Discord bot. It provides:
 - Personal settings and data controls through `/user-settings`
 - Server settings, moderation logs, auto-roles, and role restoration through `/server-settings`
 - Games, a virtual eddies wallet, daily claims, lobbies, challenges, stats, and leaderboards through `/games`
+- A daily five-letter word puzzle with streaks and a virtual bonus through `/transmission`
 - The blackwall honeypot and user or server bans
 - Feedback and other utility features
 
@@ -37,7 +38,7 @@ Songbird is provided as-is, for entertainment and practical use.
 
 ### 2.1 Games and virtual currency
 
-Eddies are a virtual game currency. They have no monetary value, cannot be bought, sold, traded, or cashed out, and do not represent any real-world asset. Game outcomes, balances, ratings, and leaderboards are virtual records that we may reset, adjust, or remove at any time, including to fix a bug or an exploit. Wagers are virtual stakes between players. Songbird is not a gambling service, and no real money is involved.
+Eddies are a virtual game currency. They have no monetary value, cannot be bought, sold, traded, or cashed out, and do not represent any real-world asset. Game outcomes, balances, ratings, leaderboards, daily streaks, and daily bonuses are virtual records that we may reset, adjust, or remove at any time, including to fix a bug or an exploit. Wagers are virtual stakes between players. Songbird is not a gambling service, and no real money is involved.
 
 ---
 

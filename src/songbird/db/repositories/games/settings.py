@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import date
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -41,3 +42,37 @@ class GuildGamesSettingsRepository:
         )
         row = (await self.session.execute(stmt)).mappings().one()
         return GuildGamesSettings.model_validate(row)
+
+    async def set_daily_channel(self, guild_id: int, channel_id: int | None) -> GuildGamesSettings:
+        stmt = (
+            update(guild_games_settings_table)
+            .where(guild_games_settings_table.c.guild_id == guild_id)
+            .values(daily_channel_id=channel_id)
+            .returning(guild_games_settings_table)
+        )
+        row = (await self.session.execute(stmt)).mappings().one()
+        return GuildGamesSettings.model_validate(row)
+
+    async def set_last_posted_on(self, guild_id: int, day: date) -> GuildGamesSettings:
+        stmt = (
+            update(guild_games_settings_table)
+            .where(guild_games_settings_table.c.guild_id == guild_id)
+            .values(last_posted_on=day)
+            .returning(guild_games_settings_table)
+        )
+        row = (await self.session.execute(stmt)).mappings().one()
+        return GuildGamesSettings.model_validate(row)
+
+    async def daily_targets(self, today: date) -> list[GuildGamesSettings]:
+        """Enabled guilds with a daily channel that have not been posted to today."""
+        stmt = (
+            select(guild_games_settings_table)
+            .where(
+                guild_games_settings_table.c.enabled.is_(True),
+                guild_games_settings_table.c.daily_channel_id.is_not(None),
+                (guild_games_settings_table.c.last_posted_on.is_(None)) | (guild_games_settings_table.c.last_posted_on < today),
+            )
+            .order_by(guild_games_settings_table.c.guild_id)
+        )
+        rows = (await self.session.execute(stmt)).mappings()
+        return [GuildGamesSettings.model_validate(row) for row in rows]

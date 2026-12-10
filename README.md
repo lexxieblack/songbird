@@ -60,9 +60,14 @@ The shared games framework is live: a global **eddies** wallet, a once-per-day c
 - `/games wallet` shows your balance and recent transactions.
 - `/games claim` grants the daily amount.
 - `/games stats [user]`, `/games leaderboard <game> [scope]`, `/games challenge <user> <game> [bet]`, and `/games lobby <game> [bet]` cover play and rankings.
-- `/games settings` is the server admin toggle.
+- `/games settings` is the server admin panel: games toggle and daily post channel.
 
 Eddies are virtual and have no monetary value. Wagers are capped as a percentage of both players’ balances, and expired matches refund their stakes automatically.
+
+### Daily transmission (`/transmission`)
+One five-letter word per UTC day, six guesses, classic Wordle colours. The board is private to you, so it never spoils the channel, and `/transmission` rebuilds it from the guesses stored in PostgreSQL if you dismiss it. Answers come from a smaller common-word list; guesses must be in the larger allowed list. Solving grows a consecutive-day streak and pays a bonus of `min(25 × streak, 250)` eddies. A fail resets the streak. The daily eddies claim and the streak bonus are separate rewards.
+
+Server admins can pick a daily post channel in `/games settings`. Songbird posts one message there after each UTC reset, with a **Play** button that opens a private board. Changing the answer list never rewrites a day that has already been served.
 
 ### Feedback (`/feedback`)
 Send feedback through a modal — creates a forum thread for follow-up discussion.
@@ -107,7 +112,8 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/games leaderboard <game> [scope]` | Global or server rankings |
 | `/games challenge <user> <game> [bet]` | Challenge someone to a match |
 | `/games lobby <game> [bet]` | Open a table anyone can join |
-| `/games settings` | Enable or disable games for a server (admins only) |
+| `/games settings` | Enable or disable games, and pick the daily post channel (admins only) |
+| `/transmission` | Play today's daily word puzzle |
 | `/blackwall` | Configure a honeypot channel (requires server install; admins only) |
 | `/server-settings` | Configure passive AI chat, moderation logs, and roles (requires server install; admins only) |
 | `/ban-user`, `/unban-user`, `/list-user-bans` | Bot-owner user moderation |
@@ -162,7 +168,7 @@ Songbird loads settings from `config.toml`, constructor arguments, environment v
 | `BOT__MANAGEMENT_GUILD_ID` | Optional server ID where owner-only management commands are visible |
 | `BOT__DEBUG_GUILD_ID` | Optional server ID for development |
 
-The `[games]` block controls the wallet starting balance, daily claim, wager cap, lobby and match lifetimes, retention window, and `disabled_games`. Per-server enablement is stored in the database and changed with `/games settings`, not in `config.toml`.
+The `[games]` block controls the wallet starting balance, daily claim, streak bonus, wager cap, lobby and match lifetimes, retention window, daily guess limit, word-list paths, and `disabled_games`. `answer_list` and `allowed_list` accept a packaged filename or an absolute path. Per-server enablement and the daily post channel are stored in the database and changed with `/games settings`, not in `config.toml`.
 
 Prompt files ship inside the package at `src/songbird/prompts/` (`persona.md`, `dev-persona.md`, `summary.md`, and `quickchat.md`). `llm.persona_prompt_path`, `llm.summary_prompt_path`, and `llm.quickchat_prompt_path` accept a packaged filename or an absolute path. Set `llm.reload_prompts = true` to pick up edits without a restart; the dev bot selects `dev-persona.md` with `LLM__PERSONA_PROMPT_PATH="dev-persona.md"` in `.env`.
 

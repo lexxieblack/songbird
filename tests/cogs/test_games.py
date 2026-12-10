@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, PropertyMock, patch
 from uuid import uuid4
 
 import discord
@@ -11,14 +11,17 @@ import pytest
 
 from songbird.bot import SongbirdBot
 from songbird.cogs.games import GamesCog
+from songbird.db.models.games.daily import DailyLeaderboardRow, DailyStatus
 from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus
 from songbird.db.models.games.wallet import GameWallet
 from songbird.games.base import UnknownGame
+from songbird.ui.custom_components import ChannelSelect
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, WalletView
+from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
 from tests.support.games import DummyEngine
-from tests.ui.fakes import FakeInteraction, as_interaction, button_in, toggle_in
+from tests.ui.fakes import FakeInteraction, as_interaction, button_in, select_after, toggle_in
 
 pytestmark = pytest.mark.discord
 
@@ -149,8 +152,8 @@ async def test_guild_settings_requires_administrator(cog: GamesCog, fake_ctx: di
 async def test_guild_settings_toggle_updates_the_server(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
     ctx = _ctx(fake_ctx, admin=True)
     services = cast(Any, cog.services)
-    services.game.guild_settings = AsyncMock(return_value=SimpleNamespace(enabled=True))
-    services.game.set_guild_enabled = AsyncMock(return_value=SimpleNamespace(enabled=False))
+    services.game.guild_settings = AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=None))
+    services.game.set_guild_enabled = AsyncMock(return_value=SimpleNamespace(enabled=False, daily_channel_id=None))
 
     await invoke(cog, "settings_command", fake_ctx)
 
@@ -192,6 +195,67 @@ async def test_challenge_rejects_yourself(cog: GamesCog, fake_ctx: discord.Appli
     await invoke(cog, "challenge", fake_ctx, user=ctx.author, game="dummy", bet=0)
 
     assert ctx.respond_calls[0]["embed"].description == "You cannot challenge yourself."
+
+
+async def test_transmission_opens_a_private_board(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _ctx(fake_ctx)
+    services = cast(Any, cog.services)
+    services.daily.start = AsyncMock(return_value=DailyStatus(day=datetime.now(UTC).date()))
+
+    await invoke(cog, "transmission", fake_ctx)
+
+    view = ctx.followup.calls[0][1]["view"]
+    assert isinstance(view, TransmissionView)
+    assert ctx.followup.calls[0][1]["ephemeral"] is True
+
+
+async def test_daily_autocomplete_is_listed_first(cog: GamesCog) -> None:
+    from discord.commands import AutocompleteContext
+
+    choices = await cog.game_autocomplete(cast(AutocompleteContext, SimpleNamespace(value="")))
+
+    assert choices[0].value == "transmission"
+
+
+async def test_daily_leaderboard_uses_the_daily_service(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _ctx(fake_ctx)
+    services = cast(Any, cog.services)
+    services.daily.leaderboard = AsyncMock(
+        return_value=[
+            DailyLeaderboardRow(
+                user_id=7,
+                current_streak=4,
+                total_solved=9,
+                finished_today=None,
+            )
+        ]
+    )
+
+    await invoke(cog, "leaderboard", fake_ctx, game="transmission", scope="Global")
+
+    services.daily.leaderboard.assert_awaited_once_with(user_ids=None, limit=11, offset=0)
+    view = ctx.followup.calls[0][1]["view"]
+    assert isinstance(view, DailyLeaderboardView)
+
+
+async def test_daily_channel_can_be_cleared(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _ctx(fake_ctx, admin=True)
+    services = cast(Any, cog.services)
+    services.game.guild_settings = AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=555))
+    services.daily.set_channel = AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=None))
+
+    await invoke(cog, "settings_command", fake_ctx)
+
+    view = ctx.followup.calls[0][1]["view"]
+    select = select_after(view, "Daily transmission")
+    interaction = FakeInteraction()
+
+    with patch.object(ChannelSelect, "values", new_callable=PropertyMock, return_value=[]):
+        await select.callback(as_interaction(interaction))
+
+    services.daily.set_channel.assert_awaited_once_with(1, None)
+    assert interaction.response.defer_calls
+    assert interaction.edit_original
 
 
 async def test_service_errors_are_forwarded(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:

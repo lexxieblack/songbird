@@ -12,6 +12,7 @@ from songbird.services.chat import ChatService
 from songbird.services.container import close_container, create_container
 from songbird.services.currency import CurrencyService
 from songbird.services.feedback import FeedbackService
+from songbird.services.games.daily import DailyService
 from songbird.services.games.game import GameService
 from songbird.services.games.leaderboard import LeaderboardService
 from songbird.services.games.wallet import WalletService
@@ -49,6 +50,7 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert isinstance(container.game, GameService)
         assert isinstance(container.wallet, WalletService)
         assert isinstance(container.leaderboard, LeaderboardService)
+        assert isinstance(container.daily, DailyService)
         assert isinstance(container.management, ManagementService)
         assert isinstance(container.blackwall, BlackwallService)
         assert isinstance(container.bot_settings, BotSettingsService)
@@ -56,6 +58,8 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert container.chat.db is container.db
         assert container.game.db is container.db
         assert container.game.wallet is container.wallet
+        assert container.daily.db is container.db
+        assert container.daily.wallet is container.wallet
         assert container.management.db is container.db
         assert container.management.games is container.game
         assert container.member_roles.db is container.db
