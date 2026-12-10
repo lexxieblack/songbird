@@ -7,7 +7,6 @@ import pytest
 
 from songbird.games.base import GameContext, InvalidMove, NotYourTurn
 from songbird.games.battleship import (
-    BLANK_BLOCK,
     CELLS,
     FLEET,
     HIT,
@@ -21,6 +20,7 @@ from songbird.games.battleship import (
     Ship,
     Side,
 )
+from songbird.utils.emojis import BLANK_BLOCK
 
 ENGINE = BattleshipEngine()
 SEED = "seat-seed"
@@ -57,7 +57,7 @@ def win_for_seat_zero(state: BattleshipState) -> BattleshipState:
 def grid_cells(text: str) -> list[str]:
     """Parse the single grid out of a rendered board or target text."""
     lines = text.splitlines()
-    header = next(index for index, line in enumerate(lines) if line.startswith(BLANK_BLOCK))
+    header = next(index for index, line in enumerate(lines) if line.startswith(str(BLANK_BLOCK)))
     cells: list[str] = []
     for line in lines[header + 1 : header + 11]:
         cells.extend(line.split(" ")[1:])

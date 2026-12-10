@@ -1,18 +1,20 @@
 """The Blackjack bet panel and the one ephemeral hand message."""
 
+from asyncio import sleep
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 from uuid import UUID
 
 import structlog
-from discord import ButtonStyle, Color, Interaction, SelectOption
+from discord import ButtonStyle, Color, HTTPException, Interaction, PartialEmoji, SelectOption
 from discord.ui import ActionRow, BaseView, Button, DesignerView, Select, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.db.models.games.wallet import GameWallet
 from songbird.games.base import GameError, StaleMove
-from songbird.games.blackjack import BlackjackEngine, BlackjackState
+from songbird.games.blackjack import BlackjackEngine, BlackjackState, is_soft, value
 from songbird.ui.custom_components import CallbackButton, generate_container
+from songbird.utils import emojis
 from songbird.utils.constants import SColor
 from songbird.utils.permissions import can_interact
 
@@ -22,6 +24,143 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 BET_PRESETS = (10, 25, 50, 100, 250)
+CARD_DELAY = 1.5
+
+_FACE: dict[str, PartialEmoji] = {
+    "A": emojis.CARD_A,
+    "2": emojis.CARD_2,
+    "3": emojis.CARD_3,
+    "4": emojis.CARD_4,
+    "5": emojis.CARD_5,
+    "6": emojis.CARD_6,
+    "7": emojis.CARD_7,
+    "8": emojis.CARD_8,
+    "9": emojis.CARD_9,
+    "10": emojis.CARD_10,
+    "J": emojis.CARD_J,
+    "Q": emojis.CARD_Q,
+    "K": emojis.CARD_K,
+}
+
+_STATIC: dict[str, PartialEmoji] = {
+    "A": emojis.CARD_A_STATIC,
+    "2": emojis.CARD_2_STATIC,
+    "3": emojis.CARD_3_STATIC,
+    "4": emojis.CARD_4_STATIC,
+    "5": emojis.CARD_5_STATIC,
+    "6": emojis.CARD_6_STATIC,
+    "7": emojis.CARD_7_STATIC,
+    "8": emojis.CARD_8_STATIC,
+    "9": emojis.CARD_9_STATIC,
+    "10": emojis.CARD_10_STATIC,
+    "J": emojis.CARD_J_STATIC,
+    "Q": emojis.CARD_Q_STATIC,
+    "K": emojis.CARD_K_STATIC,
+}
+
+
+class _Reveal(NamedTuple):
+    """How much of each hand is face up, and which single card is animating."""
+
+    player: int
+    dealer: int
+    hole: bool = False
+    animated: tuple[Literal["player", "dealer"], int] | None = None
+
+
+def _settled(state: BlackjackState) -> _Reveal:
+    if state.phase == "player":
+        return _Reveal(len(state.player), min(1, len(state.dealer)), True)
+    return _Reveal(len(state.player), len(state.dealer), False)
+
+
+def _card_row(cards: list[str], visible: int, *, animated: int | None) -> str:
+    return " ".join(
+        str(_FACE[card[:-1]] if index == animated else _STATIC[card[:-1]]) for index, card in enumerate(cards[:visible])
+    )
+
+
+def _table_text(state: BlackjackState, reveal: _Reveal) -> str:
+    hand, index = reveal.animated or (None, -1)
+    dealer_animated = index if hand == "dealer" else None
+    player_animated = index if hand == "player" else None
+
+    dealer_cards = state.dealer[: reveal.dealer]
+    dealer_row = _card_row(state.dealer, reveal.dealer, animated=dealer_animated)
+    if reveal.hole:
+        dealer_row = f"{dealer_row} {emojis.CARD_BACK_STATIC}".strip()
+    dealer_total = "" if reveal.hole or not dealer_cards else f" · **{value(dealer_cards)}**"
+
+    player_cards = state.player[: reveal.player]
+    player_total = "" if not player_cards else f" · **{value(player_cards)}**"
+    if is_soft(player_cards):
+        player_total += " (soft)"
+    player_row = _card_row(state.player, reveal.player, animated=player_animated)
+
+    lines = [f"**Dealer**{dealer_total}"]
+    if dealer_row:
+        lines.append(f"# {dealer_row}")
+    lines.extend(["", f"**You**{player_total}"])
+    if player_row:
+        lines.append(f"# {player_row}")
+    return "\n".join(lines)
+
+
+def _dealer_draws(state: BlackjackState, start: int) -> list[_Reveal]:
+    return [_Reveal(len(state.player), index + 1, False, ("dealer", index)) for index in range(start, len(state.dealer))]
+
+
+def _steps(old: BlackjackState | None, new: BlackjackState) -> list[_Reveal]:
+    """The edits between the hands already shown and the new settled view."""
+    if old is None:
+        steps = [
+            _Reveal(1, 0, False, ("player", 0)),
+            _Reveal(1, 1, False, ("dealer", 0)),
+            _Reveal(2, 1, False, ("player", 1)),
+            _Reveal(2, 1, True),
+        ]
+        if new.phase == "done":
+            steps.append(_Reveal(2, 2, False, ("dealer", 1)))
+            steps.extend(_dealer_draws(new, 2))
+        return steps
+
+    hole = old.phase == "player"
+    dealer_visible = min(1, len(new.dealer)) if hole else len(old.dealer)
+    steps = [_Reveal(index + 1, dealer_visible, hole, ("player", index)) for index in range(len(old.player), len(new.player))]
+    if new.phase == "done":
+        if hole and len(new.dealer) >= 2:
+            steps.append(_Reveal(len(new.player), 2, False, ("dealer", 1)))
+            dealer_visible = 2
+        steps.extend(_dealer_draws(new, dealer_visible))
+    return steps
+
+
+async def _animate(
+    interaction: Interaction,
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    *,
+    old_state: BlackjackState | None,
+    balance: int | None,
+) -> None:
+    """Edit one card into the table at a time, then draw the settled view."""
+    state = services.game.state(snapshot.game)
+    steps = _steps(old_state, state) if isinstance(state, BlackjackState) else []
+
+    for reveal in steps:
+        try:
+            await interaction.edit_original_response(
+                view=BlackjackView(snapshot, services, balance=balance, reveal=reveal, dealing=True)
+            )
+        except HTTPException:
+            logger.warning("Blackjack reveal could not edit the hand", game_id=str(snapshot.game.game_id))
+            return
+        await sleep(CARD_DELAY)
+
+    try:
+        await interaction.edit_original_response(view=BlackjackView(snapshot, services, balance=balance))
+    except HTTPException:
+        logger.warning("Blackjack reveal could not draw the final hand", game_id=str(snapshot.game.game_id))
 
 
 class _BetSelect(Select[Any]):
@@ -158,7 +297,7 @@ class BetView(DesignerView):
             await interaction.followup.send("The deal could not be started.", ephemeral=True)
             return
 
-        await interaction.edit_original_response(view=BlackjackView(snapshot, self.services, balance=wallet.balance))
+        await _animate(interaction, snapshot, self.services, old_state=None, balance=wallet.balance)
 
     async def _redraw(self, interaction: Interaction) -> None:
         """Re-render after a rejection, so a drained balance shows the claim hint."""
@@ -210,6 +349,8 @@ class BlackjackView(DesignerView):
         *,
         seat: int | None = None,
         balance: int | None = None,
+        reveal: _Reveal | None = None,
+        dealing: bool = False,
     ) -> None:
         super().__init__(timeout=None)
         self.services = services
@@ -218,12 +359,15 @@ class BlackjackView(DesignerView):
         self.meta = services.game.meta(snapshot.game.kind)
         self.user_id = snapshot.players[0].user_id if snapshot.players else None
         self.state = services.game.state(snapshot.game)
+        self.dealing = dealing
+        self.reveal = reveal or (_settled(self.state) if isinstance(self.state, BlackjackState) else _Reveal(0, 0))
+        self._busy = False
 
         engine = cast(BlackjackEngine, services.games[snapshot.game.kind])
         state = self.state
-        active = snapshot.game.status is GameStatus.ACTIVE and isinstance(state, BlackjackState)
+        active = snapshot.game.status is GameStatus.ACTIVE and isinstance(state, BlackjackState) and not dealing
         if isinstance(state, BlackjackState):
-            text = engine.public_text(state)
+            text = _table_text(state, self.reveal)
             stake = snapshot.players[0].stake if snapshot.players else state.bet
             in_hand = state.phase == "player"
             can_double = in_hand and len(state.player) == 2 and not state.doubled
@@ -235,7 +379,7 @@ class BlackjackView(DesignerView):
             in_hand = False
             can_double = False
 
-        finish = engine.finish(state) if isinstance(state, BlackjackState) else None
+        finish = engine.finish(state) if isinstance(state, BlackjackState) and not dealing else None
         result = None
         color = SColor.SONGBIRD
         if finish is not None and isinstance(state, BlackjackState):
@@ -268,10 +412,11 @@ class BlackjackView(DesignerView):
             ]
         )
 
+        subtitle = "-# Dealing…" if dealing else "-# Your hand." if active else "-# Hand finished."
         self.add_item(
             generate_container(
                 title=f"## {self.meta.emoji} {self.meta.name}",
-                subtitle="-# Your hand." if active else "-# Hand finished.",
+                subtitle=subtitle,
                 components=components,
                 color=color,
                 delete_button=False,
@@ -282,39 +427,52 @@ class BlackjackView(DesignerView):
         user = interaction.user
         if user is None:
             return
+        if self._busy:
+            # A second click while the reveal runs: acknowledge and ignore.
+            await interaction.response.defer()
+            return
+        self._busy = True
         await interaction.response.defer()
 
-        # Leave is a stand: the hand must still be resolved, never walked away from.
-        service_action = "stand" if action == "leave" else action
         try:
-            snapshot = await self.services.game.play(self.game_id, user.id, service_action)
-        except StaleMove as error:
-            await interaction.followup.send(str(error), ephemeral=True)
-            current = await self.services.game.get(self.game_id)
-            if current is not None:
-                await self._show(interaction, current)
-            return
-        except GameError as error:
-            await interaction.followup.send(str(error), ephemeral=True)
-            return
-        except Exception:
-            logger.exception(
-                "Failed to apply a Blackjack action",
-                user_id=user.id,
-                username=user.name,
-                game_id=str(self.game_id),
+            # Leave is a stand: the hand must still be resolved, never walked away from.
+            service_action = "stand" if action == "leave" else action
+            try:
+                snapshot = await self.services.game.play(self.game_id, user.id, service_action)
+            except StaleMove as error:
+                await interaction.followup.send(str(error), ephemeral=True)
+                current = await self.services.game.get(self.game_id)
+                if current is not None:
+                    await interaction.edit_original_response(view=BlackjackView(current, self.services))
+                return
+            except GameError as error:
+                await interaction.followup.send(str(error), ephemeral=True)
+                return
+            except Exception:
+                logger.exception(
+                    "Failed to apply a Blackjack action",
+                    user_id=user.id,
+                    username=user.name,
+                    game_id=str(self.game_id),
+                )
+                await interaction.followup.send("That move could not be applied.", ephemeral=True)
+                return
+
+            balance = None
+            try:
+                balance = (await self.services.wallet.get(user.id)).balance
+            except Exception:
+                logger.exception("Failed to load a Blackjack balance", user_id=user.id, game_id=str(self.game_id))
+
+            await _animate(
+                interaction,
+                snapshot,
+                self.services,
+                old_state=self.state if isinstance(self.state, BlackjackState) else None,
+                balance=balance,
             )
-            await interaction.followup.send("That move could not be applied.", ephemeral=True)
-            return
-
-        await self._show(interaction, snapshot)
-
-    async def _show(self, interaction: Interaction, snapshot: GameSnapshot) -> None:
-        if self.user_id is None:
-            await interaction.edit_original_response(view=BlackjackView(snapshot, self.services))
-            return
-        wallet = await self.services.wallet.get(self.user_id)
-        await interaction.edit_original_response(view=BlackjackView(snapshot, self.services, balance=wallet.balance))
+        finally:
+            self._busy = False
 
 
 def build_view(snapshot: GameSnapshot, services: "ServiceContainer", *, seat: int | None = None) -> BaseView:

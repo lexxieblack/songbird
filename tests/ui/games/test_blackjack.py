@@ -184,12 +184,132 @@ async def test_dealing_creates_starts_and_edits_the_same_message() -> None:
     view = BetView(cast(Any, services), _wallet(500), user_id=7, guild_id=1)
     interaction = FakeInteraction(user_id=7)
 
-    await button_in(view, "Deal").callback(as_interaction(interaction))
+    with patch("songbird.ui.games.blackjack.sleep", new_callable=AsyncMock):
+        await button_in(view, "Deal").callback(as_interaction(interaction))
 
     services.game.create_lobby.assert_awaited_once_with("blackjack", 7, 1, None, 10)
     services.game.start.assert_awaited_once_with(snapshot.game.game_id, 7)
-    assert interaction.edit_original
-    assert isinstance(interaction.edit_original[0]["view"], BlackjackView)
+    views = [call["view"] for call in interaction.edit_original]
+    assert len(views) == 5
+    assert all(isinstance(candidate, BlackjackView) for candidate in views)
+    assert views[0].dealing is True
+    assert views[-1].dealing is False
+
+
+async def test_the_opening_deal_reveals_one_card_at_a_time_in_deal_order() -> None:
+    state = _state(["10S", "8H"], ["10D", "7C"])
+    services = _services(state, _snapshot(state))
+    view = BetView(cast(Any, services), _wallet(500), user_id=7, guild_id=1)
+    interaction = FakeInteraction(user_id=7)
+
+    with patch("songbird.ui.games.blackjack.sleep", new_callable=AsyncMock) as sleep:
+        await button_in(view, "Deal").callback(as_interaction(interaction))
+
+    views = [call["view"] for call in interaction.edit_original]
+    reveals = [
+        (candidate.reveal.player, candidate.reveal.dealer, candidate.reveal.hole, candidate.reveal.animated) for candidate in views
+    ]
+
+    assert reveals == [
+        (1, 0, False, ("player", 0)),
+        (1, 1, False, ("dealer", 0)),
+        (2, 1, False, ("player", 1)),
+        (2, 1, True, None),
+        (2, 1, True, None),
+    ]
+    assert [candidate.dealing for candidate in views] == [True, True, True, True, False]
+    assert sleep.await_count == 4
+
+
+async def test_a_natural_on_the_deal_reveals_the_hole_before_the_result() -> None:
+    state = _state(["AS", "KH"], ["9D", "7C"], phase="done")
+    services = _services(state, _snapshot(state, status=GameStatus.FINISHED))
+    view = BetView(cast(Any, services), _wallet(500), user_id=7, guild_id=1)
+    interaction = FakeInteraction(user_id=7)
+
+    with patch("songbird.ui.games.blackjack.sleep", new_callable=AsyncMock):
+        await button_in(view, "Deal").callback(as_interaction(interaction))
+
+    views = [call["view"] for call in interaction.edit_original]
+    reveals = [
+        (candidate.reveal.player, candidate.reveal.dealer, candidate.reveal.hole, candidate.reveal.animated) for candidate in views
+    ]
+
+    assert reveals[-2] == (2, 2, False, ("dealer", 1))
+    assert reveals[-1] == (2, 2, False, None)
+    assert "Blackjack! You win." in "\n".join(_contents(views[-1]))
+
+
+async def test_standing_reveals_the_hole_then_each_dealer_draw() -> None:
+    old = _state(["10S", "8H"], ["6D", "10C"])
+    new = old.model_copy(update={"phase": "done", "dealer": ["6D", "10C", "5S"]})
+    snapshot = _snapshot(new, status=GameStatus.FINISHED)
+    view, services = _hand(snapshot, old)
+    services.game.state = lambda _game: new
+    interaction = FakeInteraction(user_id=7)
+
+    with patch("songbird.ui.games.blackjack.sleep", new_callable=AsyncMock) as sleep:
+        await button_in(view, "Stand").callback(as_interaction(interaction))
+
+    views = [call["view"] for call in interaction.edit_original]
+    reveals = [
+        (candidate.reveal.player, candidate.reveal.dealer, candidate.reveal.hole, candidate.reveal.animated) for candidate in views
+    ]
+
+    assert reveals == [
+        (2, 2, False, ("dealer", 1)),
+        (2, 3, False, ("dealer", 2)),
+        (2, 3, False, None),
+    ]
+    assert sleep.await_count == 2
+
+
+async def test_a_hit_reveals_only_the_new_player_card_and_keeps_the_hand_open() -> None:
+    old = _state(["10S", "2H"], ["5D", "6C"])
+    new = old.model_copy(update={"player": ["10S", "2H", "3D"]})
+    snapshot = _snapshot(new)
+    view, services = _hand(snapshot, old)
+    services.game.state = lambda _game: new
+    interaction = FakeInteraction(user_id=7)
+
+    with patch("songbird.ui.games.blackjack.sleep", new_callable=AsyncMock) as sleep:
+        await button_in(view, "Hit").callback(as_interaction(interaction))
+
+    views = [call["view"] for call in interaction.edit_original]
+    reveals = [
+        (candidate.reveal.player, candidate.reveal.dealer, candidate.reveal.hole, candidate.reveal.animated) for candidate in views
+    ]
+
+    assert reveals == [
+        (3, 1, True, ("player", 2)),
+        (3, 1, True, None),
+    ]
+    assert sleep.await_count == 1
+    assert button_in(views[-1], "Hit").disabled is False
+
+
+async def test_a_bust_reveals_the_player_card_then_the_hole_before_the_result() -> None:
+    old = _state(["10S", "6H"], ["5D", "6C"])
+    new = old.model_copy(update={"phase": "done", "player": ["10S", "6H", "10D"]})
+    snapshot = _snapshot(new, status=GameStatus.FINISHED)
+    view, services = _hand(snapshot, old)
+    services.game.state = lambda _game: new
+    interaction = FakeInteraction(user_id=7)
+
+    with patch("songbird.ui.games.blackjack.sleep", new_callable=AsyncMock) as sleep:
+        await button_in(view, "Hit").callback(as_interaction(interaction))
+
+    views = [call["view"] for call in interaction.edit_original]
+    reveals = [
+        (candidate.reveal.player, candidate.reveal.dealer, candidate.reveal.hole, candidate.reveal.animated) for candidate in views
+    ]
+
+    assert reveals == [
+        (3, 1, True, ("player", 2)),
+        (3, 2, False, ("dealer", 1)),
+        (3, 2, False, None),
+    ]
+    assert sleep.await_count == 2
 
 
 async def test_a_failed_deal_shows_the_error_without_editing_the_panel() -> None:
@@ -212,8 +332,9 @@ async def test_the_hole_card_is_hidden_while_the_player_acts() -> None:
 
     text = "\n".join(_contents(view))
 
-    assert ":flower_playing_cards:" in text
-    assert "Your move." in text
+    assert "card_back_static" in text
+    assert "card_6_static" not in text
+    assert "Your hand." in text
 
 
 async def test_a_finished_hand_reveals_the_dealer_and_disables_every_button() -> None:
@@ -222,8 +343,8 @@ async def test_a_finished_hand_reveals_the_dealer_and_disables_every_button() ->
 
     assert all(button_in(view, label).disabled for label in ("Hit", "Stand", "Double", "Leave"))
     text = "\n".join(_contents(view))
-    assert ":flower_playing_cards:" not in text
-    assert "6:clubs:" in text
+    assert "card_back_static" not in text
+    assert "card_6_static" in text
 
 
 async def test_a_push_says_the_stake_is_returned() -> None:
