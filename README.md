@@ -66,6 +66,8 @@ The shared games framework is live: a global **eddies** wallet, a once-per-day c
 
 **Battleship** is the hidden-info table: two secret fleets on a 10×10 grid, A–J by 1–10. Each player gets a private placement grid (shuffle then confirm, or accept the automatic layout after five minutes), then fires from a private control panel opened with **Fire**; the public board shows the current shooter's target grid, and only fired-at cells ever appear, so an untouched ship is never revealed. **My fleet** shows your own grid, and in a DM match each board shows that player's own target grid.
 
+**Blackjack** is the solo house table. Press **Play** next to it in the hub to open a private bet panel, pick a stake, and press **Deal**; there is no separate command. Six decks, a dealer who stands on all 17s, blackjack pays 3:2, and **Hit**, **Stand**, **Double**, and **Leave** settle in the same ephemeral message. A hand that is walked away from expires after ten minutes and refunds the stake.
+
 Eddies are virtual and have no monetary value. A wager can be your whole balance, checked against both players' balances, and expired matches refund their stakes automatically.
 
 ### Daily transmission (`/transmission`)

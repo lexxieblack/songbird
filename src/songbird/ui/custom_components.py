@@ -335,8 +335,9 @@ class CallbackButton(Button[Any]):
         style: ButtonStyle = ButtonStyle.secondary,
         author_id: int | None = None,
         disabled: bool = False,
+        custom_id: str | None = None,
     ) -> None:
-        super().__init__(label=label, style=style, disabled=disabled)
+        super().__init__(label=label, style=style, disabled=disabled, custom_id=custom_id)
         self._callback_fn = callback_fn
         self._author_id = author_id
 

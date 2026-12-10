@@ -216,17 +216,20 @@ class GameService:
                 bet=game.bet,
                 context=GameContext(now=self._now()),
             )
+            finish = engine.finish(state)
             expires_at = self._now() + timedelta(minutes=self._ttl_minutes(engine))
             updated = await repos.games.update_state(
                 game_id,
                 game.state_version,
                 state=state.model_dump(mode="json"),
-                status=GameStatus.ACTIVE,
+                status=GameStatus.FINISHED if finish is not None else GameStatus.ACTIVE,
                 schema_version=engine.schema_version,
                 expires_at=expires_at,
             )
             if updated is None:
                 raise StaleMove
+            if finish is not None:
+                await self._settle(repos, updated, engine, players, finish.seats, finish.payouts, finish.reason)
             return await repos.games.snapshot(updated)
 
     async def play(
@@ -266,7 +269,14 @@ class GameService:
                 expired = await repos.games.update_status(game_id, GameStatus.EXPIRED)
                 return await repos.games.snapshot(expired)
 
+            extra = engine.extra_stake(state, action)
             new_state = engine.act(state, player.seat, action, context=context)
+            if extra:
+                # The escrow and the state write share a transaction, so a failed
+                # double leaves both the balance and the hand untouched.
+                await self.wallet.escrow_within(repos, user_id, extra, game_id)
+                await repos.games.add_stake(game_id, player.seat, extra)
+                players = await repos.games.players(game_id)
             finish = engine.finish(new_state)
 
             updated = await repos.games.update_state(

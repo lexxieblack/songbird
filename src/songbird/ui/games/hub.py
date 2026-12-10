@@ -67,7 +67,9 @@ class GamesHubView(DesignerView):
                 subtitle = f"-# {meta.players} player{'s' if meta.players != 1 else ''}"
                 if meta.rated:
                     subtitle += " · rated"
-                if on_play is not None and meta.players > 1:
+                if meta.house:
+                    subtitle += " · house"
+                if on_play is not None:
                     components.append(
                         Section(
                             TextDisplay(f"**{meta.emoji} {meta.name}**\n{subtitle}"),

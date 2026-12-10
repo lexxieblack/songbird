@@ -81,6 +81,17 @@ class GameRepository:
         row = (await self.session.execute(stmt)).mappings().one()
         return GamePlayer.model_validate(row)
 
+    async def add_stake(self, game_id: UUID, seat: int, amount: int) -> GamePlayer:
+        """Raise a seat's escrowed stake, e.g. when a hand doubles down."""
+        stmt = (
+            update(game_player_table)
+            .where(game_player_table.c.game_id == game_id, game_player_table.c.seat == seat)
+            .values(stake=game_player_table.c.stake + amount)
+            .returning(game_player_table)
+        )
+        row = (await self.session.execute(stmt)).mappings().one()
+        return GamePlayer.model_validate(row)
+
     async def remove_player(self, game_id: UUID, user_id: int) -> bool:
         stmt = (
             delete(game_player_table)

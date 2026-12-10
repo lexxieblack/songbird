@@ -15,6 +15,7 @@ from songbird.db.models.games.wallet import GameWallet, LedgerEntry
 from songbird.games.base import GameError
 from songbird.games.daily import DAILY_EMOJI, DAILY_KIND, DAILY_NAME
 from songbird.games.registry import all_enabled, enabled
+from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, LeaderboardView, WalletView
 from songbird.ui.games.lobby import LobbyView
 from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
@@ -234,7 +235,7 @@ class GamesCog(BaseCog):
             return
         meta = self.services.game.meta(game)
         if meta.players < 2:
-            await self.send_error(ctx, "That game is single-player. Start it from its own command.")
+            await self.send_error(ctx, "That game is single-player. Open it from the games hub.")
             return
 
         await ctx.defer()
@@ -297,7 +298,7 @@ class GamesCog(BaseCog):
             await self.send_error(ctx, "That game is not available.")
             return
         if self.services.game.meta(game).players < 2:
-            await self.send_error(ctx, "That game is single-player. Start it from its own command.")
+            await self.send_error(ctx, "That game is single-player. Open it from the games hub.")
             return
 
         channel_id = ctx.channel_id
@@ -506,18 +507,27 @@ class GamesCog(BaseCog):
 
     async def _hub_lobby(self, interaction: discord.Interaction, user_id: int, kind: str) -> None:
         user = interaction.user
-        channel = interaction.channel
-        if user is None or interaction.guild is None or interaction.channel_id is None or not isinstance(channel, Messageable):
-            await interaction.response.send_message(
-                "Open lobbies need a server. Use `/games challenge` in a DM.",
-                ephemeral=True,
-            )
+        if user is None:
             return
 
         try:
             await check_cooldown(self._lobby_cooldown, user, self.bot)
         except commands.CommandOnCooldown as error:
             await interaction.response.send_message(str(error), ephemeral=True)
+            return
+
+        if self.services.game.meta(kind).players < 2:
+            # Acknowledge first: the wallet read can outlast the 3-second window.
+            await interaction.response.defer(ephemeral=True)
+            await self._open_solo(interaction, user_id, kind)
+            return
+
+        channel = interaction.channel
+        if interaction.guild is None or interaction.channel_id is None or not isinstance(channel, Messageable):
+            await interaction.response.send_message(
+                "Open lobbies need a server. Use `/games challenge` in a DM.",
+                ephemeral=True,
+            )
             return
 
         await interaction.response.defer()
@@ -557,6 +567,18 @@ class GamesCog(BaseCog):
         self.bot.add_view(view, message_id=message.id)
         await self.services.game.attach_board(snapshot.game.game_id, interaction.channel_id, message.id)
         self.logger.info("Hub lobby created", user_id=user_id, username=user.name, kind=kind)
+
+    async def _open_solo(self, interaction: discord.Interaction, user_id: int, kind: str) -> None:
+        try:
+            wallet = await self.services.wallet.get(user_id)
+        except Exception:
+            self.logger.exception("Failed to load a solo bet panel", user_id=user_id, kind=kind)
+            await interaction.edit_original_response(content="Failed to load your wallet.")
+            return
+
+        view = BetView(self.services, wallet, user_id=user_id, guild_id=interaction.guild_id)
+        # The deferred response becomes the panel, so Deal can edit this same message.
+        await interaction.edit_original_response(view=view)
 
     async def _start_daily(self, interaction: discord.Interaction, user_id: int) -> None:
         await interaction.response.defer()

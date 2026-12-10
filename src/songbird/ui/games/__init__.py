@@ -8,6 +8,7 @@ import discord
 from songbird.db.models.games.game import GameSnapshot
 from songbird.games.base import Engine, UnknownGame
 from songbird.ui.games.battleship import build_view as build_battleship_view
+from songbird.ui.games.blackjack import build_view as build_blackjack_view
 from songbird.ui.games.connect4 import build_view as build_connect4_view
 
 if TYPE_CHECKING:
@@ -24,7 +25,11 @@ class Renderer(Protocol):
     ) -> discord.ui.BaseView: ...
 
 
-RENDERERS: dict[str, Renderer] = {"battleship": build_battleship_view, "connect4": build_connect4_view}
+RENDERERS: dict[str, Renderer] = {
+    "battleship": build_battleship_view,
+    "blackjack": build_blackjack_view,
+    "connect4": build_connect4_view,
+}
 
 
 def validate_renderers(registry: Mapping[str, Engine], renderers: Mapping[str, Renderer]) -> None:

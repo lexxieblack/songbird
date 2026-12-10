@@ -118,6 +118,26 @@ async def test_hub_play_button_starts_the_game_kind() -> None:
     assert call.args[1] == "connect4"
 
 
+async def test_hub_gives_a_solo_game_a_play_button() -> None:
+    on_play = AsyncMock()
+    view = GamesHubView(
+        WALLET,
+        [],
+        [GameMeta(kind="blackjack", name="Blackjack", emoji="🃏", players=1, rated=False, wagering=False, house=True)],
+        on_wallet=AsyncMock(),
+        on_claim=AsyncMock(),
+        on_play=on_play,
+        author_id=7,
+    )
+
+    await button_in(view, "Play").callback(as_interaction(FakeInteraction()))
+
+    on_play.assert_awaited_once()
+    call = on_play.await_args
+    assert call is not None
+    assert call.args[1] == "blackjack"
+
+
 def _snapshot() -> GameSnapshot:
     now = datetime.now(UTC)
     game = Game(

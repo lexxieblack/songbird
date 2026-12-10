@@ -159,6 +159,8 @@ class Engine(Protocol):
 
     def finish(self, state: BaseModel) -> Finish | None: ...
 
+    def extra_stake(self, state: BaseModel, action: str) -> int: ...
+
     def migrate(self, raw: dict[str, Any], from_version: int) -> dict[str, Any]: ...
 
     def public_text(self, state: BaseModel) -> str: ...
@@ -197,6 +199,11 @@ class BaseEngine:
 
     def finish(self, state: BaseModel) -> Finish | None:
         raise NotImplementedError
+
+    def extra_stake(self, state: BaseModel, action: str) -> int:
+        """Escrow the amount an action adds to the player's stake before it lands."""
+        del state, action
+        return 0
 
     def migrate(self, raw: dict[str, Any], from_version: int) -> dict[str, Any]:
         del from_version

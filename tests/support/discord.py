@@ -18,6 +18,7 @@ from songbird.config import Settings
 from songbird.db.models.games.daily import DailyStats, DailyStatus
 from songbird.db.models.games.wallet import GameWallet
 from songbird.games.battleship import BattleshipEngine
+from songbird.games.blackjack import BlackjackEngine
 from songbird.games.connect4 import Connect4Engine
 from songbird.models.server_settings import ServerSettings
 from songbird.models.user_settings import UserSettings
@@ -169,7 +170,7 @@ class FakeBot:
             gif=None,
             blackwall=None,
             bot_settings=None,
-            games={"battleship": BattleshipEngine(), "connect4": Connect4Engine()},
+            games={"battleship": BattleshipEngine(), "blackjack": BlackjackEngine(), "connect4": Connect4Engine()},
             game=SimpleNamespace(
                 meta=MagicMock(),
                 guild_settings=AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=None, last_posted_on=None)),

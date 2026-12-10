@@ -51,6 +51,20 @@ def load_games_listener(bot: SongbirdBot) -> None:
             if renderer is None:
                 logger.warning("No renderer for restored game", kind=snapshot.game.kind, game_id=str(snapshot.game.game_id))
                 continue
+
+            # An ephemeral solo hand has no stored board; register by custom id so
+            # its buttons still resolve after a restart.
+            if not snapshot.boards:
+                try:
+                    bot.add_view(renderer(snapshot, bot.services))
+                except Exception:
+                    logger.exception(
+                        "Failed to restore an ephemeral game view",
+                        kind=snapshot.game.kind,
+                        game_id=str(snapshot.game.game_id),
+                    )
+                continue
+
             for board in snapshot.boards:
                 try:
                     # A lobby is shared across games; only an active board is the game's own.

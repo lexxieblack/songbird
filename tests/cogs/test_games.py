@@ -14,8 +14,9 @@ from songbird.cogs.games import GamesCog
 from songbird.db.models.games.daily import DailyLeaderboardRow, DailyStatus
 from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus
 from songbird.db.models.games.wallet import GameWallet
-from songbird.games.base import UnknownGame
+from songbird.games.base import GameMeta, UnknownGame
 from songbird.ui.custom_components import ChannelSelect
+from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, WalletView
 from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
 from tests.cogs._support import invoke
@@ -224,6 +225,29 @@ async def test_hub_play_opens_a_lobby_in_the_channel(cog: GamesCog, fake_ctx: di
 
     services.game.create_lobby.assert_awaited_once_with("connect4", 7, 1, 123, 0)
     services.game.attach_board.assert_awaited_once_with(snapshot.game.game_id, 123, 4321)
+
+
+async def test_hub_play_opens_a_bet_panel_for_a_solo_game(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    _ctx(fake_ctx)
+    services = cast(Any, cog.services)
+    services.game.meta = lambda kind: GameMeta(kind=kind, name="Blackjack", emoji="🃏", players=1, house=True, rated=False)
+    services.wallet.get = AsyncMock(
+        return_value=GameWallet(
+            user_id=7,
+            balance=500,
+            lifetime_earned=0,
+            last_claim_on=None,
+            updated_at=datetime.now(UTC),
+        )
+    )
+
+    interaction = FakeInteraction(user_id=7)
+    cast(Any, interaction).guild_id = 1
+    await cog._hub_lobby(as_interaction(interaction), 7, "blackjack")
+
+    services.game.create_lobby.assert_not_awaited()
+    assert interaction.response.defer_calls == [{"ephemeral": True}]
+    assert isinstance(interaction.edit_original[0]["view"], BetView)
 
 
 async def test_transmission_opens_a_private_board(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
