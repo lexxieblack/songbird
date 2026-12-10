@@ -328,6 +328,10 @@ class GameService:
             game = await repos.games.find(game_id)
             return await repos.games.snapshot(game) if game is not None else None
 
+    def state(self, game: Game) -> BaseModel:
+        """Load a stored state, migrating it forward from an older schema version."""
+        return self._load_state(self._engine(game.kind), game)
+
     async def attach_board(self, game_id: UUID, channel_id: int, message_id: int) -> GameSnapshot:
         async with self.db.session() as repos:
             game = await repos.games.set_board_message(game_id, channel_id, message_id)

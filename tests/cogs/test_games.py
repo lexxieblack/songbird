@@ -30,6 +30,16 @@ def _fake(ctx: discord.ApplicationContext) -> FakeCtx:
     return cast(FakeCtx, ctx)
 
 
+class _Messageable(discord.abc.Messageable):
+    """Just enough of a channel for the hub's public lobby post."""
+
+    async def _get_channel(self) -> Any:
+        return self
+
+    async def send(self, *_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(id=4321)
+
+
 def _ctx(fake_ctx: discord.ApplicationContext, *, admin: bool = False) -> FakeCtx:
     ctx = _fake(fake_ctx)
     cast(Any, ctx.author).id = 7
@@ -195,6 +205,25 @@ async def test_challenge_rejects_yourself(cog: GamesCog, fake_ctx: discord.Appli
     await invoke(cog, "challenge", fake_ctx, user=ctx.author, game="dummy", bet=0)
 
     assert ctx.respond_calls[0]["embed"].description == "You cannot challenge yourself."
+
+
+async def test_hub_play_opens_a_lobby_in_the_channel(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    _ctx(fake_ctx)
+    snapshot = _snapshot()
+    services = cast(Any, cog.services)
+    services.game.create_lobby = AsyncMock(return_value=snapshot)
+    services.game.meta = lambda _kind: DummyEngine().meta
+
+    interaction = FakeInteraction(user_id=7)
+    casts = cast(Any, interaction)
+    casts.guild = SimpleNamespace(id=1)
+    casts.channel_id = 123
+    casts.channel = _Messageable()
+
+    await cog._hub_lobby(as_interaction(interaction), 7, "connect4")
+
+    services.game.create_lobby.assert_awaited_once_with("connect4", 7, 1, 123, 0)
+    services.game.attach_board.assert_awaited_once_with(snapshot.game.game_id, 123, 4321)
 
 
 async def test_transmission_opens_a_private_board(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:

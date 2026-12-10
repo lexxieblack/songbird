@@ -190,13 +190,20 @@ def generate_container(
 ) -> Container[Any]:
     container: Container[Any] = Container(color=color)
 
-    header: Section[Any] = (
-        Section(TextDisplay(title), accessory=DeleteButton(delete_author_id)) if delete_button else Section(TextDisplay(title))
-    )
-    if subtitle:
-        header.add_text(subtitle)
-
-    container.add_item(header)
+    if delete_button:
+        header: Section[Any] = Section(
+            TextDisplay(title),
+            accessory=DeleteButton(delete_author_id),
+        )
+        if subtitle:
+            header.add_text(subtitle)
+        container.add_item(header)
+    else:
+        # Discord requires every Section to carry an accessory, so a header with
+        # no delete button is plain text instead.
+        container.add_item(TextDisplay(title))
+        if subtitle:
+            container.add_item(TextDisplay(subtitle))
 
     if components:
         container.add_separator(divider=True, spacing=SeparatorSpacingSize.large)

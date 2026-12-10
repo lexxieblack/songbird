@@ -17,6 +17,7 @@ from songbird.bot import SongbirdBot
 from songbird.config import Settings
 from songbird.db.models.games.daily import DailyStats, DailyStatus
 from songbird.db.models.games.wallet import GameWallet
+from songbird.games.connect4 import Connect4Engine
 from songbird.models.server_settings import ServerSettings
 from songbird.models.user_settings import UserSettings
 from songbird.utils.logging import get_logger
@@ -167,7 +168,7 @@ class FakeBot:
             gif=None,
             blackwall=None,
             bot_settings=None,
-            games={},
+            games={"connect4": Connect4Engine()},
             game=SimpleNamespace(
                 meta=MagicMock(),
                 guild_settings=AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=None, last_posted_on=None)),

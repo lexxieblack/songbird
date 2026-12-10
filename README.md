@@ -62,7 +62,9 @@ The shared games framework is live: a global **eddies** wallet, a once-per-day c
 - `/games stats [user]`, `/games leaderboard <game> [scope]`, `/games challenge <user> <game> [bet]`, and `/games lobby <game> [bet]` cover play and rankings.
 - `/games settings` is the server admin panel: games toggle and daily post channel.
 
-Eddies are virtual and have no monetary value. Wagers are capped as a percentage of both players’ balances, and expired matches refund their stakes automatically.
+**Connect 4** is the first versus table. Press **Play** next to it in the hub to open a table in the current channel, or use `/games challenge` (including in a DM) for a private match. The board is shared and rated, so a win or loss moves your server and global ELO; draw or resign as usual, and a resign forfeits the stake.
+
+Eddies are virtual and have no monetary value. A wager can be your whole balance, checked against both players' balances, and expired matches refund their stakes automatically.
 
 ### Daily transmission (`/transmission`)
 One five-letter word per UTC day, six guesses, classic Wordle colours. The board is private to you, so it never spoils the channel, and `/transmission` rebuilds it from the guesses stored in PostgreSQL if you dismiss it. Answers come from a smaller common-word list; guesses must be in the larger allowed list. Solving grows a consecutive-day streak and pays a bonus of `min(25 × streak, 250)` eddies. A fail resets the streak. The daily eddies claim and the streak bonus are separate rewards.

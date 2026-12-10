@@ -13,6 +13,7 @@ from songbird.db.models.games.wallet import GameWallet, LedgerEntry
 from songbird.games.base import GameMeta
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, WalletView
 from songbird.ui.games.lobby import LobbyView
+from songbird.utils.constants import Text
 from tests.ui.fakes import FakeInteraction, as_interaction, button_in, toggle_in
 
 pytestmark = pytest.mark.discord
@@ -95,6 +96,26 @@ async def test_settings_toggle_sends_the_opposite_value() -> None:
     call = on_toggle.await_args
     assert call is not None
     assert call.args[1] is False
+
+
+async def test_hub_play_button_starts_the_game_kind() -> None:
+    on_play = AsyncMock()
+    view = GamesHubView(
+        WALLET,
+        [],
+        [GameMeta(kind="connect4", name="Connect 4", emoji="🔴")],
+        on_wallet=AsyncMock(),
+        on_claim=AsyncMock(),
+        on_play=on_play,
+        author_id=7,
+    )
+
+    await button_in(view, "Play").callback(as_interaction(FakeInteraction()))
+
+    on_play.assert_awaited_once()
+    call = on_play.await_args
+    assert call is not None
+    assert call.args[1] == "connect4"
 
 
 def _snapshot() -> GameSnapshot:
@@ -181,3 +202,39 @@ async def test_lobby_surfaces_a_rejected_action_ephemerally() -> None:
 
     assert interaction.followup.messages[0]["ephemeral"] is True
     assert interaction.edit_original == []
+
+
+async def test_closed_lobby_is_dismissable_by_the_canceller() -> None:
+    snapshot = _snapshot()
+    closed = snapshot.model_copy(update={"game": snapshot.game.model_copy(update={"status": GameStatus.ABANDONED})})
+    view, services = _lobby(snapshot)
+    services.game.leave = AsyncMock(return_value=closed)
+
+    canceller = FakeInteraction(user_id=7)
+    await button_in(view, "Cancel").callback(as_interaction(canceller))
+
+    closed_view = canceller.edit_original[-1]["view"]
+    close = button_in(closed_view, Text.EMOJI_X)
+
+    owner = FakeInteraction(user_id=7)
+    await close.callback(as_interaction(owner))
+
+    assert owner.deleted_message is True
+    assert owner.response.messages == []
+
+
+async def test_a_closed_lobby_delete_button_refuses_other_users() -> None:
+    snapshot = _snapshot()
+    closed = snapshot.model_copy(update={"game": snapshot.game.model_copy(update={"status": GameStatus.ABANDONED})})
+    view, services = _lobby(snapshot)
+    services.game.leave = AsyncMock(return_value=closed)
+
+    canceller = FakeInteraction(user_id=7)
+    await button_in(view, "Cancel").callback(as_interaction(canceller))
+
+    close = button_in(canceller.edit_original[-1]["view"], Text.EMOJI_X)
+    stranger = FakeInteraction(user_id=8)
+    await close.callback(as_interaction(stranger))
+
+    assert stranger.deleted_message is False
+    assert stranger.response.messages[0]["ephemeral"] is True

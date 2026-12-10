@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from songbird.config import GamesSettings
 from songbird.db.session import Database
-from songbird.games.base import BaseEngine, Finish, GameContext, GameMeta, InvalidMove, NotYourTurn, versus_payouts
+from songbird.games.base import BaseEngine, Engine, Finish, GameContext, GameMeta, InvalidMove, NotYourTurn, versus_payouts
 from songbird.services.games.daily import DailyService
 from songbird.services.games.game import GameService
 from songbird.services.games.leaderboard import LeaderboardService
@@ -87,7 +87,7 @@ class GamesHarness:
     leaderboard: LeaderboardService
     game: GameService
     daily: DailyService
-    registry: dict[str, DummyEngine] = field(default_factory=dict)
+    registry: dict[str, Engine] = field(default_factory=dict)
 
     async def start_bet_game(self, host_id: int = 1, joiner_id: int = 2, bet: int = 100, guild_id: int = 1) -> Any:
         lobby = await self.game.create_lobby("dummy", host_id, guild_id, 1000, bet)
@@ -109,12 +109,12 @@ def make_games_settings(**overrides: Any) -> GamesSettings:
     return GamesSettings(**values)
 
 
-def make_harness(db: Database, **overrides: Any) -> GamesHarness:
+def make_harness(db: Database, *, registry: dict[str, Engine] | None = None, **overrides: Any) -> GamesHarness:
     settings = make_games_settings(**overrides)
-    registry = {"dummy": DummyEngine()}
+    engines: dict[str, Engine] = registry or {"dummy": DummyEngine()}
     wallet = WalletService(db, settings)
     leaderboard = LeaderboardService(db)
-    game = GameService(db, settings, registry, wallet, leaderboard)
+    game = GameService(db, settings, engines, wallet, leaderboard)
     daily = DailyService(db, settings, wallet)
     return GamesHarness(
         settings=settings,
@@ -122,5 +122,5 @@ def make_harness(db: Database, **overrides: Any) -> GamesHarness:
         leaderboard=leaderboard,
         game=game,
         daily=daily,
-        registry=registry,
+        registry=engines,
     )

@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import discord
+from discord.abc import Messageable
 from discord.commands import AutocompleteContext
 from discord.ext import commands
 
@@ -457,6 +458,7 @@ class GamesCog(BaseCog):
             on_wallet=lambda interaction: self._show_wallet(interaction, user_id),
             on_claim=lambda interaction: self._claim_and_show(interaction, user_id),
             on_daily=lambda interaction: self._start_daily(interaction, user_id),
+            on_play=lambda interaction, kind: self._hub_lobby(interaction, user_id, kind),
             author_id=user_id,
             claim_available=self._claim_available(wallet),
             daily_available=self.settings.games.enabled,
@@ -501,6 +503,60 @@ class GamesCog(BaseCog):
             return
 
         await interaction.edit_original_response(view=self._hub_view(user_id, wallet, ledger))
+
+    async def _hub_lobby(self, interaction: discord.Interaction, user_id: int, kind: str) -> None:
+        user = interaction.user
+        channel = interaction.channel
+        if user is None or interaction.guild is None or interaction.channel_id is None or not isinstance(channel, Messageable):
+            await interaction.response.send_message(
+                "Open lobbies need a server. Use `/games challenge` in a DM.",
+                ephemeral=True,
+            )
+            return
+
+        try:
+            await check_cooldown(self._lobby_cooldown, user, self.bot)
+        except commands.CommandOnCooldown as error:
+            await interaction.response.send_message(str(error), ephemeral=True)
+            return
+
+        await interaction.response.defer()
+        try:
+            snapshot = await self.services.game.create_lobby(
+                kind,
+                user_id,
+                interaction.guild.id,
+                interaction.channel_id,
+                0,
+            )
+        except GameError as error:
+            await interaction.followup.send(str(error), ephemeral=True)
+            return
+        except Exception:
+            self.logger.exception("Failed to open a hub lobby", user_id=user_id, username=user.name, kind=kind)
+            await interaction.followup.send("Failed to create that lobby.", ephemeral=True)
+            return
+
+        view = LobbyView(snapshot, self.services)
+        try:
+            message = await channel.send(view=view, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException as error:
+            self.logger.warning(
+                "Failed to post a hub lobby",
+                user_id=user_id,
+                username=user.name,
+                kind=kind,
+                status=error.status,
+                code=error.code,
+                text=error.text,
+            )
+            await self.services.game.leave(snapshot.game.game_id, user_id)
+            await interaction.followup.send("I cannot post a lobby in this channel.", ephemeral=True)
+            return
+
+        self.bot.add_view(view, message_id=message.id)
+        await self.services.game.attach_board(snapshot.game.game_id, interaction.channel_id, message.id)
+        self.logger.info("Hub lobby created", user_id=user_id, username=user.name, kind=kind)
 
     async def _start_daily(self, interaction: discord.Interaction, user_id: int) -> None:
         await interaction.response.defer()

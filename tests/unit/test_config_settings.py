@@ -430,7 +430,7 @@ def test_games_defaults_match_the_plan() -> None:
     assert games.claim_amount == 100
     assert games.streak_bonus == 25
     assert games.streak_bonus_cap == 250
-    assert games.wager_cap_percent == 10
+    assert games.wager_cap_percent == 100
     assert games.game_ttl_hours == 24
     assert games.idle_claim_minutes == 10
     assert games.lobby_ttl_minutes == 30

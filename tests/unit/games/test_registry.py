@@ -7,10 +7,10 @@ from songbird.games.base import GameMeta, UnknownGame
 from songbird.games.registry import all_enabled, enabled, meta, validate_registry
 
 
-def test_build_registry_is_empty_until_games_land() -> None:
+def test_build_registry_contains_the_shipped_games() -> None:
     from songbird.games.registry import build_registry
 
-    assert build_registry(make_games_settings()) == {}
+    assert set(build_registry(make_games_settings())) == {"connect4"}
 
 
 def test_validate_registry_accepts_an_empty_registry() -> None:

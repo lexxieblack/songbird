@@ -8,6 +8,7 @@ from discord.ui import ActionRow, BaseView, Button, DesignerView, TextDisplay
 from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError
 from songbird.ui.custom_components import generate_container
+from songbird.ui.games.boards import refresh_boards
 
 if TYPE_CHECKING:
     from songbird.services.container import ServiceContainer
@@ -96,26 +97,40 @@ class LobbyView(DesignerView):
             await interaction.followup.send(str(error), ephemeral=True)
             return
 
-        await interaction.edit_original_response(view=self.render(snapshot), content=None)
+        await refresh_boards(
+            interaction,
+            snapshot,
+            lambda seat: self.view_for(snapshot, seat, actor_id=user.id),
+        )
 
-    def render(self, snapshot: GameSnapshot) -> BaseView:
+    def view_for(
+        self,
+        snapshot: GameSnapshot,
+        seat: int | None,
+        *,
+        actor_id: int | None = None,
+    ) -> BaseView:
+        """One board per message: a DM match renders the game separately for each seat."""
         if snapshot.game.status is GameStatus.LOBBY:
-            return LobbyView(snapshot, self.services, seat=self.seat)
+            return LobbyView(snapshot, self.services, seat=seat)
         if snapshot.game.status is not GameStatus.ACTIVE:
-            return _closed_view()
+            # A public board is dismissable by whoever acted; a DM copy by its seat.
+            owner = actor_id if seat is None else snapshot.seats.get(seat, actor_id)
+            return _closed_view(owner)
 
         from songbird.ui.games import render
 
-        return render(snapshot, self.services, seat=self.seat)
+        return render(snapshot, self.services, seat=seat)
 
 
-def _closed_view() -> DesignerView:
+def _closed_view(delete_author_id: int | None = None) -> DesignerView:
     view = DesignerView(timeout=None)
     view.add_item(
         generate_container(
             title="## Lobby closed",
             subtitle="-# This table is no longer open.",
             components=[],
+            delete_author_id=delete_author_id,
         )
     )
     return view

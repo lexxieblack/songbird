@@ -10,6 +10,7 @@ import pytest
 from songbird.bot import SongbirdBot
 from songbird.config import Settings
 from songbird.db.models.management.bot_settings import BotStatus
+from songbird.games.connect4 import Connect4Engine
 from songbird.services.container import ServiceContainer
 from tests.support.bot_settings import make_bot_settings
 
@@ -72,13 +73,13 @@ def test_constructor_passes_debug_guild(
 ) -> None:
     debug_settings = settings.model_copy(update={"bot": settings.bot.model_copy(update={"debug_guild_id": debug_guild_id})})
 
-    bot = SongbirdBot(debug_settings, cast(ServiceContainer, SimpleNamespace(games={})))
+    bot = SongbirdBot(debug_settings, cast(ServiceContainer, SimpleNamespace(games={"connect4": Connect4Engine()})))
 
     assert bot.debug_guilds == expected
 
 
 def test_constructor_stores_settings_and_services(settings: Settings) -> None:
-    services = cast(ServiceContainer, SimpleNamespace(games={}))
+    services = cast(ServiceContainer, SimpleNamespace(games={"connect4": Connect4Engine()}))
 
     bot = SongbirdBot(settings, services)
 

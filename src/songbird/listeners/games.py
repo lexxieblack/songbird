@@ -9,8 +9,9 @@ from discord.abc import Messageable
 from discord.ext import tasks
 
 from songbird.bot import SongbirdBot
-from songbird.db.models.games.game import BoardLocation, GameSnapshot
+from songbird.db.models.games.game import BoardLocation, GameSnapshot, GameStatus
 from songbird.ui.games import RENDERERS
+from songbird.ui.games.lobby import LobbyView
 from songbird.ui.games.transmission import DailyPlayView
 from songbird.utils.logging import get_logger
 
@@ -52,7 +53,12 @@ def load_games_listener(bot: SongbirdBot) -> None:
                 continue
             for board in snapshot.boards:
                 try:
-                    view = renderer(snapshot, bot.services, seat=board.seat)
+                    # A lobby is shared across games; only an active board is the game's own.
+                    view: discord.ui.BaseView
+                    if snapshot.game.status is GameStatus.LOBBY:
+                        view = LobbyView(snapshot, bot.services, seat=board.seat)
+                    else:
+                        view = renderer(snapshot, bot.services, seat=board.seat)
                     bot.add_view(view, message_id=board.message_id)
                 except Exception:
                     logger.exception(

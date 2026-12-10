@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
-from discord.ui import ActionRow, BaseView, TextDisplay
+from discord.ui import ActionRow, BaseView, Section, TextDisplay
 
 from songbird.ui.custom_components import (
     BackButton,
@@ -128,6 +128,14 @@ async def test_generate_container_without_subtitle_or_components() -> None:
 
     assert len(container.items) == 1
     assert [item.content for item in container.items[0].items] == ["## Title"]
+
+
+async def test_generate_container_without_a_delete_button_has_no_accessoryless_section() -> None:
+    """Discord rejects a Section with no accessory, so this header is plain text."""
+    container: Any = generate_container("## Title", [], subtitle="subtitle", delete_button=False)
+
+    assert not any(isinstance(item, Section) for item in container.items)
+    assert [item.content for item in container.items] == ["## Title", "subtitle"]
 
 
 async def test_generate_back_container_uses_back_button() -> None:

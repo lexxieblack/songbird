@@ -244,7 +244,7 @@ class GamesSettings(_ConfigModel):
     claim_amount: int = Field(default=100, ge=0)
     streak_bonus: int = Field(default=25, ge=0)
     streak_bonus_cap: int = Field(default=250, ge=0)
-    wager_cap_percent: int = Field(default=10, ge=1, le=100)
+    wager_cap_percent: int = Field(default=100, ge=1, le=100)
     game_ttl_hours: int = Field(default=24, ge=1)
     idle_claim_minutes: int = Field(default=10, ge=1)
     lobby_ttl_minutes: int = Field(default=30, ge=1)

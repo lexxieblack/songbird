@@ -3,8 +3,8 @@
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
-from discord import Interaction
-from discord.ui import ActionRow, DesignerView, TextDisplay
+from discord import ButtonStyle, Interaction
+from discord.ui import ActionRow, DesignerView, Section, TextDisplay
 
 from songbird.db.models.games.game import GameStats
 from songbird.db.models.games.wallet import GameWallet, LedgerEntry
@@ -24,6 +24,19 @@ def _reason(reason: str) -> str:
     return reason.replace("_", " ").capitalize()
 
 
+def _play_button(
+    meta: GameMeta,
+    on_play: Callable[[Interaction, str], Awaitable[None]],
+    author_id: int | None,
+) -> CallbackButton:
+    """Bind the game kind per button so the loop's last value cannot leak in."""
+
+    async def play(interaction: Interaction) -> None:
+        await on_play(interaction, meta.kind)
+
+    return CallbackButton("Play", play, author_id=author_id, style=ButtonStyle.primary)
+
+
 class GamesHubView(DesignerView):
     def __init__(
         self,
@@ -34,6 +47,7 @@ class GamesHubView(DesignerView):
         on_wallet: Callable[[Interaction], Awaitable[None]],
         on_claim: Callable[[Interaction], Awaitable[None]],
         on_daily: Callable[[Interaction], Awaitable[None]] | None = None,
+        on_play: Callable[[Interaction, str], Awaitable[None]] | None = None,
         author_id: int | None = None,
         claim_available: bool = True,
         daily_available: bool = False,
@@ -47,13 +61,23 @@ class GamesHubView(DesignerView):
                 f"{len(ledger)} recent transaction{'s' if len(ledger) != 1 else ''}"
             )
         ]
+        components.append(TextDisplay("**Games**"))
         if metas:
-            games = "\n".join(
-                f"{meta.emoji} **{meta.name}** · {meta.players} player{'s' if meta.players != 1 else ''}" for meta in metas
-            )
-            components.append(TextDisplay(f"**Games**\n{games}"))
+            for meta in metas:
+                subtitle = f"-# {meta.players} player{'s' if meta.players != 1 else ''}"
+                if meta.rated:
+                    subtitle += " · rated"
+                if on_play is not None and meta.players > 1:
+                    components.append(
+                        Section(
+                            TextDisplay(f"**{meta.emoji} {meta.name}**\n{subtitle}"),
+                            accessory=_play_button(meta, on_play, author_id),
+                        )
+                    )
+                else:
+                    components.append(TextDisplay(f"**{meta.emoji} {meta.name}**\n{subtitle}"))
         else:
-            components.append(TextDisplay("**Games**\n-# The tables are being prepared. Your wallet is live now."))
+            components.append(TextDisplay("-# The tables are being prepared. Your wallet is live now."))
 
         if daily_available:
             components.append(TextDisplay("**📡 Daily transmission**\n-# Five letters, six guesses, one UTC day."))
