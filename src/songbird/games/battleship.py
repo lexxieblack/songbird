@@ -20,6 +20,7 @@ from songbird.games.base import (
     NotYourTurn,
     versus_payouts,
 )
+from songbird.utils.emojis import BLANK_BLOCK
 
 SIZE: Final = 10
 CELLS: Final = SIZE * SIZE
@@ -38,8 +39,6 @@ MISS: Final = "💦"
 HIT: Final = "💥"
 SUNK: Final = "☠️"
 SHIP: Final = "🚢"
-# utils/emojis.BLANK_BLOCK as markup; importing it would pull Discord into the engine.
-BLANK_BLOCK: Final = "<:blank_block:1580581725380026539>"
 
 COLUMNS: Final = tuple(chr(0x1F1E6 + index) for index in range(SIZE))
 ROWS: Final = ("1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟")
@@ -203,7 +202,7 @@ class BattleshipEngine(BaseEngine):
         if not isinstance(state, BattleshipState) or seat not in (0, 1):
             return None
 
-        lines = [f"{BLANK_BLOCK} {' '.join(COLUMNS)}"]
+        lines = [f"{str(BLANK_BLOCK)} {' '.join(COLUMNS)}"]
         cells = self._private_cells(state, seat)
         for row in range(SIZE):
             lines.append(f"{ROWS[row]} " + " ".join(cells[row * SIZE : (row + 1) * SIZE]))
@@ -219,7 +218,7 @@ class BattleshipEngine(BaseEngine):
 
     @staticmethod
     def _grid_lines(cells: list[str]) -> list[str]:
-        lines = [f"{BLANK_BLOCK} {' '.join(COLUMNS)}"]
+        lines = [f"{str(BLANK_BLOCK)} {' '.join(COLUMNS)}"]
         for index in range(SIZE):
             lines.append(f"{ROWS[index]} " + " ".join(cells[index * SIZE : (index + 1) * SIZE]))
         return lines
