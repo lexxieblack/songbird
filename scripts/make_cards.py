@@ -387,13 +387,15 @@ def _build(args: argparse.Namespace) -> int:
         frames = _face_frames(back, _face_card(rank, font_face, texture), args.fps)
         path = out / f"card_{rank}.gif"
         sizes.append((path.name, _save_gif(frames, path, args.fps, args.loop)))
+        static = out / f"card_{rank}_static.png"
+        sizes.append((static.name, _save_png(frames[-1], static)))
         tiles.append((rank, frames[-1]))
 
     if wants_back:
         for kind in BACKS:
             frames = _back_frames(_back_card(kind, font_face, texture), args.fps)
             gif_path = out / f"card_back_{kind}.gif"
-            png_path = out / f"card_back_{kind}.png"
+            png_path = out / f"card_back_{kind}_static.png"
             sizes.append((gif_path.name, _save_gif(frames, gif_path, args.fps, args.loop)))
             sizes.append((png_path.name, _save_png(frames[-1], png_path)))
             tiles.append((f"back {kind}", frames[-1]))
