@@ -3,13 +3,14 @@
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from discord import ButtonStyle, Interaction
+from discord import AllowedMentions, ButtonStyle, Interaction
 from discord.ui import ActionRow, BaseView, Button, DesignerModal, DesignerView, InputText, Label, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, GameMeta
 from songbird.ui.custom_components import generate_container
 from songbird.ui.games.boards import refresh_boards
+from songbird.ui.games.help import HelpView, entries
 
 if TYPE_CHECKING:
     from songbird.services.container import ServiceContainer
@@ -58,6 +59,22 @@ class _LobbyButton(Button[Any]):
         await view.act(interaction, self.action)
 
 
+class _HowButton(Button[Any]):
+    """Open the rules for this game; anyone who can see the lobby may press it."""
+
+    def __init__(self, items: list[tuple[str, str]], kind: str, game_id: str) -> None:
+        super().__init__(label="How", style=ButtonStyle.secondary, custom_id=f"game:{game_id}:help")
+        self._items = items
+        self._kind = kind
+
+    async def callback(self, interaction: Interaction) -> None:
+        await interaction.response.send_message(
+            view=HelpView(self._items, self._kind),
+            ephemeral=True,
+            allowed_mentions=AllowedMentions.none(),
+        )
+
+
 def _stake(meta: GameMeta, bet: int) -> str:
     if not bet:
         return "No wager"
@@ -81,6 +98,7 @@ class LobbyView(DesignerView):
         self.seat = seat
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
+        self._help_items = entries(services.game.enabled_metas())
 
         joined = {player.seat: player for player in snapshot.players}
         lines: list[str] = []
@@ -109,6 +127,7 @@ class LobbyView(DesignerView):
                 _LobbyButton(str(self.game_id), "leave", "Leave", ButtonStyle.secondary),
                 _LobbyButton(str(self.game_id), "start", "Start", ButtonStyle.primary),
                 _LobbyButton(str(self.game_id), "cancel", "Cancel", ButtonStyle.danger),
+                _HowButton(self._help_items, self.meta.kind, str(self.game_id)),
             )
         )
 

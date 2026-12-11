@@ -173,6 +173,7 @@ class FakeBot:
             games={"battleship": BattleshipEngine(), "blackjack": BlackjackEngine(), "connect4": Connect4Engine()},
             game=SimpleNamespace(
                 meta=MagicMock(),
+                enabled_metas=MagicMock(return_value=[BattleshipEngine().meta, BlackjackEngine().meta, Connect4Engine().meta]),
                 guild_settings=AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=None, last_posted_on=None)),
                 set_guild_enabled=AsyncMock(return_value=SimpleNamespace(enabled=True, daily_channel_id=None, last_posted_on=None)),
                 create_lobby=AsyncMock(return_value=None),

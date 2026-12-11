@@ -48,6 +48,7 @@ class GamesHubView(DesignerView):
         on_claim: Callable[[Interaction], Awaitable[None]],
         on_daily: Callable[[Interaction], Awaitable[None]] | None = None,
         on_play: Callable[[Interaction, str], Awaitable[None]] | None = None,
+        on_how: Callable[[Interaction], Awaitable[None]] | None = None,
         author_id: int | None = None,
         claim_available: bool = True,
         daily_available: bool = False,
@@ -95,6 +96,8 @@ class GamesHubView(DesignerView):
                 disabled=not claim_available,
             )
         )
+        if on_how is not None:
+            buttons.append(CallbackButton("How to play", on_how, author_id=author_id))
         components.append(ActionRow(*buttons))
 
         self.add_item(

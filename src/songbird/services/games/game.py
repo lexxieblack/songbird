@@ -34,6 +34,7 @@ from songbird.games.base import (
     WagerCapExceeded,
     forfeit_finish,
 )
+from songbird.games.registry import all_enabled
 from songbird.services.games.leaderboard import LeaderboardService
 from songbird.services.games.wallet import WalletService
 from songbird.utils.logging import get_logger
@@ -61,6 +62,10 @@ class GameService:
         if engine is None:
             raise UnknownGame
         return engine.meta
+
+    def enabled_metas(self) -> list[GameMeta]:
+        """Every game a player can actually start, in stable order."""
+        return all_enabled(self.registry, self.settings.disabled_games)
 
     async def guild_settings(self, guild_id: int) -> GuildGamesSettings:
         async with self.db.session() as repos:

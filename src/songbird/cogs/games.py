@@ -17,6 +17,7 @@ from songbird.games.daily import DAILY_EMOJI, DAILY_KIND, DAILY_NAME
 from songbird.games.registry import all_enabled, enabled
 from songbird.ui.games import render
 from songbird.ui.games.blackjack import BetView
+from songbird.ui.games.help import HelpView, entries
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, LeaderboardView, WalletView
 from songbird.ui.games.lobby import LobbyView, WagerModal
 from songbird.ui.games.solo import start_solo
@@ -66,6 +67,32 @@ class GamesCog(BaseCog):
 
         view = self._hub_view(ctx.author.id, wallet, ledger)
         await ctx.followup.send(view=view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @games.command(name="howto", description="How to play a game")
+    async def howto(
+        self,
+        ctx: discord.ApplicationContext,
+        game: str | None = discord.Option(  # type: ignore[assignment]
+            str,
+            description="Which game",
+            autocomplete=game_autocomplete,
+            required=False,
+            default=None,
+        ),
+    ) -> None:
+        if await self._blocked(ctx):
+            return
+        await ctx.defer(ephemeral=True)
+
+        entries_ = self._help_entries()
+        if game is not None and game not in {kind for kind, _ in entries_}:
+            await self.send_error(ctx, "That game is not available.")
+            return
+        await ctx.followup.send(
+            view=HelpView(entries_, game, author_id=ctx.author.id),
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
     @games.command(name="wallet", description="Your eddies balance and recent transactions")
     async def wallet(self, ctx: discord.ApplicationContext) -> None:
@@ -277,7 +304,7 @@ class GamesCog(BaseCog):
         view = LobbyView(snapshot, self.services)
 
         message = await ctx.followup.send(view=view, allowed_mentions=discord.AllowedMentions.none(), wait=True)
-        if message is not None and channel_id is not None:
+        if channel_id is not None:
             self.bot.add_view(view, message_id=message.id)
             await self.services.game.attach_board(snapshot.game.game_id, channel_id, message.id)
         self.logger.info("Challenge created", user_id=ctx.author.id, username=ctx.author.name, kind=game, bet=bet)
@@ -327,9 +354,8 @@ class GamesCog(BaseCog):
 
         view = LobbyView(snapshot, self.services)
         message = await ctx.followup.send(view=view, allowed_mentions=discord.AllowedMentions.none(), wait=True)
-        if message is not None:
-            self.bot.add_view(view, message_id=message.id)
-            await self.services.game.attach_board(snapshot.game.game_id, channel_id, message.id)
+        self.bot.add_view(view, message_id=message.id)
+        await self.services.game.attach_board(snapshot.game.game_id, channel_id, message.id)
         self.logger.info("Lobby created", user_id=ctx.author.id, username=ctx.author.name, kind=game, bet=bet)
 
     @games.command(
@@ -409,7 +435,7 @@ class GamesCog(BaseCog):
             wait=True,
         )
         host_channel_id = ctx.channel_id
-        if host_message is not None and host_channel_id is not None:
+        if host_channel_id is not None:
             self.bot.add_view(host_view, message_id=host_message.id)
             await self.services.game.attach_seat_board(
                 snapshot.game.game_id,
@@ -462,9 +488,21 @@ class GamesCog(BaseCog):
             on_claim=lambda interaction: self._claim_and_show(interaction, user_id),
             on_daily=lambda interaction: self._start_daily(interaction, user_id),
             on_play=lambda interaction, kind: self._hub_lobby(interaction, user_id, kind),
+            on_how=self._how_to,
             author_id=user_id,
             claim_available=self._claim_available(wallet),
             daily_available=self.settings.games.enabled,
+        )
+
+    def _help_entries(self) -> list[tuple[str, str]]:
+        return entries(self.services.game.enabled_metas())
+
+    async def _how_to(self, interaction: discord.Interaction) -> None:
+        author_id = interaction.user.id if interaction.user is not None else None
+        await interaction.response.send_message(
+            view=HelpView(self._help_entries(), author_id=author_id),
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
         )
 
     def _wallet_view(self, user_id: int, wallet: GameWallet, ledger: list[LedgerEntry]) -> WalletView:

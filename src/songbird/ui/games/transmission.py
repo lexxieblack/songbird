@@ -10,7 +10,9 @@ from discord.ui import ActionRow, Button, Container, DesignerView, TextDisplay, 
 
 from songbird.db.models.games.daily import DailyLeaderboardRow, DailyStatus
 from songbird.games.base import GameError
+from songbird.games.daily import DAILY_KIND
 from songbird.ui.custom_components import CallbackButton, DeleteButton, generate_container
+from songbird.ui.games.help import HelpView, entries
 from songbird.utils.constants import SColor
 
 if TYPE_CHECKING:
@@ -156,12 +158,32 @@ class _PlayButton(Button[Any]):
         )
 
 
+class _HelpButton(Button[Any]):
+    """Persistent rules button for the public daily post."""
+
+    def __init__(self, services: "ServiceContainer") -> None:
+        super().__init__(
+            label="How to play",
+            style=ButtonStyle.secondary,
+            custom_id="daily:how",
+        )
+        self.services = services
+
+    async def callback(self, interaction: Interaction) -> None:
+        await interaction.response.send_message(
+            view=HelpView(entries(self.services.game.enabled_metas()), DAILY_KIND),
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
+
 class DailyPlayView(View):
-    """Persistent view for the daily post; one global custom_id."""
+    """Persistent view for the daily post; two global custom_ids."""
 
     def __init__(self, services: "ServiceContainer") -> None:
         super().__init__(timeout=None)
         self.add_item(_PlayButton(services))
+        self.add_item(_HelpButton(services))
 
 
 class DailyLeaderboardView(DesignerView):

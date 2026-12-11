@@ -17,6 +17,7 @@ from songbird.db.models.games.wallet import GameWallet
 from songbird.games.base import GameMeta, UnknownGame
 from songbird.ui.custom_components import ChannelSelect
 from songbird.ui.games.blackjack import BetView
+from songbird.ui.games.help import HelpView
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, WalletView
 from songbird.ui.games.lobby import WagerModal
 from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
@@ -400,6 +401,25 @@ async def test_transmission_opens_a_private_board(cog: GamesCog, fake_ctx: disco
     view = ctx.followup.calls[0][1]["view"]
     assert isinstance(view, TransmissionView)
     assert ctx.followup.calls[0][1]["ephemeral"] is True
+
+
+async def test_howto_opens_the_rules_for_the_named_game(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _ctx(fake_ctx)
+
+    await invoke(cog, "howto", fake_ctx, game="connect4")
+
+    view = ctx.followup.calls[0][1]["view"]
+    assert isinstance(view, HelpView)
+    assert view.selected == "connect4"
+    assert ctx.followup.calls[0][1]["ephemeral"] is True
+
+
+async def test_howto_refuses_an_unavailable_game(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _ctx(fake_ctx)
+
+    await invoke(cog, "howto", fake_ctx, game="othello")
+
+    assert ctx.respond_calls[0]["embed"].description == "That game is not available."
 
 
 async def test_daily_autocomplete_is_listed_first(cog: GamesCog) -> None:

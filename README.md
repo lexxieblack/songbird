@@ -54,9 +54,10 @@ Convert between currencies using ECB reference rates.
 Your personal panel, split into Overview, AI, and Data. Requires a personal install; it works in servers too, with replies forced private where the server restricts external apps. Under AI you can make `/chat` replies private or public in servers, toggle Google Search in chat, turn memory on or off, and manage the facts Songbird remembers. Under Data you can reset your shared conversation, delete the last exchange, export everything as JSON (two-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`), or erase all of your stored data. Conversation retention is 200 messages by default and configurable via `DB__RETENTION_COUNT`.
 
 ### Games and eddies (`/games`)
-The shared games framework is live: a global **eddies** wallet, a once-per-day claim, lobbies and direct challenges, per-game stats, ELO leaderboards, and a per-server games toggle. Individual games appear in the hub as they ship. Pressing **Play** on a two-player game asks for the wager first, or for the starting number on a free table. Game state is stored in PostgreSQL, so a table survives a restart, and every match is escrowed and settled atomically.
+The shared games framework is live: a global **eddies** wallet, a once-per-day claim, lobbies and direct challenges, per-game stats, ELO leaderboards, and a per-server games toggle. Individual games appear in the hub as they ship. Pressing **Play** on a two-player game asks for the wager first, or for the starting number on a free table. Game state is stored in PostgreSQL, so a table survives a restart, and every match is escrowed and settled atomically. The hub and every lobby carry a **How to play** button that opens a rules panel with a game picker, and the public daily post carries one too.
 
 - `/games hub` opens the hub and wallet.
+- `/games howto [game]` explains any game's rules, with the same picker.
 - `/games wallet` shows your balance and recent transactions.
 - `/games claim` grants the daily amount.
 - `/games stats [user]`, `/games leaderboard <game> [scope]`, `/games challenge <user> <game> [bet]`, and `/games lobby <game> [bet]` cover play and rankings.
@@ -118,6 +119,7 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/support` | Tip jar for API and hosting costs |
 | `/feedback` | Send feedback |
 | `/games hub` | Games hub, wallet, and daily claim |
+| `/games howto [game]` | Rules for any game, with a game picker |
 | `/games wallet` | Balance and recent eddies transactions |
 | `/games claim` | Claim your daily eddies |
 | `/games stats [user]` | Wins, losses, draws, and ratings |

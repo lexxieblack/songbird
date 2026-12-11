@@ -11,6 +11,7 @@ import pytest
 from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus
 from songbird.db.models.games.wallet import GameWallet, LedgerEntry
 from songbird.games.base import GameMeta
+from songbird.ui.games.help import HelpView
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, WalletView
 from songbird.ui.games.lobby import LobbyView
 from songbird.utils.constants import Text
@@ -176,6 +177,7 @@ def _services(snapshot: GameSnapshot) -> Any:
     return SimpleNamespace(
         game=SimpleNamespace(
             meta=lambda kind: GameMeta(kind=kind, name="Dummy", emoji="🧪"),
+            enabled_metas=lambda: [GameMeta(kind="dummy", name="Dummy", emoji="🧪")],
             join=AsyncMock(return_value=snapshot),
             leave=AsyncMock(return_value=snapshot),
             start=AsyncMock(return_value=snapshot),
@@ -216,6 +218,17 @@ async def test_lobby_buttons_resolve_the_game_and_call_the_service() -> None:
 
     services.game.join.assert_awaited_once_with(snapshot.game.game_id, 7)
     assert interaction.response.defer_calls
+
+
+async def test_lobby_how_button_opens_the_rules_ephemerally() -> None:
+    view, _ = _lobby(_snapshot())
+
+    interaction = FakeInteraction()
+    await button_in(view, "How").callback(as_interaction(interaction))
+
+    sent = interaction.response.messages[0]
+    assert isinstance(sent["view"], HelpView)
+    assert sent["ephemeral"] is True
 
 
 async def test_lobby_surfaces_a_rejected_action_ephemerally() -> None:
