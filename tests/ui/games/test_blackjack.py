@@ -363,8 +363,8 @@ async def test_a_win_and_a_loss_name_the_outcome_and_the_amount() -> None:
     won, _ = _hand(_snapshot(win, status=GameStatus.FINISHED), win)
     lost, _ = _hand(_snapshot(loss, status=GameStatus.FINISHED), loss)
 
-    assert "✅ You win. +100 eddies." in "\n".join(_contents(won))
-    assert "❌ You lose. 100 eddies lost." in "\n".join(_contents(lost))
+    assert "👑 You win. +100 eddies." in "\n".join(_contents(won))
+    assert "🏳️ You lose. 100 eddies lost." in "\n".join(_contents(lost))
 
 
 async def test_double_is_disabled_when_the_balance_cannot_cover_it() -> None:

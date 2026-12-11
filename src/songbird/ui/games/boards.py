@@ -4,32 +4,38 @@ from collections.abc import Callable
 
 import discord
 from discord.ui import BaseView
-from pydantic import BaseModel
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus, Outcome
-from songbird.games.base import Engine
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-_COLOURS = ("🔴", "🟡")
 
+def result_text(snapshot: GameSnapshot) -> str | None:
+    """The finished board's outcome: the loser's flag above the winner's crown.
 
-def forfeit_text(
-    snapshot: GameSnapshot,
-    engine: Engine,
-    state: BaseModel,
-    marks: tuple[str, str] = _COLOURS,
-) -> str | None:
-    """A natural win names itself; a forfeit needs a line of its own."""
-    if snapshot.game.status is not GameStatus.FINISHED or engine.finish(state) is not None:
+    Every versus renderer shows this instead of the engine's colour-only win
+    line, so the result names the players and reads the same across games.
+    """
+    if snapshot.game.status is not GameStatus.FINISHED:
         return None
 
     outcomes = {player.seat: player.outcome for player in snapshot.players}
+    users = {player.seat: player.user_id for player in snapshot.players}
     winners = [seat for seat, outcome in outcomes.items() if outcome is Outcome.WIN]
-    forfeits = [seat for seat, outcome in outcomes.items() if outcome is Outcome.FORFEIT]
-    if winners and forfeits:
-        return f"**🏳️ {marks[forfeits[0]]} forfeited. {marks[winners[0]]} wins.**"
+    losers = [seat for seat, outcome in outcomes.items() if outcome in {Outcome.LOSS, Outcome.FORFEIT}]
+
+    if winners:
+        winner = winners[0]
+        if len(users) == 1:
+            return "**🏳️ You lose.**" if losers else "**👑 You win.**"
+        if not losers:
+            return f"**👑 <@{users[winner]}> wins.**"
+        loser = losers[0]
+        verb = "forfeited" if outcomes[loser] is Outcome.FORFEIT else "loses"
+        return f"**🏳️ <@{users[loser]}> {verb}.**\n**👑 <@{users[winner]}> wins.**"
+    if outcomes and all(outcome is Outcome.DRAW for outcome in outcomes.values()):
+        return "**🤝 It is a draw.**"
     return "**Game over.**"
 
 

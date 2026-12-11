@@ -18,7 +18,7 @@ from songbird.games.registry import all_enabled, enabled
 from songbird.ui.games import render
 from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, LeaderboardView, WalletView
-from songbird.ui.games.lobby import LobbyView
+from songbird.ui.games.lobby import LobbyView, WagerModal
 from songbird.ui.games.tictactoe import start_solo
 from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
 from songbird.utils.cooldown import check_cooldown
@@ -536,14 +536,45 @@ class GamesCog(BaseCog):
             )
             return
 
-        await interaction.response.defer()
+        if meta.wagering or meta.house:
+            label = "Wager"
+            placeholder = "Wager in eddies, or 0 for a free match"
+            default = meta.min_bet if meta.requires_bet else 0
+            minimum = meta.min_bet if meta.requires_bet else 0
+        else:
+            label = "Starting ceiling"
+            placeholder = "How high the first roll can go"
+            default = max(meta.start_default, 2)
+            minimum = 2
+
+        await interaction.response.send_modal(
+            WagerModal(
+                label=label,
+                placeholder=placeholder,
+                default=default,
+                minimum=minimum,
+                on_submit=lambda submit, number: self._open_hub_lobby(submit, user_id, kind, number),
+            )
+        )
+
+    async def _open_hub_lobby(self, interaction: discord.Interaction, user_id: int, kind: str, bet: int) -> None:
+        """Post the public lobby after the interaction has been acknowledged."""
+        user = interaction.user
+        channel = interaction.channel
+        if user is None or interaction.guild is None or interaction.channel_id is None or not isinstance(channel, Messageable):
+            await interaction.followup.send(
+                "Open lobbies need a server. Use `/games challenge` in a DM.",
+                ephemeral=True,
+            )
+            return
+
         try:
             snapshot = await self.services.game.create_lobby(
                 kind,
                 user_id,
                 interaction.guild.id,
                 interaction.channel_id,
-                0,
+                bet,
             )
         except GameError as error:
             await interaction.followup.send(str(error), ephemeral=True)
@@ -572,7 +603,7 @@ class GamesCog(BaseCog):
 
         self.bot.add_view(view, message_id=message.id)
         await self.services.game.attach_board(snapshot.game.game_id, interaction.channel_id, message.id)
-        self.logger.info("Hub lobby created", user_id=user_id, username=user.name, kind=kind)
+        self.logger.info("Hub lobby created", user_id=user_id, username=user.name, kind=kind, bet=bet)
 
     async def _start_free_play(self, interaction: discord.Interaction, user_id: int, kind: str) -> None:
         """Open a no-stake solo board on the hub message, resuming a live one first."""

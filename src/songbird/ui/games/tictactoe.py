@@ -14,7 +14,7 @@ from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, StaleMove
 from songbird.games.tictactoe import CELLS, EMPTY, MARKS, TicTacToeEngine, TicTacToeState
 from songbird.ui.custom_components import generate_container
-from songbird.ui.games.boards import forfeit_text, refresh_boards
+from songbird.ui.games.boards import refresh_boards, result_text
 
 if TYPE_CHECKING:
     from songbird.services.container import ServiceContainer
@@ -115,13 +115,13 @@ class TicTacToeView(DesignerView):
             board = state.board
             legal = set(engine.legal_actions(state, state.turn)) if active else set()
             finished = engine.finish(state) is not None
-            forfeit = forfeit_text(snapshot, engine, state, marks=_MARKS)
+            outcome = result_text(snapshot)
         else:
             text = "The board could not be loaded."
             board = [EMPTY] * CELLS
             legal = set()
             finished = False
-            forfeit = None
+            outcome = None
 
         players = "\n".join(f"{_MARKS[player.seat]} <@{player.user_id}>" for player in snapshot.players)
         if solo:
@@ -129,7 +129,7 @@ class TicTacToeView(DesignerView):
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
         # The buttons are the board, so the text is just the state of play.
-        components: list[Any] = [TextDisplay(forfeit or text), TextDisplay(f"{players}{bet}")]
+        components: list[Any] = [TextDisplay(outcome or text), TextDisplay(f"{players}{bet}")]
 
         for start in range(0, CELLS, 3):
             components.append(

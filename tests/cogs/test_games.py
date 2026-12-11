@@ -18,6 +18,7 @@ from songbird.games.base import GameMeta, UnknownGame
 from songbird.ui.custom_components import ChannelSelect
 from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, WalletView
+from songbird.ui.games.lobby import WagerModal
 from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx
@@ -208,7 +209,7 @@ async def test_challenge_rejects_yourself(cog: GamesCog, fake_ctx: discord.Appli
     assert ctx.respond_calls[0]["embed"].description == "You cannot challenge yourself."
 
 
-async def test_hub_play_opens_a_lobby_in_the_channel(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+async def test_hub_play_asks_for_a_wager_then_opens_the_lobby(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
     _ctx(fake_ctx)
     snapshot = _snapshot()
     services = cast(Any, cog.services)
@@ -223,8 +224,56 @@ async def test_hub_play_opens_a_lobby_in_the_channel(cog: GamesCog, fake_ctx: di
 
     await cog._hub_lobby(as_interaction(interaction), 7, "connect4")
 
-    services.game.create_lobby.assert_awaited_once_with("connect4", 7, 1, 123, 0)
+    modal = interaction.response.modals[0]
+    assert isinstance(modal, WagerModal)
+    modal.number.value = "250"
+
+    submit = FakeInteraction(user_id=7)
+    submit_casts = cast(Any, submit)
+    submit_casts.guild = SimpleNamespace(id=1)
+    submit_casts.channel_id = 123
+    submit_casts.channel = _Messageable()
+    await modal.callback(as_interaction(submit))
+
+    services.game.create_lobby.assert_awaited_once_with("connect4", 7, 1, 123, 250)
     services.game.attach_board.assert_awaited_once_with(snapshot.game.game_id, 123, 4321)
+
+
+async def test_hub_play_asks_for_a_starting_ceiling_on_a_free_table(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    _ctx(fake_ctx)
+    snapshot = _snapshot()
+    services = cast(Any, cog.services)
+    services.game.create_lobby = AsyncMock(return_value=snapshot)
+    services.game.meta = lambda kind: GameMeta(
+        kind=kind,
+        name="Deathroll (Free)",
+        emoji="🎲",
+        players=2,
+        wagering=False,
+        start_default=1000,
+    )
+
+    interaction = FakeInteraction(user_id=7)
+    casts = cast(Any, interaction)
+    casts.guild = SimpleNamespace(id=1)
+    casts.channel_id = 123
+    casts.channel = _Messageable()
+
+    await cog._hub_lobby(as_interaction(interaction), 7, "deathroll_free")
+
+    modal = interaction.response.modals[0]
+    assert isinstance(modal, WagerModal)
+    assert modal.number.value == "1000"
+    modal.number.value = "500"
+
+    submit = FakeInteraction(user_id=7)
+    submit_casts = cast(Any, submit)
+    submit_casts.guild = SimpleNamespace(id=1)
+    submit_casts.channel_id = 123
+    submit_casts.channel = _Messageable()
+    await modal.callback(as_interaction(submit))
+
+    services.game.create_lobby.assert_awaited_once_with("deathroll_free", 7, 1, 123, 500)
 
 
 async def test_hub_play_opens_a_bet_panel_for_a_solo_game(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:

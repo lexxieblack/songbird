@@ -14,6 +14,8 @@ def test_build_registry_contains_the_shipped_games() -> None:
         "battleship",
         "blackjack",
         "connect4",
+        "deathroll",
+        "deathroll_free",
         "tictactoe",
         "tictactoe_solo",
     }

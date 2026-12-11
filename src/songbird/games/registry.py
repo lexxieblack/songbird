@@ -7,6 +7,7 @@ from songbird.games.base import Engine, GameMeta, UnknownGame
 from songbird.games.battleship import BattleshipEngine
 from songbird.games.blackjack import BlackjackEngine
 from songbird.games.connect4 import Connect4Engine
+from songbird.games.deathroll import DeathrollEngine
 from songbird.games.tictactoe import TicTacToeEngine
 
 
@@ -17,6 +18,8 @@ def build_registry(settings: GamesSettings) -> dict[str, Engine]:
         "battleship": BattleshipEngine(),
         "blackjack": BlackjackEngine(),
         "connect4": Connect4Engine(),
+        "deathroll": DeathrollEngine(),
+        "deathroll_free": DeathrollEngine(free=True),
         "tictactoe": TicTacToeEngine(),
         "tictactoe_solo": TicTacToeEngine(solo=True),
     }

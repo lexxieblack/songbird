@@ -1,5 +1,6 @@
 """Game lifecycle: lobby, active play, settlement, expiry, and erasure."""
 
+import secrets
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -35,7 +36,6 @@ from songbird.games.base import (
 )
 from songbird.services.games.leaderboard import LeaderboardService
 from songbird.services.games.wallet import WalletService
-from songbird.utils.id_factory import make_id
 from songbird.utils.logging import get_logger
 
 
@@ -103,9 +103,11 @@ class GameService:
             if guild_id is not None:
                 await repos.guilds.mark_joined(guild_id)
 
+            money = self._bets_money(engine)
             wallet = await self.wallet.get_within(repos, host_id)
-            self._validate_bet(engine, bet)
-            self._require_wager_cap(bet, wallet.balance)
+            if money:
+                self._validate_bet(engine, bet)
+                self._require_wager_cap(bet, wallet.balance)
 
             expires_at = self._now() + timedelta(minutes=self.settings.lobby_ttl_minutes)
             game = await repos.games.create(
@@ -119,8 +121,8 @@ class GameService:
                 expires_at=expires_at,
                 schema_version=engine.schema_version,
             )
-            await repos.games.add_player(game.game_id, host_id, seat=0, stake=bet)
-            if bet:
+            await repos.games.add_player(game.game_id, host_id, seat=0, stake=bet if money else 0)
+            if money and bet:
                 await self.wallet.escrow_within(repos, host_id, bet, game.game_id)
             return await repos.games.snapshot(game)
 
@@ -131,7 +133,7 @@ class GameService:
             game = await repos.games.lock(game_id)
             if game is None:
                 raise LobbyClosed
-            self._engine(game.kind)
+            engine = self._engine(game.kind)
             await self._require_guild_enabled(repos, game.guild_id)
 
             if game.status is not GameStatus.LOBBY:
@@ -148,15 +150,19 @@ class GameService:
                 raise AlreadyPlaying
 
             await repos.users.ensure(user_id)
+            money = self._bets_money(engine)
             wallet = await self.wallet.get_within(repos, user_id)
-            host = next((player for player in players if player.seat == 0), None)
-            host_wallet = await self.wallet.get_within(repos, game.host_id) if game.host_id is not None else None
-            host_effective = (host_wallet.balance + host.stake) if host_wallet is not None and host is not None else wallet.balance
-            self._require_wager_cap(game.bet, min(host_effective, wallet.balance))
+            if money:
+                host = next((player for player in players if player.seat == 0), None)
+                host_wallet = await self.wallet.get_within(repos, game.host_id) if game.host_id is not None else None
+                host_effective = (
+                    (host_wallet.balance + host.stake) if host_wallet is not None and host is not None else wallet.balance
+                )
+                self._require_wager_cap(game.bet, min(host_effective, wallet.balance))
 
             seat = self._free_seat(players, game.capacity)
-            await repos.games.add_player(game_id, user_id, seat=seat, stake=game.bet)
-            if game.bet:
+            await repos.games.add_player(game_id, user_id, seat=seat, stake=game.bet if money else 0)
+            if money and game.bet:
                 await self.wallet.escrow_within(repos, user_id, game.bet, game_id)
             await repos.games.clear_invitee(game_id)
 
@@ -207,12 +213,13 @@ class GameService:
             players = await repos.games.players(game_id)
             if len(players) != game.capacity:
                 raise InvalidMove("Every seat must be filled before the game can start.")
-            if game.bet and sum(player.stake for player in players) != game.bet * game.capacity:
+            money = self._bets_money(engine)
+            if money and game.bet and sum(player.stake for player in players) != game.bet * game.capacity:
                 raise InvalidMove("The pot is not fully escrowed.")
 
             state = engine.initial(
                 [player.user_id for player in players],
-                seed=str(make_id()),
+                seed=secrets.token_hex(16),
                 bet=game.bet,
                 context=GameContext(now=self._now()),
             )
@@ -479,10 +486,17 @@ class GameService:
         if settings is not None and not settings.enabled:
             raise GuildDisabled
 
+    @staticmethod
+    def _bets_money(engine: Engine) -> bool:
+        """A free versus table stores a game number in ``bet``; it never touches wallets."""
+        return engine.meta.wagering or engine.meta.house
+
     def _validate_bet(self, engine: Engine, bet: int) -> None:
         if bet < 0:
             raise InvalidBet
         if bet == 0:
+            if engine.meta.requires_bet:
+                raise InvalidBet(f"The minimum bet is {engine.meta.min_bet} eddies.")
             return
         if not (engine.meta.wagering or engine.meta.house):
             raise InvalidBet("That game does not take bets.")

@@ -14,7 +14,7 @@ from songbird.games.base import GameMeta
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, WalletView
 from songbird.ui.games.lobby import LobbyView
 from songbird.utils.constants import Text
-from tests.ui.fakes import FakeInteraction, as_interaction, button_in, toggle_in
+from tests.ui.fakes import FakeInteraction, as_interaction, button_in, container_of, toggle_in
 
 pytestmark = pytest.mark.discord
 
@@ -194,6 +194,14 @@ async def test_lobby_view_is_persistent() -> None:
 
     assert view.timeout is None
     assert view.is_persistent()
+
+
+async def test_a_lobby_shows_every_seat_including_empty_ones() -> None:
+    view, _ = _lobby(_snapshot())
+    contents = "\n".join(item.content for item in container_of(view).items if hasattr(item, "content"))
+
+    assert "`1.` <@1> · host" in contents
+    assert "`2.` *empty*" in contents
 
 
 async def test_lobby_buttons_resolve_the_game_and_call_the_service() -> None:

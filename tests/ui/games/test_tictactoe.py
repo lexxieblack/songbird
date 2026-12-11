@@ -206,6 +206,20 @@ async def test_play_again_refuses_a_non_player() -> None:
     services.game.create_lobby.assert_not_awaited()
 
 
+async def test_a_won_versus_board_crowns_the_winner_and_flags_the_loser() -> None:
+    state = _state(c0=CROSS, c1=CROSS, c2=CROSS)
+    snapshot = _snapshot(state, status=GameStatus.FINISHED)
+    players = [
+        player.model_copy(update={"outcome": Outcome.WIN if player.seat == 0 else Outcome.LOSS}) for player in snapshot.players
+    ]
+    snapshot = snapshot.model_copy(update={"players": players})
+    view, _ = _board(snapshot, state)
+
+    contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
+
+    assert "**🏳️ <@9> loses.**\n**👑 <@7> wins.**" in contents
+
+
 async def test_a_forfeited_versus_board_names_the_winner() -> None:
     state = _state()
     snapshot = _snapshot(state, status=GameStatus.FINISHED)
@@ -217,5 +231,5 @@ async def test_a_forfeited_versus_board_names_the_winner() -> None:
 
     contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
 
-    assert "**🏳️ ⭕ forfeited. ❌ wins.**" in contents
+    assert "**🏳️ <@9> forfeited.**\n**👑 <@7> wins.**" in contents
     assert not any(MARKS[NOUGHT] in content and "to move" in content for content in contents)

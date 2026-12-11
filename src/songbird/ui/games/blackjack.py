@@ -387,13 +387,13 @@ class BlackjackView(DesignerView):
             outcome = finish.seats.get(0)
             payout = finish.payouts.get(0, 0)
             if outcome == "win":
-                result = f"**✅ {headline} +{max(payout - stake, 0):,} eddies.**"
+                result = f"**👑 {headline} +{max(payout - stake, 0):,} eddies.**"
                 color = Color.green()
             elif outcome == "draw":
                 result = f"**🤝 {headline} {payout:,} eddies returned.**"
                 color = Color.greyple()
             else:
-                result = f"**❌ {headline} {stake:,} eddies lost.**"
+                result = f"**🏳️ {headline} {stake:,} eddies lost.**"
                 color = Color.red()
 
         components: list[Any] = [TextDisplay(result)] if result else []

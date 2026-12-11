@@ -11,7 +11,7 @@ from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, StaleMove
 from songbird.games.battleship import COLUMNS, ROWS, SIZE, BattleshipEngine, BattleshipState
 from songbird.ui.custom_components import generate_container
-from songbird.ui.games.boards import forfeit_text, refresh_boards
+from songbird.ui.games.boards import refresh_boards, result_text
 from songbird.utils.constants import SColor
 
 if TYPE_CHECKING:
@@ -113,15 +113,15 @@ class BattleshipView(DesignerView):
         players = "\n".join(f"{'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>" for player in snapshot.players)
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
-        forfeit = forfeit_text(snapshot, engine, self.state)
+        outcome = result_text(snapshot)
         if seat is None:
-            text = engine.public_text(self.state, status=forfeit is None)
+            text = engine.public_text(self.state, status=outcome is None)
         else:
-            text = engine.target_text(self.state, seat, status=forfeit is None) or engine.public_text(self.state)
+            text = engine.target_text(self.state, seat, status=outcome is None) or engine.public_text(self.state)
 
         components: list[Any] = [TextDisplay(text)]
-        if forfeit:
-            components.append(TextDisplay(forfeit))
+        if outcome:
+            components.append(TextDisplay(outcome))
         components.append(TextDisplay(f"{players}{bet}"))
 
         if seat is None:

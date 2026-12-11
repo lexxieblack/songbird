@@ -394,7 +394,7 @@ async def test_a_resigned_game_says_who_forfeited() -> None:
     view, _ = _board(snapshot)
     contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
 
-    assert "**🏳️ 🟡 forfeited. 🔴 wins.**" in contents
+    assert "**🏳️ <@9> forfeited.**\n**👑 <@7> wins.**" in contents
     assert "-# Game over." in contents
     assert not any("to fire" in content for content in contents)
 

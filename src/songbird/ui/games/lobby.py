@@ -1,17 +1,48 @@
 """The shared lobby surface for every game with capacity > 1."""
 
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from discord import ButtonStyle, Interaction
-from discord.ui import ActionRow, BaseView, Button, DesignerView, TextDisplay
+from discord.ui import ActionRow, BaseView, Button, DesignerModal, DesignerView, InputText, Label, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
-from songbird.games.base import GameError
+from songbird.games.base import GameError, GameMeta
 from songbird.ui.custom_components import generate_container
 from songbird.ui.games.boards import refresh_boards
 
 if TYPE_CHECKING:
     from songbird.services.container import ServiceContainer
+
+
+class WagerModal(DesignerModal):
+    """Ask for a wager, or for the starting number of a free versus table."""
+
+    def __init__(
+        self,
+        *,
+        label: str,
+        placeholder: str,
+        default: int,
+        minimum: int,
+        on_submit: Callable[[Interaction, int], Awaitable[None]],
+    ) -> None:
+        self.number = InputText(placeholder=placeholder, value=str(default), max_length=9)
+        self._minimum = minimum
+        self._on_submit = on_submit
+        super().__init__(Label(label, self.number), title=label)
+
+    async def callback(self, interaction: Interaction) -> None:
+        raw = (self.number.value or "").strip().replace(",", "")
+        if not raw.isdigit():
+            await interaction.response.send_message("Enter a whole number.", ephemeral=True)
+            return
+        amount = int(raw)
+        if amount < self._minimum:
+            await interaction.response.send_message(f"Enter at least {self._minimum:,}.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        await self._on_submit(interaction, amount)
 
 
 class _LobbyButton(Button[Any]):
@@ -25,6 +56,14 @@ class _LobbyButton(Button[Any]):
         if not isinstance(view, LobbyView):
             return
         await view.act(interaction, self.action)
+
+
+def _stake(meta: GameMeta, bet: int) -> str:
+    if not bet:
+        return "No wager"
+    if meta.wagering or meta.house:
+        return f"Bet: {bet:,} eddies"
+    return f"Starting number: {bet:,}"
 
 
 class LobbyView(DesignerView):
@@ -43,20 +82,23 @@ class LobbyView(DesignerView):
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
 
-        players = snapshot.players
-        seats = "\n".join(
-            f"`{player.seat + 1}.` <@{player.user_id}>" + (" · host" if player.seat == 0 else "") for player in players
-        )
-        if not seats:
-            seats = "-# Nobody yet."
+        joined = {player.seat: player for player in snapshot.players}
+        lines: list[str] = []
+        for slot in range(snapshot.game.capacity):
+            player = joined.get(slot)
+            if player is None:
+                lines.append(f"`{slot + 1}.` *empty*")
+            else:
+                suffix = " · host" if slot == 0 else ""
+                lines.append(f"`{slot + 1}.` <@{player.user_id}>{suffix}")
 
         components: list[Any] = [
             TextDisplay(
                 f"**{self.meta.emoji} {self.meta.name}**\n"
-                f"-# Waiting for {len(players)}/{snapshot.game.capacity} · "
-                f"Bet: {snapshot.game.bet:,} eddies"
+                f"-# Waiting for {len(snapshot.players)}/{snapshot.game.capacity} · "
+                f"{_stake(self.meta, snapshot.game.bet)}"
             ),
-            TextDisplay(seats),
+            TextDisplay("\n".join(lines)),
         ]
         if snapshot.game.invitee_id is not None:
             components.append(TextDisplay(f"-# Reserved for <@{snapshot.game.invitee_id}>."))

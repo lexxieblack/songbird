@@ -10,7 +10,7 @@ from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, StaleMove
 from songbird.games.connect4 import Connect4Engine, Connect4State
 from songbird.ui.custom_components import generate_container
-from songbird.ui.games.boards import forfeit_text, refresh_boards
+from songbird.ui.games.boards import refresh_boards, result_text
 from songbird.utils.constants import SColor
 
 if TYPE_CHECKING:
@@ -65,16 +65,16 @@ class Connect4View(DesignerView):
         engine = cast(Connect4Engine, services.games[snapshot.game.kind])
         state = services.game.state(snapshot.game)
         active = snapshot.game.status is GameStatus.ACTIVE
-        forfeit = forfeit_text(snapshot, engine, state)
+        outcome = result_text(snapshot)
 
         players = "\n".join(f"{'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>" for player in snapshot.players)
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
         components: list[Any] = [
-            TextDisplay(engine.public_text(state, status=forfeit is None)),
+            TextDisplay(engine.public_text(state, status=outcome is None)),
         ]
-        if forfeit:
-            components.append(TextDisplay(forfeit))
+        if outcome:
+            components.append(TextDisplay(outcome))
         components.append(TextDisplay(f"{players}{bet}"))
 
         # A shared board cannot know who is looking, so full columns are the only

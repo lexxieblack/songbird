@@ -115,6 +115,10 @@ class GameMeta(BaseModel):
     house: bool = False
     dm: bool = True
     min_bet: int = Field(default=10, ge=0)
+    # Some versus games are wager-only; 0 is not a free match but an invalid table.
+    requires_bet: bool = False
+    # A free versus table still asks for a number (Deathroll's opening ceiling).
+    start_default: int = Field(default=0, ge=0)
     ttl_minutes: int | None = Field(default=None, ge=1)
     phase: int = Field(default=1, ge=1)
 
