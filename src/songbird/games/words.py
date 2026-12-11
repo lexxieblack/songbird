@@ -1,12 +1,12 @@
-"""Lazy, cached loading for the daily transmission word lists."""
+"""Lazy, cached loading for the shipped word lists."""
 
-import re
+from collections.abc import Collection
 from importlib.resources import files
 from pathlib import Path
 
 _WORD_PACKAGE = "songbird.games.data"
-_WORD_PATTERN = re.compile(r"[a-z]{5}")
-_CACHE: dict[Path, tuple[str, ...]] = {}
+_DEFAULT_LENGTHS = frozenset({5})
+_CACHE: dict[tuple[Path, frozenset[int]], tuple[str, ...]] = {}
 
 
 class WordListNotFoundError(FileNotFoundError):
@@ -20,10 +20,26 @@ def _resolve(path: str | Path) -> Path:
     return Path(str(files(_WORD_PACKAGE).joinpath(str(path))))
 
 
-def load_words(path: str | Path) -> tuple[str, ...]:
-    """Load one list, lowercased, deduplicated, and validated as five ASCII letters."""
+def _expected(lengths: frozenset[int]) -> str:
+    if lengths == _DEFAULT_LENGTHS:
+        return "a five-letter word"
+    ordered = sorted(lengths)
+    if len(ordered) == 1:
+        return f"a {ordered[0]}-letter word"
+    if ordered == list(range(ordered[0], ordered[-1] + 1)):
+        return f"a word of {ordered[0]}-{ordered[-1]} letters"
+    return "a word of " + ", ".join(map(str, ordered)) + " letters"
+
+
+def load_words(path: str | Path, *, lengths: Collection[int] | None = None) -> tuple[str, ...]:
+    """Load one list, lowercased, deduplicated, and validated as lowercase ASCII words."""
+    allowed = frozenset(lengths) if lengths is not None else _DEFAULT_LENGTHS
+    if not allowed:
+        raise ValueError("at least one word length is required")
+
     resolved = _resolve(path)
-    cached = _CACHE.get(resolved)
+    key = (resolved, allowed)
+    cached = _CACHE.get(key)
     if cached is not None:
         return cached
 
@@ -38,8 +54,8 @@ def load_words(path: str | Path) -> tuple[str, ...]:
         word = line.strip().lower()
         if not word:
             continue
-        if not _WORD_PATTERN.fullmatch(word):
-            raise ValueError(f"{resolved}:{number}: expected a five-letter word, got {line!r}")
+        if len(word) not in allowed or not word.isascii() or not word.isalpha():
+            raise ValueError(f"{resolved}:{number}: expected {_expected(allowed)}, got {line!r}")
         if word not in seen:
             seen.add(word)
             words.append(word)
@@ -48,7 +64,7 @@ def load_words(path: str | Path) -> tuple[str, ...]:
         raise ValueError(f"{resolved}: word list is empty")
 
     loaded = tuple(words)
-    _CACHE[resolved] = loaded
+    _CACHE[key] = loaded
     return loaded
 
 

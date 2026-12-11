@@ -36,6 +36,8 @@ def result_text(snapshot: GameSnapshot) -> str | None:
         return f"**🏳️ <@{users[loser]}> {verb}.**\n**👑 <@{users[winner]}> wins.**"
     if outcomes and all(outcome is Outcome.DRAW for outcome in outcomes.values()):
         return "**🤝 It is a draw.**"
+    if len(users) == 1:
+        return "**🏳️ You lose.**"
     return "**Game over.**"
 
 

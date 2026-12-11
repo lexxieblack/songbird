@@ -252,6 +252,7 @@ class GamesSettings(_ConfigModel):
     daily_max_guesses: int = Field(default=6, ge=1)
     answer_list: str = "answers.txt"
     allowed_list: str = "allowed.txt"
+    hangman_list: str = "hangman.txt"
     disabled_games: list[str] = Field(default_factory=list)
 
     @field_validator("disabled_games")

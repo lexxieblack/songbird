@@ -19,7 +19,7 @@ from songbird.ui.games import render
 from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, LeaderboardView, WalletView
 from songbird.ui.games.lobby import LobbyView, WagerModal
-from songbird.ui.games.tictactoe import start_solo
+from songbird.ui.games.solo import start_solo
 from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
 from songbird.utils.cooldown import check_cooldown
 from songbird.utils.permissions import missing_channel_permissions
@@ -633,6 +633,7 @@ class GamesCog(BaseCog):
             else:
                 snapshot = await start_solo(
                     self.services,
+                    kind=kind,
                     user_id=user_id,
                     guild_id=interaction.guild_id,
                     channel_id=channel_id,

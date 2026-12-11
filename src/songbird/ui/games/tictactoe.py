@@ -15,6 +15,7 @@ from songbird.games.base import GameError, StaleMove
 from songbird.games.tictactoe import CELLS, EMPTY, MARKS, TicTacToeEngine, TicTacToeState
 from songbird.ui.custom_components import generate_container
 from songbird.ui.games.boards import refresh_boards, result_text
+from songbird.ui.games.solo import start_solo
 
 if TYPE_CHECKING:
     from songbird.services.container import ServiceContainer
@@ -68,30 +69,6 @@ class _AgainButton(Button[Any]):
         view = self.view
         if isinstance(view, TicTacToeView):
             await view.play_again(interaction)
-
-
-async def start_solo(
-    services: "ServiceContainer",
-    *,
-    user_id: int,
-    guild_id: int | None,
-    channel_id: int,
-    message_id: int | None,
-) -> GameSnapshot:
-    """Start a free solo board and point it at the message it will live on."""
-    lobby = await services.game.create_lobby(SOLO_KIND, user_id, guild_id, channel_id, 0)
-    try:
-        snapshot = await services.game.start(lobby.game.game_id, user_id)
-    except Exception:
-        # Do not leave an orphaned lobby row behind if the start fails.
-        try:
-            await services.game.leave(lobby.game.game_id, user_id)
-        except Exception:
-            logger.exception("Failed to abandon a solo lobby", game_id=str(lobby.game.game_id))
-        raise
-    if message_id is not None:
-        snapshot = await services.game.attach_board(lobby.game.game_id, channel_id, message_id)
-    return snapshot
 
 
 class TicTacToeView(DesignerView):
@@ -219,6 +196,7 @@ class TicTacToeView(DesignerView):
         try:
             snapshot = await start_solo(
                 self.services,
+                kind=SOLO_KIND,
                 user_id=user.id,
                 guild_id=self.snapshot.game.guild_id,
                 channel_id=channel_id,

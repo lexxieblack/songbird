@@ -52,6 +52,7 @@ match_retention_days = 90
 daily_max_guesses = 6
 answer_list = "answers.txt"
 allowed_list = "allowed.txt"
+hangman_list = "hangman.txt"
 disabled_games = []
 
 [bot]

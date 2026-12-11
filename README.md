@@ -66,6 +66,8 @@ The shared games framework is live: a global **eddies** wallet, a once-per-day c
 
 **Tic-Tac-Toe** has two tables. The versus table is unrated but takes wagers: press **Play** in the hub or use `/games challenge` for a private match, and **Resign** forfeits the stake. **Tic-Tac-Toe Solo** is free practice against a bot with no bet and no wallet movement. The hub message becomes the board; click the tile again to resume a live game, or **Play again** on a finished board. Both tables keep their own win/loss/draw records.
 
+**Hangman** is a free solo word game. Press **Play** in the hub to open a private board with a six-to-ten-letter word, six lives, and a 26-letter keyboard; the hub message becomes the board, so a dismissed game resumes from **Play**, and a finished board offers **New game**. Correct letters reveal every position they occupy, wrong letters draw the next stage of the gallows, and a repeat guess is refused without costing a life. Wins and losses are recorded in your stats; no eddies change hands.
+
 **Battleship** is the hidden-info table: two secret fleets on a 10×10 grid, A–J by 1–10. Each player gets a private placement grid (shuffle then confirm, or accept the automatic layout after five minutes), then fires from a private control panel opened with **Fire**; the public board shows the current shooter's target grid, and only fired-at cells ever appear, so an untouched ship is never revealed. **My fleet** shows your own grid, and in a DM match each board shows that player's own target grid.
 
 **Deathroll** is the two-seat dice ritual: press **Play**, enter a wager, then **Roll** from 1 to the current ceiling, which becomes the next ceiling; the first player to roll a 1 loses. **Deathroll** pays the whole pot to the survivor, while **Deathroll (Free)** lets you pick the opening ceiling and moves no eddies. Both are unrated, shared boards with **Resign**, and the last ten rolls stay visible.
@@ -178,7 +180,7 @@ Songbird loads settings from `config.toml`, constructor arguments, environment v
 | `BOT__MANAGEMENT_GUILD_ID` | Optional server ID where owner-only management commands are visible |
 | `BOT__DEBUG_GUILD_ID` | Optional server ID for development |
 
-The `[games]` block controls the wallet starting balance, daily claim, streak bonus, wager cap, lobby and match lifetimes, retention window, daily guess limit, word-list paths, and `disabled_games`. `answer_list` and `allowed_list` accept a packaged filename or an absolute path. Per-server enablement and the daily post channel are stored in the database and changed with `/games settings`, not in `config.toml`.
+The `[games]` block controls the wallet starting balance, daily claim, streak bonus, wager cap, lobby and match lifetimes, retention window, daily guess limit, word-list paths, and `disabled_games`. `answer_list`, `allowed_list`, and `hangman_list` accept a packaged filename or an absolute path. Per-server enablement and the daily post channel are stored in the database and changed with `/games settings`, not in `config.toml`.
 
 Prompt files ship inside the package at `src/songbird/prompts/` (`persona.md`, `dev-persona.md`, `summary.md`, and `quickchat.md`). `llm.persona_prompt_path`, `llm.summary_prompt_path`, and `llm.quickchat_prompt_path` accept a packaged filename or an absolute path. Set `llm.reload_prompts = true` to pick up edits without a restart; the dev bot selects `dev-persona.md` with `LLM__PERSONA_PROMPT_PATH="dev-persona.md"` in `.env`.
 

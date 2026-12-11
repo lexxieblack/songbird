@@ -1,6 +1,7 @@
-# Daily transmission word lists
+# Games word lists
 
-Both files are plain text, one lowercase five-letter word per line.
+Every file is plain text with one lowercase word per line. `answers.txt` and
+`allowed.txt` are five letters; `hangman.txt` is six to ten.
 
 ## `allowed.txt`
 
@@ -26,3 +27,16 @@ scraped.
 `games/daily.py` hashes the UTC date to choose one answer, and
 `DailyService.answer` writes the chosen word to `daily_result` so editing these
 files never changes a day that has already been served.
+
+## `hangman.txt`
+
+2,679 possible words, six to ten letters, each with at least two vowels.
+
+- Source: [wordfreq](https://github.com/rspeer/wordfreq) `top_n_list("en", 5000)`
+- Licence: the wordfreq data files are CC BY-SA 4.0; credit Robyn Speer and wordfreq
+- Filter: lowercased, deduplicated, `6 <= length <= 10`, ASCII letters only, at
+  least two vowels, and a short profanity blocklist
+- Regenerate by applying the same filters to `wordfreq.top_n_list("en", 5000)`
+
+`HangmanEngine` sorts the filtered list and indexes it by a hash of the game
+seed, so a restored game replays its word exactly.

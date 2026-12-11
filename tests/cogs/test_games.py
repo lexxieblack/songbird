@@ -351,7 +351,14 @@ async def test_hub_play_starts_a_free_solo_game_on_the_message(cog: GamesCog, fa
     with patch("songbird.cogs.games.start_solo", start), patch("songbird.cogs.games.render", return_value="board"):
         await cog._hub_lobby(as_interaction(interaction), 7, "tictactoe_solo")
 
-    start.assert_awaited_once_with(cog.services, user_id=7, guild_id=1, channel_id=123, message_id=100)
+    start.assert_awaited_once_with(
+        cog.services,
+        kind="tictactoe_solo",
+        user_id=7,
+        guild_id=1,
+        channel_id=123,
+        message_id=100,
+    )
     assert interaction.edit_original[0]["view"] == "board"
 
 

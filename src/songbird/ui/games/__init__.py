@@ -11,6 +11,7 @@ from songbird.ui.games.battleship import build_view as build_battleship_view
 from songbird.ui.games.blackjack import build_view as build_blackjack_view
 from songbird.ui.games.connect4 import build_view as build_connect4_view
 from songbird.ui.games.deathroll import build_view as build_deathroll_view
+from songbird.ui.games.hangman import build_view as build_hangman_view
 from songbird.ui.games.tictactoe import build_view as build_tictactoe_view
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ RENDERERS: dict[str, Renderer] = {
     "connect4": build_connect4_view,
     "deathroll": build_deathroll_view,
     "deathroll_free": build_deathroll_view,
+    "hangman": build_hangman_view,
     "tictactoe": build_tictactoe_view,
     "tictactoe_solo": build_tictactoe_view,
 }
