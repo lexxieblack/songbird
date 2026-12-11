@@ -250,6 +250,90 @@ async def test_hub_play_opens_a_bet_panel_for_a_solo_game(cog: GamesCog, fake_ct
     assert isinstance(interaction.edit_original[0]["view"], BetView)
 
 
+def _tictactoe_solo_hub(cog: GamesCog, fake_ctx: discord.ApplicationContext, *, live: Game | None) -> FakeInteraction:
+    _ctx(fake_ctx)
+    services = cast(Any, cog.services)
+    services.game.meta = lambda _kind: GameMeta(
+        kind="tictactoe_solo",
+        name="Tic-Tac-Toe Solo",
+        emoji="🤖",
+        players=1,
+        rated=False,
+        wagering=False,
+    )
+    services.game.live_game = AsyncMock(return_value=live)
+    services.game.create_lobby = AsyncMock(return_value=_snapshot())
+
+    interaction = FakeInteraction(user_id=7)
+    casts = cast(Any, interaction)
+    casts.guild = SimpleNamespace(id=1)
+    casts.guild_id = 1
+    casts.channel_id = 123
+    return interaction
+
+
+def _solo_game(*, channel_id: int = 123) -> Game:
+    now = datetime.now(UTC)
+    return Game(
+        game_id=uuid4(),
+        kind="tictactoe_solo",
+        guild_id=1,
+        channel_id=channel_id,
+        message_id=100,
+        host_id=7,
+        invitee_id=None,
+        capacity=1,
+        bet=0,
+        status=GameStatus.ACTIVE,
+        state={},
+        state_version=1,
+        schema_version=1,
+        created_at=now,
+        updated_at=now,
+        expires_at=now,
+    )
+
+
+async def test_hub_play_starts_a_free_solo_game_on_the_message(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    interaction = _tictactoe_solo_hub(cog, fake_ctx, live=None)
+    snapshot = _snapshot()
+    start = AsyncMock(return_value=snapshot)
+
+    with patch("songbird.cogs.games.start_solo", start), patch("songbird.cogs.games.render", return_value="board"):
+        await cog._hub_lobby(as_interaction(interaction), 7, "tictactoe_solo")
+
+    start.assert_awaited_once_with(cog.services, user_id=7, guild_id=1, channel_id=123, message_id=100)
+    assert interaction.edit_original[0]["view"] == "board"
+
+
+async def test_hub_play_resumes_a_live_solo_game_in_the_same_channel(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    game = _solo_game()
+    interaction = _tictactoe_solo_hub(cog, fake_ctx, live=game)
+    services = cast(Any, cog.services)
+    snapshot = _snapshot()
+    services.game.get = AsyncMock(return_value=snapshot)
+    services.game.attach_board = AsyncMock(return_value=snapshot)
+
+    with patch("songbird.cogs.games.render", return_value="board"):
+        await cog._hub_lobby(as_interaction(interaction), 7, "tictactoe_solo")
+
+    services.game.get.assert_awaited_once_with(game.game_id)
+    services.game.attach_board.assert_awaited_once_with(game.game_id, 123, 100)
+    services.game.create_lobby.assert_not_awaited()
+    assert interaction.edit_original[0]["view"] == "board"
+
+
+async def test_hub_play_refuses_a_live_solo_game_in_another_channel(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    interaction = _tictactoe_solo_hub(cog, fake_ctx, live=_solo_game(channel_id=999))
+
+    with patch("songbird.cogs.games.start_solo", AsyncMock()):
+        await cog._hub_lobby(as_interaction(interaction), 7, "tictactoe_solo")
+
+    assert "<#999>" in interaction.followup.messages[0]["args"][0]
+    assert interaction.followup.messages[0]["ephemeral"] is True
+    assert interaction.edit_original == []
+
+
 async def test_transmission_opens_a_private_board(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
     ctx = _ctx(fake_ctx)
     services = cast(Any, cog.services)

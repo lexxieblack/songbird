@@ -46,7 +46,7 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert isinstance(container.user_settings, UserSettingsService)
         assert isinstance(container.memory, MemoryService)
         assert isinstance(container.member_roles, MemberRolesService)
-        assert set(container.games) == {"battleship", "blackjack", "connect4"}
+        assert set(container.games) == {"battleship", "blackjack", "connect4", "tictactoe", "tictactoe_solo"}
         assert isinstance(container.game, GameService)
         assert isinstance(container.wallet, WalletService)
         assert isinstance(container.leaderboard, LeaderboardService)

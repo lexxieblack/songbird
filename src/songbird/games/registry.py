@@ -7,12 +7,19 @@ from songbird.games.base import Engine, GameMeta, UnknownGame
 from songbird.games.battleship import BattleshipEngine
 from songbird.games.blackjack import BlackjackEngine
 from songbird.games.connect4 import Connect4Engine
+from songbird.games.tictactoe import TicTacToeEngine
 
 
 def build_registry(settings: GamesSettings) -> dict[str, Engine]:
     """Construct one engine per kind. Games register here as they land."""
     del settings  # Engines with tuning will read their own [games.<kind>] block here.
-    return {"battleship": BattleshipEngine(), "blackjack": BlackjackEngine(), "connect4": Connect4Engine()}
+    return {
+        "battleship": BattleshipEngine(),
+        "blackjack": BlackjackEngine(),
+        "connect4": Connect4Engine(),
+        "tictactoe": TicTacToeEngine(),
+        "tictactoe_solo": TicTacToeEngine(solo=True),
+    }
 
 
 def validate_registry(registry: Mapping[str, Engine], disabled_games: Iterable[str]) -> None:

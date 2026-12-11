@@ -339,6 +339,15 @@ class GameService:
             game = await repos.games.find(game_id)
             return await repos.games.snapshot(game) if game is not None else None
 
+    async def live_game(self, kind: str, user_id: int) -> Game | None:
+        """The caller's live game of one kind, oldest first.
+
+        A solo board lives on whatever message started it, so the caller needs
+        the game row (channel included) to resume it or refuse elsewhere.
+        """
+        async with self.db.session() as repos:
+            return next((game for game in await repos.games.live_for_user(user_id) if game.kind == kind), None)
+
     def state(self, game: Game) -> BaseModel:
         """Load a stored state, migrating it forward from an older schema version."""
         return self._load_state(self._engine(game.kind), game)

@@ -9,15 +9,17 @@ from discord.commands import AutocompleteContext
 from discord.ext import commands
 
 from songbird.cogs.base import BOTH_APPS, SERVER_APP, BaseCog
-from songbird.db.models.games.game import GameSnapshot, GameStats
+from songbird.db.models.games.game import GameSnapshot, GameStats, GameStatus
 from songbird.db.models.games.settings import GuildGamesSettings
 from songbird.db.models.games.wallet import GameWallet, LedgerEntry
-from songbird.games.base import GameError
+from songbird.games.base import GameError, LobbyClosed
 from songbird.games.daily import DAILY_EMOJI, DAILY_KIND, DAILY_NAME
 from songbird.games.registry import all_enabled, enabled
+from songbird.ui.games import render
 from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, LeaderboardView, WalletView
 from songbird.ui.games.lobby import LobbyView
+from songbird.ui.games.tictactoe import start_solo
 from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
 from songbird.utils.cooldown import check_cooldown
 from songbird.utils.permissions import missing_channel_permissions
@@ -516,10 +518,14 @@ class GamesCog(BaseCog):
             await interaction.response.send_message(str(error), ephemeral=True)
             return
 
-        if self.services.game.meta(kind).players < 2:
+        meta = self.services.game.meta(kind)
+        if meta.players < 2:
             # Acknowledge first: the wallet read can outlast the 3-second window.
             await interaction.response.defer(ephemeral=True)
-            await self._open_solo(interaction, user_id, kind)
+            if meta.house or meta.wagering:
+                await self._open_solo(interaction, user_id, kind)
+            else:
+                await self._start_free_play(interaction, user_id, kind)
             return
 
         channel = interaction.channel
@@ -567,6 +573,61 @@ class GamesCog(BaseCog):
         self.bot.add_view(view, message_id=message.id)
         await self.services.game.attach_board(snapshot.game.game_id, interaction.channel_id, message.id)
         self.logger.info("Hub lobby created", user_id=user_id, username=user.name, kind=kind)
+
+    async def _start_free_play(self, interaction: discord.Interaction, user_id: int, kind: str) -> None:
+        """Open a no-stake solo board on the hub message, resuming a live one first."""
+        user = interaction.user
+        channel_id = interaction.channel_id
+        message = interaction.message
+        if user is None or channel_id is None or message is None:
+            await interaction.followup.send("I cannot tell which message to use.", ephemeral=True)
+            return
+
+        try:
+            live = await self.services.game.live_game(kind, user_id)
+            if live is not None and live.channel_id != channel_id:
+                where = f"<#{live.channel_id}>" if interaction.guild is not None else "your DMs"
+                await interaction.followup.send(f"Finish your live game in {where} first.", ephemeral=True)
+                return
+
+            if live is not None:
+                snapshot: GameSnapshot | None
+                if live.status is GameStatus.LOBBY:
+                    snapshot = await self.services.game.start(live.game_id, user_id)
+                else:
+                    snapshot = await self.services.game.get(live.game_id)
+                if snapshot is None:
+                    raise LobbyClosed
+                snapshot = await self.services.game.attach_board(live.game_id, channel_id, message.id)
+            else:
+                snapshot = await start_solo(
+                    self.services,
+                    user_id=user_id,
+                    guild_id=interaction.guild_id,
+                    channel_id=channel_id,
+                    message_id=message.id,
+                )
+        except GameError as error:
+            await interaction.followup.send(str(error), ephemeral=True)
+            return
+        except Exception:
+            self.logger.exception(
+                "Failed to open a free solo game",
+                user_id=user_id,
+                username=user.name,
+                kind=kind,
+            )
+            await interaction.followup.send("That game could not be started.", ephemeral=True)
+            return
+
+        await interaction.edit_original_response(view=render(snapshot, self.services))
+        self.logger.info(
+            "Free solo game opened",
+            user_id=user_id,
+            username=user.name,
+            kind=kind,
+            game_id=str(snapshot.game.game_id),
+        )
 
     async def _open_solo(self, interaction: discord.Interaction, user_id: int, kind: str) -> None:
         try:

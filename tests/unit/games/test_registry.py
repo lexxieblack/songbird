@@ -10,7 +10,13 @@ from songbird.games.registry import all_enabled, enabled, meta, validate_registr
 def test_build_registry_contains_the_shipped_games() -> None:
     from songbird.games.registry import build_registry
 
-    assert set(build_registry(make_games_settings())) == {"battleship", "blackjack", "connect4"}
+    assert set(build_registry(make_games_settings())) == {
+        "battleship",
+        "blackjack",
+        "connect4",
+        "tictactoe",
+        "tictactoe_solo",
+    }
 
 
 def test_validate_registry_accepts_an_empty_registry() -> None:

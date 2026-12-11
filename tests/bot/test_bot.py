@@ -13,13 +13,20 @@ from songbird.db.models.management.bot_settings import BotStatus
 from songbird.games.battleship import BattleshipEngine
 from songbird.games.blackjack import BlackjackEngine
 from songbird.games.connect4 import Connect4Engine
+from songbird.games.tictactoe import TicTacToeEngine
 from songbird.services.container import ServiceContainer
 from tests.support.bot_settings import make_bot_settings
 
 pytestmark = pytest.mark.discord
 
 EXTENSIONS = ["songbird.cogs.llm_cog", "songbird.cogs.tools_cog"]
-_GAMES = {"battleship": BattleshipEngine(), "blackjack": BlackjackEngine(), "connect4": Connect4Engine()}
+_GAMES = {
+    "battleship": BattleshipEngine(),
+    "blackjack": BlackjackEngine(),
+    "connect4": Connect4Engine(),
+    "tictactoe": TicTacToeEngine(),
+    "tictactoe_solo": TicTacToeEngine(solo=True),
+}
 
 
 def _class_property(value: Any) -> property:

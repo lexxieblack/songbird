@@ -15,7 +15,12 @@ logger = get_logger(__name__)
 _COLOURS = ("🔴", "🟡")
 
 
-def forfeit_text(snapshot: GameSnapshot, engine: Engine, state: BaseModel) -> str | None:
+def forfeit_text(
+    snapshot: GameSnapshot,
+    engine: Engine,
+    state: BaseModel,
+    marks: tuple[str, str] = _COLOURS,
+) -> str | None:
     """A natural win names itself; a forfeit needs a line of its own."""
     if snapshot.game.status is not GameStatus.FINISHED or engine.finish(state) is not None:
         return None
@@ -24,7 +29,7 @@ def forfeit_text(snapshot: GameSnapshot, engine: Engine, state: BaseModel) -> st
     winners = [seat for seat, outcome in outcomes.items() if outcome is Outcome.WIN]
     forfeits = [seat for seat, outcome in outcomes.items() if outcome is Outcome.FORFEIT]
     if winners and forfeits:
-        return f"**🏳️ {_COLOURS[forfeits[0]]} forfeited. {_COLOURS[winners[0]]} wins.**"
+        return f"**🏳️ {marks[forfeits[0]]} forfeited. {marks[winners[0]]} wins.**"
     return "**Game over.**"
 
 
