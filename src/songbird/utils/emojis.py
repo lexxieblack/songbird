@@ -3,6 +3,8 @@ from discord import PartialEmoji
 # Custom emojis
 ARROW_RIGHT = PartialEmoji(name="arrow_right", id=1506347098843648120)
 ARROW_LEFT = PartialEmoji(name="arrow_left", id=1506347097387958373)
+PURPLE_ARROW_RIGHT = PartialEmoji(name="purple_arrow_right", id=1581064572851195904)
+PURPLE_ARROW_LEFT = PartialEmoji(name="purple_arrow_left", id=1581064569932226712)
 BLANK_BLOCK = PartialEmoji(name="blank_block", id=1580581725380026539)
 BOT = PartialEmoji(name="bot", id=1579100134162309260)
 WARNING_ONE = PartialEmoji(name="warning_1", id=1542967885700399196)
