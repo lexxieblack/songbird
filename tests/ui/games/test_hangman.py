@@ -59,8 +59,8 @@ def _snapshot(state: HangmanState, *, status: GameStatus = GameStatus.ACTIVE) ->
 
 def _services(state: HangmanState, snapshot: GameSnapshot) -> Any:
     return SimpleNamespace(
-        games={"hangman": ENGINE},
         game=SimpleNamespace(
+            engine=lambda _kind: ENGINE,
             meta=lambda _kind: ENGINE.meta,
             state=lambda _game: state,
             play=AsyncMock(return_value=snapshot),
@@ -166,7 +166,7 @@ async def test_new_game_starts_a_fresh_hangman_on_the_same_message() -> None:
     interaction = FakeInteraction(user_id=7)
     await _button(view, "again").callback(as_interaction(interaction))
 
-    services.game.create_lobby.assert_awaited_once_with("hangman", 7, 1, 1000, 0)
+    services.game.create_lobby.assert_awaited_once_with("hangman", 7, 1, 1000, stake=0)
     services.game.start.assert_awaited_once_with(snapshot.game.game_id, 7)
     services.game.attach_board.assert_awaited_once_with(snapshot.game.game_id, 1000, 100)
     assert isinstance(interaction.edit_original[0]["view"], HangmanView)

@@ -78,7 +78,7 @@ class _HowButton(Button[Any]):
 def _stake(meta: GameMeta, bet: int) -> str:
     if not bet:
         return "No wager"
-    if meta.wagering or meta.house:
+    if meta.stakes_money:
         return f"Bet: {bet:,} eddies"
     return f"Starting number: {bet:,}"
 

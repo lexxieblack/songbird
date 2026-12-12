@@ -22,7 +22,7 @@ logger = structlog.get_logger(__name__)
 
 def _due(state: BattleshipState) -> bool:
     """The placement window has closed and someone still owes a fleet."""
-    return state.place_until is not None and datetime.now(UTC) >= state.place_until and not all(state.placed)
+    return state.place_until is not None and datetime.now(UTC) >= state.place_until and not all(side.placed for side in state.sides)
 
 
 class _ColumnSelect(Select[Any]):
@@ -101,29 +101,27 @@ class BattleshipView(DesignerView):
         self.seat = seat
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
-        self.state = services.game.state(snapshot.game)
+        self.state = cast(BattleshipState, services.game.state(snapshot.game))
         self.column = column
         self.row = row
 
-        engine = cast(BattleshipEngine, services.games[snapshot.game.kind])
+        engine = cast(BattleshipEngine, services.game.engine(snapshot.game.kind))
         active = snapshot.game.status is GameStatus.ACTIVE
-        placed = all(self.state.placed) if isinstance(self.state, BattleshipState) else False
+        placed = all(side.placed for side in self.state.sides) if isinstance(self.state, BattleshipState) else False
         chosen = column is not None and row is not None
 
         players = "\n".join(f"{'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>" for player in snapshot.players)
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
         outcome = result_text(snapshot)
-        turn_user = (
-            next((player.user_id for player in snapshot.players if player.seat == self.state.turn), None)
-            if active and isinstance(self.state, BattleshipState)
-            else None
-        )
-        names = {self.state.turn: f"<@{turn_user}>"} if turn_user is not None and isinstance(self.state, BattleshipState) else None
         if seat is None:
-            text = engine.public_text(self.state, status=outcome is None, names=names)
+            text = engine.public_text(self.state)
         else:
-            text = engine.target_text(self.state, seat, status=outcome is None, names=names) or engine.public_text(self.state)
+            text = engine.target_text(self.state, seat) or engine.public_text(self.state)
+        if outcome is None and active:
+            turn_user = next((player.user_id for player in snapshot.players if player.seat == self.state.turn), None)
+            names = {self.state.turn: f"<@{turn_user}>"} if turn_user is not None else None
+            text = f"{text}\n\n**{engine.status_text(self.state, names=names)}**"
 
         components: list[Any] = [TextDisplay(text)]
         if outcome:
@@ -356,9 +354,9 @@ class FirePanelView(DesignerView):
         self.row = row
         self.notice = notice
 
-        engine = cast(BattleshipEngine, services.games[snapshot.game.kind])
+        engine = cast(BattleshipEngine, services.game.engine(snapshot.game.kind))
         active = snapshot.game.status is GameStatus.ACTIVE
-        placed = all(self.state.placed)
+        placed = all(side.placed for side in self.state.sides)
         chosen = column is not None and row is not None
 
         components: list[Any] = [
@@ -468,10 +466,10 @@ class PlacementView(DesignerView):
         self.seat = seat
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
-        self.state = services.game.state(snapshot.game)
+        self.state = cast(BattleshipState, services.game.state(snapshot.game))
 
-        engine = services.games[snapshot.game.kind]
-        unplaced = isinstance(self.state, BattleshipState) and not self.state.placed[seat]
+        engine = services.game.engine(snapshot.game.kind)
+        unplaced = isinstance(self.state, BattleshipState) and not self.state.sides[seat].placed
         active = snapshot.game.status is GameStatus.ACTIVE
 
         components: list[Any] = [TextDisplay(engine.private_text(self.state, seat) or "")]
@@ -566,7 +564,7 @@ def build_view(snapshot: GameSnapshot, services: "ServiceContainer", *, seat: in
         snapshot.game.status is GameStatus.ACTIVE
         and seat is not None
         and isinstance(state, BattleshipState)
-        and not state.placed[seat]
+        and not state.sides[seat].placed
     ):
         return PlacementView(snapshot, services, seat=seat)
     return BattleshipView(snapshot, services, seat=seat)

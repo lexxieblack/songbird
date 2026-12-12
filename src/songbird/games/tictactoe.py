@@ -1,8 +1,7 @@
 """Pure Tic-Tac-Toe: nine cells, eight lines, and a fallible bot.
 
-One engine class serves two kinds: the versus table (two humans) and the solo
-table (one human against a bot). The bot is a pure function of the board and
-the seed, so a restored game replays exactly.
+The versus engine serves two humans. The solo engine subclasses it and owns the
+bot reply, so neither class carries a mode flag through every rule.
 
 No Discord, no clock, no randomness beyond the seed.
 """
@@ -19,7 +18,6 @@ from songbird.games.base import (
     GameMeta,
     InvalidMove,
     NotYourTurn,
-    versus_payouts,
 )
 
 CELLS: Final = 9
@@ -44,8 +42,6 @@ class TicTacToeState(BaseModel):
     board: list[int] = Field(min_length=CELLS, max_length=CELLS)
     turn: int = Field(default=0, ge=0, le=1)
     seed: str = ""
-    # The payout contract only hands the engine a state, so the stake travels with it.
-    bet: int = Field(default=0, ge=0)
 
     @field_validator("board")
     @classmethod
@@ -55,25 +51,19 @@ class TicTacToeState(BaseModel):
         return board
 
 
-class TicTacToeEngine(BaseEngine):
-    state_model: type[BaseModel] = TicTacToeState
-    schema_version = 1
-
-    def __init__(self, *, solo: bool = False) -> None:
-        self.solo = solo
-        self.meta = GameMeta(
-            kind="tictactoe_solo" if solo else "tictactoe",
-            name="Tic-Tac-Toe Solo" if solo else "Tic-Tac-Toe",
-            emoji="🤖" if solo else "❌",
-            players=1 if solo else 2,
-            rated=False,
-            wagering=not solo,
-            house=False,
-            dm=True,
-            min_bet=10,
-            ttl_minutes=15 if solo else None,
-            phase=2,
-        )
+class TicTacToeEngine(BaseEngine[TicTacToeState]):
+    meta = GameMeta(
+        kind="tictactoe",
+        name="Tic-Tac-Toe",
+        emoji="❌",
+        players=2,
+        rated=False,
+        wagering=True,
+        dm=True,
+        min_bet=10,
+    )
+    state_model = TicTacToeState
+    schema_version = 2
 
     def initial(
         self,
@@ -81,26 +71,23 @@ class TicTacToeEngine(BaseEngine):
         *,
         seed: str,
         bet: int,
+        start: int | None = None,
         context: GameContext | None = None,
-    ) -> BaseModel:
-        del context
-        if len(players) != (1 if self.solo else 2):
+    ) -> TicTacToeState:
+        del bet, start, context
+        if len(players) != 2:
             raise InvalidMove("That is the wrong number of players for Tic-Tac-Toe.")
-        if self.solo and bet:
-            raise InvalidMove("Solo Tic-Tac-Toe is free to play.")
-        return TicTacToeState(board=[EMPTY] * CELLS, seed=seed, bet=0 if self.solo else bet)
+        return TicTacToeState(board=[EMPTY] * CELLS, seed=seed)
 
     def act(
         self,
-        state: BaseModel,
+        state: TicTacToeState,
         seat: int,
         action: str,
         *,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> TicTacToeState:
         del context
-        if not isinstance(state, TicTacToeState):
-            raise InvalidMove("Wrong state for Tic-Tac-Toe.")
         if self._winner(state.board) is not None or EMPTY not in state.board:
             raise InvalidMove("The game is already over.")
         if seat != state.turn:
@@ -112,49 +99,26 @@ class TicTacToeEngine(BaseEngine):
 
         board = list(state.board)
         board[cell] = seat + 1
-        state = state.model_copy(update={"board": board, "turn": 1 - seat})
+        return state.model_copy(update={"board": board, "turn": 1 - seat})
 
-        if self.solo and self._winner(board) is None and EMPTY in board:
-            # The human always opens, so a solo reply always hands the turn back.
-            reply = list(board)
-            reply[self._bot_cell(board, state.seed)] = NOUGHT
-            state = state.model_copy(update={"board": reply, "turn": 0})
-
-        return state
-
-    def finish(self, state: BaseModel) -> Finish | None:
-        if not isinstance(state, TicTacToeState):
-            raise InvalidMove("Wrong state for Tic-Tac-Toe.")
-
-        winner = self._winner(state.board)
-        if winner is None:
-            if EMPTY in state.board:
-                return None
-            seats = {0: "draw"} if self.solo else {0: "draw", 1: "draw"}
-        elif self.solo:
-            seats = {0: "win" if winner == 0 else "loss"}
-        else:
-            seats = {0: "loss", 1: "loss"}
-            seats[winner] = "win"
-
-        payouts = {0: 0} if self.solo else versus_payouts(seats, {0: state.bet, 1: state.bet})
-        return Finish(seats=seats, payouts=payouts, reason="complete")
-
-    def public_text(self, state: BaseModel) -> str:
-        if not isinstance(state, TicTacToeState):
-            raise InvalidMove("Wrong state for Tic-Tac-Toe.")
-
+    def finish(self, state: TicTacToeState) -> Finish | None:
         winner = self._winner(state.board)
         if winner is not None:
-            return f"{MARKS[winner + 1]} wins."
-        if EMPTY not in state.board:
-            return "The board is full. It is a draw."
-        if self.solo:
-            return "Your move."
+            seats = {0: "loss", 1: "loss"}
+            seats[winner] = "win"
+        elif EMPTY not in state.board:
+            seats = {0: "draw", 1: "draw"}
+        else:
+            return None
+        return Finish(seats=seats, reason="complete")
+
+    def public_text(self, state: TicTacToeState) -> str:
+        if self._winner(state.board) is not None or EMPTY not in state.board:
+            return "Game over."
         return f"{MARKS[state.turn + 1]} to move."
 
-    def legal_actions(self, state: BaseModel, seat: int) -> list[str]:
-        if not isinstance(state, TicTacToeState) or self._winner(state.board) is not None:
+    def legal_actions(self, state: TicTacToeState, seat: int) -> list[str]:
+        if self._winner(state.board) is not None:
             return []
         if seat != state.turn:
             return []
@@ -191,3 +155,66 @@ class TicTacToeEngine(BaseEngine):
             if mark != EMPTY and mark == board[second] == board[third]:
                 return mark - 1
         return None
+
+
+class SoloTicTacToeEngine(TicTacToeEngine):
+    """One human against the seeded bot, free to play."""
+
+    meta = GameMeta(
+        kind="tictactoe_solo",
+        name="Tic-Tac-Toe Solo",
+        emoji="🤖",
+        players=1,
+        rated=False,
+        wagering=False,
+        dm=True,
+        ttl_minutes=15,
+    )
+    schema_version = 2
+
+    def initial(
+        self,
+        players: list[int],
+        *,
+        seed: str,
+        bet: int,
+        start: int | None = None,
+        context: GameContext | None = None,
+    ) -> TicTacToeState:
+        del context
+        if len(players) != 1:
+            raise InvalidMove("That is the wrong number of players for Tic-Tac-Toe.")
+        if bet or start:
+            raise InvalidMove("Solo Tic-Tac-Toe is free to play.")
+        return TicTacToeState(board=[EMPTY] * CELLS, seed=seed)
+
+    def act(
+        self,
+        state: TicTacToeState,
+        seat: int,
+        action: str,
+        *,
+        context: GameContext | None = None,
+    ) -> TicTacToeState:
+        state = super().act(state, seat, action, context=context)
+        if self._winner(state.board) is None and EMPTY in state.board:
+            # The human always opens, so a solo reply always hands the turn back.
+            board = list(state.board)
+            board[self._bot_cell(board, state.seed)] = NOUGHT
+            state = state.model_copy(update={"board": board, "turn": 0})
+        return state
+
+    def finish(self, state: TicTacToeState) -> Finish | None:
+        winner = self._winner(state.board)
+        if winner is None:
+            if EMPTY in state.board:
+                return None
+            seats = {0: "draw"}
+        else:
+            seats = {0: "win" if winner == 0 else "loss"}
+        return Finish(seats=seats, reason="complete")
+
+    def public_text(self, state: TicTacToeState) -> str:
+        if self._winner(state.board) is not None or EMPTY not in state.board:
+            return "Game over."
+        return "Your move."

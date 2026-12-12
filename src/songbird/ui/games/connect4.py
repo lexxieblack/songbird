@@ -62,7 +62,7 @@ class Connect4View(DesignerView):
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
 
-        engine = cast(Connect4Engine, services.games[snapshot.game.kind])
+        engine = cast(Connect4Engine, services.game.engine(snapshot.game.kind))
         state = services.game.state(snapshot.game)
         active = snapshot.game.status is GameStatus.ACTIVE
         outcome = result_text(snapshot)
@@ -70,7 +70,7 @@ class Connect4View(DesignerView):
         players = "\n".join(f"{'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>" for player in snapshot.players)
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
-        board = engine.public_text(state, status=False) if isinstance(state, Connect4State) else engine.public_text(state)
+        board = engine.public_text(state) if isinstance(state, Connect4State) else "The board could not be loaded."
         turn_user = (
             next((player.user_id for player in snapshot.players if player.seat == state.turn), None)
             if isinstance(state, Connect4State) and active

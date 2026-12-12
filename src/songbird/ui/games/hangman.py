@@ -61,7 +61,7 @@ class HangmanView(DesignerView):
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
 
-        engine = cast(HangmanEngine, services.games[snapshot.game.kind])
+        engine = cast(HangmanEngine, services.game.engine(snapshot.game.kind))
         state = services.game.state(snapshot.game)
         active = snapshot.game.status is GameStatus.ACTIVE
 

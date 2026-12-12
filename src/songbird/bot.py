@@ -65,7 +65,7 @@ class SongbirdBot(discord.Bot):
         # Store settings and services
         self.settings = settings
         self.services = services
-        validate_renderers(services.games, RENDERERS)
+        validate_renderers(services.game.kinds(), RENDERERS)
 
         # Initialise logger
         self.logger = logger.bind(component="bot")

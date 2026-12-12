@@ -1,12 +1,12 @@
 """Renderer registry. Kept in ui/ so the engine package stays Discord-free."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Protocol
 
 import discord
 
 from songbird.db.models.games.game import GameSnapshot
-from songbird.games.base import Engine, UnknownGame
+from songbird.games.base import UnknownGame
 from songbird.ui.games.battleship import build_view as build_battleship_view
 from songbird.ui.games.blackjack import build_view as build_blackjack_view
 from songbird.ui.games.connect4 import build_view as build_connect4_view
@@ -40,11 +40,11 @@ RENDERERS: dict[str, Renderer] = {
 }
 
 
-def validate_renderers(registry: Mapping[str, Engine], renderers: Mapping[str, Renderer]) -> None:
-    missing = sorted(set(registry) - set(renderers))
+def validate_renderers(kinds: Iterable[str], renderers: Mapping[str, Renderer]) -> None:
+    missing = sorted(set(kinds) - set(renderers))
     if missing:
         raise ValueError(f"games without a renderer: {', '.join(missing)}")
-    unknown = sorted(set(renderers) - set(registry))
+    unknown = sorted(set(renderers) - set(kinds))
     if unknown:
         raise ValueError(f"renderers for unknown games: {', '.join(unknown)}")
 

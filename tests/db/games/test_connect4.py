@@ -23,7 +23,7 @@ MOVES = [
 
 async def test_a_connect4_win_settles_the_pot_and_the_ratings(db: Database) -> None:
     harness = make_harness(db, registry={"connect4": Connect4Engine()})
-    lobby = await harness.game.create_lobby("connect4", 1, 1, 1000, 100)
+    lobby = await harness.game.create_lobby("connect4", 1, 1, 1000, stake=100)
     await harness.game.join(lobby.game.game_id, 2)
     started = await harness.game.start(lobby.game.game_id, 1)
 

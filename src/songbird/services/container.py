@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from songbird.db.session import Database
-from songbird.games.base import Engine
 from songbird.games.registry import build_registry, validate_registry
 from songbird.games.words import load_word_lists
 from songbird.services.blackwall import BlackwallService
@@ -59,7 +58,6 @@ class ServiceContainer:
     memory: MemoryService
     member_roles: MemberRolesService
     server_settings: ServerSettingsService
-    games: dict[str, Engine]
     game: GameService
     wallet: WalletService
     leaderboard: LeaderboardService
@@ -149,7 +147,6 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         memory=memory,
         member_roles=member_roles,
         server_settings=server_settings,
-        games=registry,
         game=game,
         wallet=wallet,
         leaderboard=leaderboard,

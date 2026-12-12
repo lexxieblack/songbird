@@ -22,7 +22,7 @@ async def start_solo(
     message_id: int | None,
 ) -> GameSnapshot:
     """Start a free solo game and point it at the message it will live on."""
-    lobby = await services.game.create_lobby(kind, user_id, guild_id, channel_id, 0)
+    lobby = await services.game.create_lobby(kind, user_id, guild_id, channel_id, stake=0)
     try:
         snapshot = await services.game.start(lobby.game.game_id, user_id)
     except Exception:

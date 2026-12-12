@@ -7,7 +7,7 @@ through :class:`GameContext`.
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -123,66 +123,34 @@ class GameMeta(BaseModel):
     requires_bet: bool = False
     # A free versus table still asks for a number (Deathroll's opening ceiling).
     start_default: int = Field(default=0, ge=0)
+    start_min: int = Field(default=2, ge=0)
     ttl_minutes: int | None = Field(default=None, ge=1)
-    phase: int = Field(default=1, ge=1)
+
+    @property
+    def stakes_money(self) -> bool:
+        """True when the table moves eddies rather than a free-play number."""
+        return self.wagering or self.house
 
 
 class GameContext(BaseModel):
     """Data that only exists at call time, never static configuration."""
 
-    guilds: tuple[tuple[int, str, int], ...] = ()
     # Injected at start so a game with a placement window never reads the clock itself.
     now: datetime | None = None
 
 
 class Finish(BaseModel):
     seats: dict[int, str]
-    payouts: dict[int, int]
+    # None means "derive from outcomes and each player's actual stake".
+    payouts: dict[int, int] | None = None
     reason: str
 
 
-@runtime_checkable
-class Engine(Protocol):
-    meta: GameMeta
-    state_model: type[BaseModel]
-    schema_version: int
-
-    def initial(
-        self,
-        players: list[int],
-        *,
-        seed: str,
-        bet: int,
-        context: GameContext | None = None,
-    ) -> BaseModel: ...
-
-    def act(
-        self,
-        state: BaseModel,
-        seat: int,
-        action: str,
-        *,
-        context: GameContext | None = None,
-    ) -> BaseModel: ...
-
-    def finish(self, state: BaseModel) -> Finish | None: ...
-
-    def extra_stake(self, state: BaseModel, action: str) -> int: ...
-
-    def migrate(self, raw: dict[str, Any], from_version: int) -> dict[str, Any]: ...
-
-    def public_text(self, state: BaseModel) -> str: ...
-
-    def private_text(self, state: BaseModel, seat: int) -> str | None: ...
-
-    def legal_actions(self, state: BaseModel, seat: int) -> list[str]: ...
-
-
-class BaseEngine:
-    """Defaults every engine inherits; override only what the game needs."""
+class BaseEngine[StateT: BaseModel]:
+    """The single engine contract; override only what the game needs."""
 
     meta: GameMeta
-    state_model: type[BaseModel]
+    state_model: type[StateT]
     schema_version: int = 1
 
     def initial(
@@ -191,24 +159,25 @@ class BaseEngine:
         *,
         seed: str,
         bet: int,
+        start: int | None = None,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> StateT:
         raise NotImplementedError
 
     def act(
         self,
-        state: BaseModel,
+        state: StateT,
         seat: int,
         action: str,
         *,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> StateT:
         raise NotImplementedError
 
-    def finish(self, state: BaseModel) -> Finish | None:
+    def finish(self, state: StateT) -> Finish | None:
         raise NotImplementedError
 
-    def extra_stake(self, state: BaseModel, action: str) -> int:
+    def extra_stake(self, state: StateT, action: str) -> int:
         """Escrow the amount an action adds to the player's stake before it lands."""
         del state, action
         return 0
@@ -217,16 +186,20 @@ class BaseEngine:
         del from_version
         return raw
 
-    def public_text(self, state: BaseModel) -> str:
+    def public_text(self, state: StateT) -> str:
         raise NotImplementedError
 
-    def private_text(self, state: BaseModel, seat: int) -> str | None:
+    def private_text(self, state: StateT, seat: int) -> str | None:
         del state, seat
         return None
 
-    def legal_actions(self, state: BaseModel, seat: int) -> list[str]:
+    def legal_actions(self, state: StateT, seat: int) -> list[str]:
         del state, seat
         return []
+
+
+# The heterogeneous handle for the registry and services. One contract, not two.
+Engine = BaseEngine[Any]
 
 
 def versus_payouts(seats: dict[int, str], stakes: dict[int, int]) -> dict[int, int]:

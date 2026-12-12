@@ -13,7 +13,7 @@ pytestmark = pytest.mark.db
 
 async def test_an_expired_lobby_refunds_the_host_once(db: Database) -> None:
     harness = make_harness(db)
-    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, 100)
+    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, stake=100)
     assert (await harness.wallet.get(1)).balance == 400
 
     expired = await harness.game.expire_due(datetime.now(UTC) + timedelta(hours=1))

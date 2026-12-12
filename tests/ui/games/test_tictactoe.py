@@ -11,14 +11,23 @@ from discord.ui import ActionRow, Button
 
 from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus, Outcome
 from songbird.games.base import NotPlaying
-from songbird.games.tictactoe import CELLS, CROSS, EMPTY, MARKS, NOUGHT, TicTacToeEngine, TicTacToeState
+from songbird.games.tictactoe import (
+    CELLS,
+    CROSS,
+    EMPTY,
+    MARKS,
+    NOUGHT,
+    SoloTicTacToeEngine,
+    TicTacToeEngine,
+    TicTacToeState,
+)
 from songbird.ui.games.tictactoe import TicTacToeView
 from tests.ui.fakes import FakeInteraction, as_interaction, container_of
 
 pytestmark = pytest.mark.discord
 
 VERSUS = TicTacToeEngine()
-SOLO = TicTacToeEngine(solo=True)
+SOLO = SoloTicTacToeEngine()
 
 
 def _state(**filled: int) -> TicTacToeState:
@@ -74,8 +83,8 @@ def _snapshot(
 def _services(state: TicTacToeState, snapshot: GameSnapshot) -> Any:
     engine = SOLO if snapshot.game.kind == "tictactoe_solo" else VERSUS
     return SimpleNamespace(
-        games={snapshot.game.kind: engine},
         game=SimpleNamespace(
+            engine=lambda kind: SOLO if kind == "tictactoe_solo" else VERSUS,
             meta=lambda _kind: engine.meta,
             state=lambda _game: state,
             play=AsyncMock(return_value=snapshot),
@@ -197,7 +206,7 @@ async def test_play_again_starts_a_fresh_solo_game_on_the_same_message() -> None
     interaction = FakeInteraction(user_id=7)
     await _button(view, "again").callback(as_interaction(interaction))
 
-    services.game.create_lobby.assert_awaited_once_with("tictactoe_solo", 7, 1, 1000, 0)
+    services.game.create_lobby.assert_awaited_once_with("tictactoe_solo", 7, 1, 1000, stake=0)
     services.game.start.assert_awaited_once_with(snapshot.game.game_id, 7)
     services.game.attach_board.assert_awaited_once_with(snapshot.game.game_id, 1000, 100)
     assert isinstance(interaction.edit_original[0]["view"], TicTacToeView)

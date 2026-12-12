@@ -14,11 +14,12 @@ pytestmark = pytest.mark.db
 
 async def test_a_battleship_win_settles_the_pot_and_the_ratings(db: Database) -> None:
     harness = make_harness(db, registry={"battleship": BattleshipEngine()})
-    lobby = await harness.game.create_lobby("battleship", 1, 1, 1000, 100)
+    lobby = await harness.game.create_lobby("battleship", 1, 1, 1000, stake=100)
     await harness.game.join(lobby.game.game_id, 2)
     started = await harness.game.start(lobby.game.game_id, 1)
 
-    awaiting = await harness.game.play(started.game.game_id, 1, "auto")
+    awaiting = await harness.game.play(started.game.game_id, 1, "confirm")
+    awaiting = await harness.game.play(started.game.game_id, 2, "confirm")
     state = harness.game.state(awaiting.game)
     assert isinstance(state, BattleshipState)
 

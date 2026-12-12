@@ -35,7 +35,7 @@ async def test_restore_registers_the_canonical_board_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = make_harness(db)
-    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, 0)
+    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, stake=0)
     await harness.game.attach_board(lobby.game.game_id, 1000, 555)
 
     bot = make_fake_bot(settings)
@@ -58,7 +58,7 @@ async def test_restore_registers_every_dm_board(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = make_harness(db)
-    lobby = await harness.game.create_lobby("dummy", 1, None, None, 0, invitee_id=2)
+    lobby = await harness.game.create_lobby("dummy", 1, None, None, stake=0, invitee_id=2)
     await harness.game.attach_seat_board(lobby.game.game_id, 0, 2000, 556)
     await harness.game.attach_seat_board(lobby.game.game_id, 1, 2001, 557)
 
@@ -80,7 +80,7 @@ async def test_a_game_without_a_renderer_is_skipped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness: GamesHarness = make_harness(db)
-    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, 0)
+    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, stake=0)
     await harness.game.attach_board(lobby.game.game_id, 1000, 558)
 
     bot = make_fake_bot(settings)

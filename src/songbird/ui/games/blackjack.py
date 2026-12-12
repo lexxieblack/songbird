@@ -273,7 +273,7 @@ class BetView(DesignerView):
 
     async def _deal_now(self, interaction: Interaction, amount: int) -> None:
         try:
-            snapshot = await self.services.game.create_lobby("blackjack", self.user_id, self.guild_id, None, amount)
+            snapshot = await self.services.game.create_lobby("blackjack", self.user_id, self.guild_id, None, stake=amount)
         except GameError as error:
             await interaction.followup.send(str(error), ephemeral=True)
             await self._redraw(interaction)
@@ -363,7 +363,7 @@ class BlackjackView(DesignerView):
         self.reveal = reveal or (_settled(self.state) if isinstance(self.state, BlackjackState) else _Reveal(0, 0))
         self._busy = False
 
-        engine = cast(BlackjackEngine, services.games[snapshot.game.kind])
+        engine = cast(BlackjackEngine, services.game.engine(snapshot.game.kind))
         state = self.state
         active = snapshot.game.status is GameStatus.ACTIVE and isinstance(state, BlackjackState) and not dealing
         if isinstance(state, BlackjackState):
@@ -385,7 +385,7 @@ class BlackjackView(DesignerView):
         if finish is not None and isinstance(state, BlackjackState):
             headline = engine.result_text(state) or "Hand finished."
             outcome = finish.seats.get(0)
-            payout = finish.payouts.get(0, 0)
+            payout = (finish.payouts or {}).get(0, 0)
             if outcome == "win":
                 result = f"**👑 {headline} +{max(payout - stake, 0):,} eddies.**"
                 color = Color.green()

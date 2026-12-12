@@ -1,7 +1,5 @@
 """Connect 4 rules: gravity, wins on every axis, draws, and rejections."""
 
-from typing import cast
-
 import pytest
 
 from songbird.games.base import InvalidMove, NotYourTurn
@@ -66,12 +64,12 @@ def board(**cells: int) -> list[int]:
     return layout
 
 
-def state_with(layout: list[int], turn: int = 0, *, bet: int = 0, winner: int | None = None) -> Connect4State:
-    return Connect4State(board=layout, turn=turn, winner=winner, seed="seed", bet=bet)
+def state_with(layout: list[int], turn: int = 0, *, winner: int | None = None) -> Connect4State:
+    return Connect4State(board=layout, turn=turn, winner=winner, seed="seed")
 
 
 def drop(layout: list[int], column: int, seat: int = 0) -> Connect4State:
-    return cast(Connect4State, Connect4Engine().act(state_with(layout, turn=seat), seat, f"drop:{column}"))
+    return Connect4Engine().act(state_with(layout, turn=seat), seat, f"drop:{column}")
 
 
 def test_initial_is_an_empty_board_with_red_to_move() -> None:
@@ -154,7 +152,7 @@ def test_a_full_board_with_no_line_is_a_draw() -> None:
 
     assert finish is not None
     assert finish.seats == {0: "draw", 1: "draw"}
-    assert finish.payouts == {0: 0, 1: 0}
+    assert finish.payouts is None
 
 
 def test_a_win_pays_the_whole_pot_once() -> None:
@@ -165,25 +163,7 @@ def test_a_win_pays_the_whole_pot_once() -> None:
 
     assert finish is not None
     assert finish.seats == {0: "win", 1: "loss"}
-    assert finish.payouts == {0: 0}
-
-
-def test_a_wagered_win_takes_the_opponents_stake() -> None:
-    layout = board(r5c0=2, r5c1=1, r5c2=1, r5c3=1)
-
-    state = drop(layout, 4, seat=0)
-    state = state.model_copy(update={"bet": 100})
-    finish = ENGINE.finish(state)
-
-    assert finish is not None
-    assert finish.payouts == {0: 200}
-
-
-def test_a_wagered_draw_refunds_each_stake() -> None:
-    finish = ENGINE.finish(state_with(DRAW_BOARD, bet=100))
-
-    assert finish is not None
-    assert finish.payouts == {0: 100, 1: 100}
+    assert finish.payouts is None
 
 
 def test_an_empty_column_is_legal_and_a_full_one_is_not() -> None:
@@ -229,18 +209,18 @@ def test_legal_actions_follow_the_turn_and_stop_after_a_win() -> None:
     assert ENGINE.legal_actions(won, 1) == []
 
 
-def test_public_text_shows_the_grid_and_the_turn() -> None:
+def test_public_text_shows_only_the_grid() -> None:
     text = ENGINE.public_text(state_with(board(r5c0=1, r5c1=2)))
 
     assert text.count("⚪") == CELLS - 2
     assert "🔴🟡" in text
-    assert "🔴 to move." in text
+    assert "to move" not in text
 
 
-def test_public_text_announces_the_winner() -> None:
+def test_public_text_never_announces_the_winner() -> None:
     text = ENGINE.public_text(state_with(board(r5c0=2), winner=1))
 
-    assert "🟡 wins." in text
+    assert "wins" not in text
 
 
 def test_state_round_trips_through_json() -> None:

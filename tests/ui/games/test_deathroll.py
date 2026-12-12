@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus
+from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus, Outcome
 from songbird.games.base import NotYourTurn
 from songbird.games.deathroll import DeathrollEngine, DeathrollState, Roll
 from songbird.ui.games.deathroll import DeathrollView
@@ -20,8 +20,8 @@ ENGINE = DeathrollEngine()
 FREE = DeathrollEngine(free=True)
 
 
-def _state(*, bet: int = 100, ceiling: int = 100) -> DeathrollState:
-    return DeathrollState(bet=bet, last_roll=ceiling, seed="seed")
+def _state(*, ceiling: int = 100) -> DeathrollState:
+    return DeathrollState(last_roll=ceiling, seed="seed")
 
 
 def _snapshot(
@@ -43,7 +43,7 @@ def _snapshot(
         capacity=2,
         bet=bet,
         status=status,
-        state=(state or _state(bet=bet)).model_dump(mode="json"),
+        state=(state or _state(ceiling=bet or 100)).model_dump(mode="json"),
         state_version=1,
         schema_version=1,
         created_at=now,
@@ -68,8 +68,8 @@ def _snapshot(
 def _services(state: DeathrollState, snapshot: GameSnapshot) -> Any:
     engine = FREE if snapshot.game.kind == "deathroll_free" else ENGINE
     return SimpleNamespace(
-        games={snapshot.game.kind: engine},
         game=SimpleNamespace(
+            engine=lambda _kind: engine,
             meta=lambda _kind: engine.meta,
             state=lambda _game: state,
             play=AsyncMock(return_value=snapshot),
@@ -99,7 +99,6 @@ async def test_the_board_has_one_roll_and_one_resign_button() -> None:
 
 async def test_a_finished_game_disables_both_buttons_and_names_the_loser() -> None:
     state = DeathrollState(
-        bet=100,
         last_roll=100,
         turn=0,
         roll_count=2,
@@ -107,11 +106,13 @@ async def test_a_finished_game_disables_both_buttons_and_names_the_loser() -> No
         seed="seed",
     )
     snapshot = _snapshot(state, status=GameStatus.FINISHED)
+    snapshot.players[0].outcome = Outcome.WIN
+    snapshot.players[1].outcome = Outcome.LOSS
     view, _ = _board(snapshot, state)
 
     assert button_in(view, "Roll").disabled is True
     assert button_in(view, "Resign").disabled is True
-    assert any("**🏳️ <@9> rolled a 1.**\n**👑 <@7> wins · 200 eddies.**" in text for text in _texts(view))
+    assert any("**🏳️ <@9> loses.**\n**👑 <@7> wins.**" in text for text in _texts(view))
 
 
 async def test_the_board_names_the_seat_on_turn_and_the_range() -> None:
@@ -127,7 +128,7 @@ async def test_the_board_names_the_seat_on_turn_and_the_range() -> None:
 
 
 async def test_a_free_board_says_free_table() -> None:
-    state = _state(bet=0, ceiling=1_000_000)
+    state = _state(ceiling=1_000_000)
     snapshot = _snapshot(state, kind="deathroll_free", bet=0)
     view, _ = _board(snapshot, state)
 

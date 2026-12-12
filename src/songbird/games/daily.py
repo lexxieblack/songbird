@@ -19,7 +19,10 @@ class Letter(StrEnum):
 
     @property
     def emoji(self) -> str:
-        return {Letter.GREY: "⬜", Letter.YELLOW: "🟨", Letter.GREEN: "🟩"}[self]
+        return _EMOJI[self]
+
+
+_EMOJI: dict[Letter, str] = {Letter.GREY: "⬜", Letter.YELLOW: "🟨", Letter.GREEN: "🟩"}
 
 
 def select_answer(day: date, answers: Sequence[str]) -> str:

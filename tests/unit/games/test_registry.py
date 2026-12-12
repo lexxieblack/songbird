@@ -3,8 +3,8 @@
 import pytest
 from tests.support.games import DummyEngine, make_games_settings
 
-from songbird.games.base import GameMeta, UnknownGame
-from songbird.games.registry import all_enabled, enabled, meta, validate_registry
+from songbird.games.base import GameMeta
+from songbird.games.registry import validate_registry
 
 
 def test_build_registry_contains_the_shipped_games() -> None:
@@ -42,17 +42,3 @@ def test_validate_registry_rejects_a_key_that_disagrees_with_meta() -> None:
 def test_game_meta_rejects_an_empty_name() -> None:
     with pytest.raises(ValueError):
         GameMeta(kind="dummy", name="", emoji="🧪")
-
-
-def test_enabled_and_all_enabled_respect_the_kill_list() -> None:
-    registry = {"dummy": DummyEngine()}
-
-    assert enabled(registry, [], "dummy") is True
-    assert enabled(registry, ["dummy"], "dummy") is False
-    assert [game.kind for game in all_enabled(registry, [])] == ["dummy"]
-    assert all_enabled(registry, ["dummy"]) == []
-
-
-def test_meta_raises_for_an_unknown_kind() -> None:
-    with pytest.raises(UnknownGame):
-        meta({}, "nope")

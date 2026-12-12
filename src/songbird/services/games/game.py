@@ -3,7 +3,7 @@
 import secrets
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -34,8 +34,8 @@ from songbird.games.base import (
     UnknownGame,
     WagerCapExceeded,
     forfeit_finish,
+    versus_payouts,
 )
-from songbird.games.registry import all_enabled
 from songbird.services.games.leaderboard import LeaderboardService
 from songbird.services.games.wallet import WalletService
 from songbird.utils.logging import get_logger
@@ -53,20 +53,30 @@ class GameService:
     ) -> None:
         self.db = db
         self.settings = settings
-        self.registry = registry
+        self._registry = registry
         self.wallet = wallet
         self.leaderboard = leaderboard
         self.logger = logger or get_logger(__name__)
 
-    def meta(self, kind: str) -> GameMeta:
-        engine = self.registry.get(kind)
+    def engine(self, kind: str) -> Engine:
+        engine = self._registry.get(kind)
         if engine is None:
             raise UnknownGame
-        return engine.meta
+        return engine
+
+    def kinds(self) -> list[str]:
+        return sorted(self._registry)
+
+    def enabled(self, kind: str) -> bool:
+        return kind in self._registry and kind not in set(self.settings.disabled_games)
+
+    def meta(self, kind: str) -> GameMeta:
+        return self.engine(kind).meta
 
     def enabled_metas(self) -> list[GameMeta]:
         """Every game a player can actually start, in stable order."""
-        return all_enabled(self.registry, self.settings.disabled_games)
+        disabled = set(self.settings.disabled_games)
+        return [engine.meta for kind, engine in sorted(self._registry.items()) if kind not in disabled]
 
     async def guild_settings(self, guild_id: int) -> GuildGamesSettings:
         async with self.db.session() as repos:
@@ -85,18 +95,26 @@ class GameService:
         host_id: int,
         guild_id: int | None,
         channel_id: int | None,
-        bet: int,
+        *,
+        stake: int = 0,
+        start: int | None = None,
         invitee_id: int | None = None,
     ) -> GameSnapshot:
         engine = self._engine(kind)
+        money = engine.meta.stakes_money
         if not self.settings.enabled:
             raise GameDisabled("Games are currently disabled.")
-        if kind in self.settings.disabled_games:
+        if not self.enabled(kind):
             raise GameDisabled
         if invitee_id == host_id:
             raise InvalidMove("You cannot challenge yourself.")
         if guild_id is None and not engine.meta.dm:
             raise InvalidMove("That game cannot be played in direct messages.")
+        if money and start is not None:
+            raise InvalidBet("That game does not take a starting number.")
+        if not money and start is not None and start < engine.meta.start_min:
+            raise InvalidBet(f"The starting number must be at least {engine.meta.start_min}.")
+        number = stake if money else (start if start is not None else engine.meta.start_default)
 
         async with self.db.session() as repos:
             await self._require_guild_enabled(repos, guild_id)
@@ -109,11 +127,10 @@ class GameService:
             if guild_id is not None:
                 await repos.guilds.mark_joined(guild_id)
 
-            money = self._bets_money(engine)
             wallet = await self.wallet.get_within(repos, host_id)
             if money:
-                self._validate_bet(engine, bet)
-                self._require_wager_cap(bet, wallet.balance)
+                self._validate_bet(engine, number)
+                self._require_wager_cap(number, wallet.balance)
 
             expires_at = self._now() + timedelta(minutes=self.settings.lobby_ttl_minutes)
             game = await repos.games.create(
@@ -123,13 +140,13 @@ class GameService:
                 host_id=host_id,
                 invitee_id=invitee_id,
                 capacity=engine.meta.players,
-                bet=bet,
+                bet=number,
                 expires_at=expires_at,
                 schema_version=engine.schema_version,
             )
-            await repos.games.add_player(game.game_id, host_id, seat=0, stake=bet if money else 0)
-            if money and bet:
-                await self.wallet.escrow_within(repos, host_id, bet, game.game_id)
+            await repos.games.add_player(game.game_id, host_id, seat=0, stake=number if money else 0)
+            if money and number:
+                await self.wallet.escrow_within(repos, host_id, number, game.game_id)
             return await repos.games.snapshot(game)
 
     async def join(self, game_id: UUID, user_id: int) -> GameSnapshot:
@@ -254,7 +271,8 @@ class GameService:
             state = engine.initial(
                 [player.user_id for player in players],
                 seed=secrets.token_hex(16),
-                bet=game.bet,
+                bet=game.bet if money else 0,
+                start=game.bet if not money else None,
                 context=GameContext(now=self._now()),
             )
             finish = engine.finish(state)
@@ -311,7 +329,7 @@ class GameService:
                 return await repos.games.snapshot(expired)
 
             extra = engine.extra_stake(state, action)
-            new_state = engine.act(state, player.seat, action, context=context)
+            new_state = engine.act(state, player.seat, action, context=context or GameContext(now=self._now()))
             if extra:
                 # The escrow and the state write share a transaction, so a failed
                 # double leaves both the balance and the hand untouched.
@@ -471,9 +489,11 @@ class GameService:
         engine: Engine,
         players: list[GamePlayer],
         outcomes: dict[int, str],
-        payouts: dict[int, int],
+        payouts: dict[int, int] | None,
         reason: str,
     ) -> None:
+        if payouts is None:
+            payouts = versus_payouts(outcomes, {player.seat: player.stake for player in players})
         await repos.games.set_outcomes(game.game_id, outcomes)
         ratings = await self.leaderboard.settle_within(
             repos,
@@ -505,13 +525,10 @@ class GameService:
         while version < engine.schema_version:
             raw = engine.migrate(raw, version)
             version += 1
-        return engine.state_model.model_validate(raw)
+        return cast(BaseModel, engine.state_model.model_validate(raw))
 
     def _engine(self, kind: str) -> Engine:
-        engine = self.registry.get(kind)
-        if engine is None:
-            raise UnknownGame
-        return engine
+        return self.engine(kind)
 
     async def _require_guild_enabled(self, repos: Repositories, guild_id: int | None) -> None:
         if guild_id is None:
@@ -523,7 +540,7 @@ class GameService:
     @staticmethod
     def _bets_money(engine: Engine) -> bool:
         """A free versus table stores a game number in ``bet``; it never touches wallets."""
-        return engine.meta.wagering or engine.meta.house
+        return engine.meta.stakes_money
 
     def _validate_bet(self, engine: Engine, bet: int) -> None:
         if bet < 0:
@@ -532,7 +549,7 @@ class GameService:
             if engine.meta.requires_bet:
                 raise InvalidBet(f"The minimum bet is {engine.meta.min_bet} eddies.")
             return
-        if not (engine.meta.wagering or engine.meta.house):
+        if not engine.meta.stakes_money:
             raise InvalidBet("That game does not take bets.")
         if bet < engine.meta.min_bet:
             raise InvalidBet(f"The minimum bet is {engine.meta.min_bet} eddies.")

@@ -44,7 +44,7 @@ async def test_claim_is_once_per_day(db: Database) -> None:
 
 async def test_escrow_refuses_to_overdraw_and_refund_restores(db: Database) -> None:
     harness = make_harness(db)
-    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, 0)
+    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, stake=0)
 
     with pytest.raises(InsufficientFunds):
         await harness.wallet.escrow(1, 600, lobby.game.game_id)
@@ -59,7 +59,7 @@ async def test_escrow_refuses_to_overdraw_and_refund_restores(db: Database) -> N
 
 async def test_settlement_counts_only_winnings_as_earned(db: Database) -> None:
     harness = make_harness(db)
-    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, 0)
+    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, stake=0)
     await harness.wallet.escrow(1, 100, lobby.game.game_id)
 
     wallet = await harness.wallet.settle(1, lobby.game.game_id, gross=200, stake=100)
@@ -71,7 +71,7 @@ async def test_settlement_counts_only_winnings_as_earned(db: Database) -> None:
 
 async def test_a_zero_payout_leaves_the_wallet_untouched(db: Database) -> None:
     harness = make_harness(db)
-    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, 0)
+    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, stake=0)
     await harness.wallet.escrow(1, 100, lobby.game.game_id)
 
     wallet = await harness.wallet.settle(1, lobby.game.game_id, gross=0, stake=100)

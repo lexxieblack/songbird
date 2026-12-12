@@ -88,8 +88,8 @@ def _snapshot(state: BlackjackState, *, status: GameStatus = GameStatus.ACTIVE, 
 
 def _services(state: BlackjackState, snapshot: GameSnapshot, *, balance: int = 500) -> Any:
     return SimpleNamespace(
-        games={"blackjack": ENGINE},
         game=SimpleNamespace(
+            engine=lambda _kind: ENGINE,
             meta=lambda _kind: ENGINE.meta,
             state=lambda _game: state,
             play=AsyncMock(return_value=snapshot),
@@ -187,7 +187,7 @@ async def test_dealing_creates_starts_and_edits_the_same_message() -> None:
     with patch("songbird.ui.games.blackjack.sleep", new_callable=AsyncMock):
         await button_in(view, "Deal").callback(as_interaction(interaction))
 
-    services.game.create_lobby.assert_awaited_once_with("blackjack", 7, 1, None, 10)
+    services.game.create_lobby.assert_awaited_once_with("blackjack", 7, 1, None, stake=10)
     services.game.start.assert_awaited_once_with(snapshot.game.game_id, 7)
     views = [call["view"] for call in interaction.edit_original]
     assert len(views) == 5

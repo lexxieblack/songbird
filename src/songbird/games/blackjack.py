@@ -14,7 +14,6 @@ from songbird.games.base import BaseEngine, Finish, GameContext, GameMeta, Inval
 _RANKS: Final = ("A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K")
 _SUITS: Final = ("S", "H", "D", "C")
 _DECKS: Final = 6
-_RESHUFFLE_AT: Final = 30
 
 _SUIT_SYMBOLS: Final = {"S": ":spades:", "H": ":hearts:", "D": ":diamonds:", "C": ":clubs:"}
 _HOLE: Final = ":flower_playing_cards:"
@@ -35,8 +34,8 @@ class BlackjackState(BaseModel):
     seed: str = ""
 
 
-def value(hand: list[str]) -> int:
-    """The best total at or under 21; aces count 11 until that would bust."""
+def _total(hand: list[str]) -> tuple[int, int]:
+    """Return the best total at or under 21 and how many aces still count as 11."""
     total = 0
     aces = 0
     for card in hand:
@@ -51,25 +50,17 @@ def value(hand: list[str]) -> int:
     while total > 21 and aces:
         total -= 10
         aces -= 1
-    return total
+    return total, aces
+
+
+def value(hand: list[str]) -> int:
+    """The best total at or under 21; aces count 11 until that would bust."""
+    return _total(hand)[0]
 
 
 def is_soft(hand: list[str]) -> bool:
     """True while an ace still counts as 11, so the hand cannot bust on one card."""
-    total = 0
-    aces = 0
-    for card in hand:
-        rank = card[:-1]
-        if rank == "A":
-            aces += 1
-            total += 11
-        elif rank in {"J", "Q", "K"}:
-            total += 10
-        else:
-            total += int(rank)
-    while total > 21 and aces:
-        total -= 10
-        aces -= 1
+    total, aces = _total(hand)
     return aces > 0 and total <= 21
 
 
@@ -88,12 +79,9 @@ def _natural(hand: list[str]) -> bool:
 
 
 def _draw(state: BlackjackState) -> tuple[BlackjackState, str]:
-    shoe = state.shoe
-    index = state.shoe_index
-    if len(shoe) - index < _RESHUFFLE_AT:
-        shoe, index = _shoe(state.seed), 0
-    card = shoe[index]
-    return state.model_copy(update={"shoe": shoe, "shoe_index": index + 1}), card
+    # The shoe is rebuilt for this hand, so it never runs low during play.
+    card = state.shoe[state.shoe_index]
+    return state.model_copy(update={"shoe_index": state.shoe_index + 1}), card
 
 
 def _deal(state: BlackjackState, hand: str) -> BlackjackState:
@@ -102,7 +90,7 @@ def _deal(state: BlackjackState, hand: str) -> BlackjackState:
     return state.model_copy(update={hand: cards})
 
 
-class BlackjackEngine(BaseEngine):
+class BlackjackEngine(BaseEngine[BlackjackState]):
     meta = GameMeta(
         kind="blackjack",
         name="Blackjack",
@@ -114,9 +102,8 @@ class BlackjackEngine(BaseEngine):
         dm=True,
         min_bet=10,
         ttl_minutes=10,
-        phase=1,
     )
-    state_model: type[BaseModel] = BlackjackState
+    state_model = BlackjackState
     schema_version = 1
 
     def initial(
@@ -125,9 +112,10 @@ class BlackjackEngine(BaseEngine):
         *,
         seed: str,
         bet: int,
+        start: int | None = None,
         context: GameContext | None = None,
-    ) -> BaseModel:
-        del context
+    ) -> BlackjackState:
+        del start, context
         if len(players) != 1:
             raise InvalidMove("Blackjack is a single-player game.")
         if bet <= 0:
@@ -145,15 +133,13 @@ class BlackjackEngine(BaseEngine):
 
     def act(
         self,
-        state: BaseModel,
+        state: BlackjackState,
         seat: int,
         action: str,
         *,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> BlackjackState:
         del context
-        if not isinstance(state, BlackjackState):
-            raise InvalidMove("Wrong state for Blackjack.")
         if seat != 0:
             raise InvalidMove("Blackjack is a single-player game.")
         if state.phase != _PLAYER:
@@ -177,9 +163,7 @@ class BlackjackEngine(BaseEngine):
 
         raise InvalidMove("Choose hit, stand, or double.")
 
-    def finish(self, state: BaseModel) -> Finish | None:
-        if not isinstance(state, BlackjackState):
-            raise InvalidMove("Wrong state for Blackjack.")
+    def finish(self, state: BlackjackState) -> Finish | None:
         if state.phase != _DONE:
             return None
 
@@ -191,16 +175,13 @@ class BlackjackEngine(BaseEngine):
         }[outcome]
         return Finish(seats={0: outcome}, payouts={0: payout}, reason="bust" if value(state.player) > 21 else "complete")
 
-    def extra_stake(self, state: BaseModel, action: str) -> int:
+    def extra_stake(self, state: BlackjackState, action: str) -> int:
         """The double escrows one more stake before its card is dealt."""
-        if isinstance(state, BlackjackState) and action == "double":
+        if action == "double":
             return state.bet
         return 0
 
-    def public_text(self, state: BaseModel) -> str:
-        if not isinstance(state, BlackjackState):
-            raise InvalidMove("Wrong state for Blackjack.")
-
+    def public_text(self, state: BlackjackState) -> str:
         hidden = state.phase == _PLAYER
         dealer_cards = [_card(state.dealer[0])]
         dealer_cards.extend([_HOLE] if hidden else [_card(card) for card in state.dealer[1:]])
@@ -221,14 +202,14 @@ class BlackjackEngine(BaseEngine):
             lines.extend(["", "**Your move.**"])
         return "\n".join(lines)
 
-    def result_text(self, state: BaseModel) -> str | None:
+    def result_text(self, state: BlackjackState) -> str | None:
         """The finished hand's headline, so the renderer can make it prominent."""
-        if not isinstance(state, BlackjackState) or state.phase != _DONE:
+        if state.phase != _DONE:
             return None
         return self._result(state)[1]
 
-    def legal_actions(self, state: BaseModel, seat: int) -> list[str]:
-        if not isinstance(state, BlackjackState) or seat != 0 or state.phase != _PLAYER:
+    def legal_actions(self, state: BlackjackState, seat: int) -> list[str]:
+        if seat != 0 or state.phase != _PLAYER:
             return []
         actions = ["hit", "stand"]
         if len(state.player) == 2 and not state.doubled:

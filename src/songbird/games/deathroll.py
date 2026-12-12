@@ -1,7 +1,7 @@
 """Pure Deathroll: two players, a shrinking ceiling, and the first 1 loses.
 
 The seed fixes the whole roll sequence at ``initial``. One engine class serves
-the paid table (the wager is the ceiling) and the free table (fixed ceiling).
+the paid table (the wager is the ceiling) and the free table (an injected start).
 """
 
 import hashlib
@@ -17,7 +17,6 @@ from songbird.games.base import (
     InvalidMove,
     NotPlaying,
     NotYourTurn,
-    versus_payouts,
 )
 
 RECENT_LIMIT: Final = 10
@@ -31,8 +30,6 @@ class Roll(BaseModel):
 
 
 class DeathrollState(BaseModel):
-    # The payout contract only hands the engine a state, so the stake travels with it.
-    bet: int = Field(default=0, ge=0)
     last_roll: int = Field(ge=1)
     turn: int = Field(default=0, ge=0, le=1)
     # Monotonic, so trimming ``recent`` never rewinds the seed index.
@@ -41,9 +38,9 @@ class DeathrollState(BaseModel):
     seed: str = ""
 
 
-class DeathrollEngine(BaseEngine):
-    state_model: type[BaseModel] = DeathrollState
-    schema_version = 1
+class DeathrollEngine(BaseEngine[DeathrollState]):
+    state_model = DeathrollState
+    schema_version = 2
 
     def __init__(self, *, free: bool = False) -> None:
         self.free = free
@@ -58,7 +55,7 @@ class DeathrollEngine(BaseEngine):
             dm=True,
             requires_bet=not free,
             start_default=FREE_CEILING,
-            phase=2,
+            start_min=MIN_START,
         )
 
     def initial(
@@ -66,33 +63,32 @@ class DeathrollEngine(BaseEngine):
         players: list[int],
         *,
         seed: str,
-        bet: int,
+        bet: int = 0,
+        start: int | None = None,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> DeathrollState:
         del context
         if len(players) != 2:
             raise InvalidMove("Deathroll needs two players.")
 
         if self.free:
-            ceiling = FREE_CEILING if bet == 0 else bet
+            ceiling = start if start is not None else FREE_CEILING
             if ceiling < MIN_START:
                 raise InvalidMove(f"The starting ceiling must be at least {MIN_START}.")
             return DeathrollState(last_roll=ceiling, seed=seed)
         if bet < MIN_START:
             raise InvalidMove(f"Deathroll needs a wager of at least {MIN_START} eddies.")
-        return DeathrollState(bet=bet, last_roll=bet, seed=seed)
+        return DeathrollState(last_roll=bet, seed=seed)
 
     def act(
         self,
-        state: BaseModel,
+        state: DeathrollState,
         seat: int,
         action: str,
         *,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> DeathrollState:
         del context
-        if not isinstance(state, DeathrollState):
-            raise InvalidMove("Wrong state for Deathroll.")
         if seat not in (0, 1):
             raise NotPlaying
         if _finished(state):
@@ -109,24 +105,14 @@ class DeathrollEngine(BaseEngine):
             return state
         return state.model_copy(update={"last_roll": value, "turn": 1 - seat})
 
-    def finish(self, state: BaseModel) -> Finish | None:
-        if not isinstance(state, DeathrollState):
-            raise InvalidMove("Wrong state for Deathroll.")
+    def finish(self, state: DeathrollState) -> Finish | None:
         if not _finished(state):
             return None
 
         loser = state.recent[-1].seat
-        seats = {loser: "loss", 1 - loser: "win"}
-        return Finish(
-            seats=seats,
-            payouts=versus_payouts(seats, {0: state.bet, 1: state.bet}),
-            reason="complete",
-        )
+        return Finish(seats={loser: "loss", 1 - loser: "win"}, reason="complete")
 
-    def public_text(self, state: BaseModel) -> str:
-        if not isinstance(state, DeathrollState):
-            raise InvalidMove("Wrong state for Deathroll.")
-
+    def public_text(self, state: DeathrollState) -> str:
         if not state.recent:
             return f"**Range 1–{state.last_roll:,}**\nNo rolls yet."
 
@@ -134,8 +120,8 @@ class DeathrollEngine(BaseEngine):
         rolls = "\n".join(f"-# {roll.value:,}" for roll in state.recent)
         return f"**Range 1–{state.last_roll:,}**\nLast roll: **{last.value:,}** (seat {last.seat + 1})\n-# Rolls\n{rolls}"
 
-    def legal_actions(self, state: BaseModel, seat: int) -> list[str]:
-        if not isinstance(state, DeathrollState) or _finished(state):
+    def legal_actions(self, state: DeathrollState, seat: int) -> list[str]:
+        if _finished(state):
             return []
         return ["roll"] if seat == state.turn else []
 

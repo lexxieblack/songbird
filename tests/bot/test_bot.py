@@ -15,7 +15,7 @@ from songbird.games.blackjack import BlackjackEngine
 from songbird.games.connect4 import Connect4Engine
 from songbird.games.deathroll import DeathrollEngine
 from songbird.games.hangman import HangmanEngine
-from songbird.games.tictactoe import TicTacToeEngine
+from songbird.games.tictactoe import SoloTicTacToeEngine, TicTacToeEngine
 from songbird.services.container import ServiceContainer
 from tests.support.bot_settings import make_bot_settings
 
@@ -30,7 +30,7 @@ _GAMES = {
     "deathroll_free": DeathrollEngine(free=True),
     "hangman": HangmanEngine(["planet"]),
     "tictactoe": TicTacToeEngine(),
-    "tictactoe_solo": TicTacToeEngine(solo=True),
+    "tictactoe_solo": SoloTicTacToeEngine(),
 }
 
 
@@ -90,14 +90,14 @@ def test_constructor_passes_debug_guild(
 
     bot = SongbirdBot(
         debug_settings,
-        cast(ServiceContainer, SimpleNamespace(games=_GAMES)),
+        cast(ServiceContainer, SimpleNamespace(game=SimpleNamespace(kinds=lambda: sorted(_GAMES)))),
     )
 
     assert bot.debug_guilds == expected
 
 
 def test_constructor_stores_settings_and_services(settings: Settings) -> None:
-    services = cast(ServiceContainer, SimpleNamespace(games=_GAMES))
+    services = cast(ServiceContainer, SimpleNamespace(game=SimpleNamespace(kinds=lambda: sorted(_GAMES))))
 
     bot = SongbirdBot(settings, services)
 

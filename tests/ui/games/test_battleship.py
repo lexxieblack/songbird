@@ -21,8 +21,10 @@ ENGINE = BattleshipEngine()
 
 
 def _state(*, placed: bool = True, due: bool = False) -> BattleshipState:
-    initial = cast(BattleshipState, ENGINE.initial([7, 9], seed="seed", bet=0))
-    state = cast(BattleshipState, ENGINE.act(initial, 0, "auto")) if placed else initial
+    state = ENGINE.initial([7, 9], seed="seed", bet=0)
+    if placed:
+        sides = [side.model_copy(update={"placed": True}) for side in state.sides]
+        state = state.model_copy(update={"sides": sides})
     if due:
         state = state.model_copy(update={"place_until": datetime.now(UTC) - timedelta(minutes=1)})
     return state
@@ -71,8 +73,8 @@ def _snapshot(
 
 def _services(state: BattleshipState, snapshot: GameSnapshot, *, play: Any = None) -> Any:
     return SimpleNamespace(
-        games={"battleship": ENGINE},
         game=SimpleNamespace(
+            engine=lambda _kind: ENGINE,
             meta=lambda _kind: ENGINE.meta,
             state=lambda _game: state,
             play=play or AsyncMock(return_value=snapshot),
@@ -90,7 +92,7 @@ def _board(
     row: int | None = None,
     play: Any = None,
 ) -> tuple[BattleshipView, Any]:
-    state = cast(BattleshipState, ENGINE.state_model.model_validate(snapshot.game.state))
+    state = ENGINE.state_model.model_validate(snapshot.game.state)
     services = _services(state, snapshot, play=play)
     return BattleshipView(snapshot, cast(Any, services), seat=seat, column=column, row=row), services
 
@@ -104,14 +106,14 @@ def _panel(
     notice: str | None = None,
     play: Any = None,
 ) -> tuple[FirePanelView, Any]:
-    state = cast(BattleshipState, ENGINE.state_model.model_validate(snapshot.game.state))
+    state = ENGINE.state_model.model_validate(snapshot.game.state)
     services = _services(state, snapshot, play=play)
     view = FirePanelView(snapshot, cast(Any, services), seat=seat, column=column, row=row, notice=notice)
     return view, services
 
 
 def _placement(snapshot: GameSnapshot, seat: int = 0) -> tuple[PlacementView, Any]:
-    state = cast(BattleshipState, ENGINE.state_model.model_validate(snapshot.game.state))
+    state = ENGINE.state_model.model_validate(snapshot.game.state)
     services = _services(state, snapshot)
     return PlacementView(snapshot, cast(Any, services), seat=seat), services
 
@@ -439,7 +441,7 @@ async def test_the_public_board_never_renders_a_private_fleet() -> None:
 
 async def test_a_dm_board_renders_the_players_target_grid() -> None:
     snapshot = _snapshot(_state(placed=True), dm=True)
-    state = cast(BattleshipState, ENGINE.state_model.model_validate(snapshot.game.state))
+    state = ENGINE.state_model.model_validate(snapshot.game.state)
     services = _services(state, snapshot)
     view = BattleshipView(snapshot, cast(Any, services), seat=1)
 
@@ -451,7 +453,7 @@ async def test_a_dm_board_renders_the_players_target_grid() -> None:
 
 async def test_each_seat_board_shows_its_own_target() -> None:
     """Restore rebuilds one board per seat; each sees only their own shots."""
-    state = cast(BattleshipState, ENGINE.act(_state(placed=True), 0, "fire:0"))
+    state = ENGINE.act(_state(placed=True), 0, "fire:0")
     snapshot = _snapshot(state, dm=True)
     services = cast(Any, _services(state, snapshot))
 

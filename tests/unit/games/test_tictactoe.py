@@ -1,14 +1,21 @@
 """Tic-Tac-Toe rules: every line, draws, rejections, and the solo bot."""
 
-from typing import cast
-
 import pytest
 
 from songbird.games.base import InvalidMove, NotYourTurn
-from songbird.games.tictactoe import CELLS, CROSS, EMPTY, MARKS, NOUGHT, TicTacToeEngine, TicTacToeState
+from songbird.games.tictactoe import (
+    CELLS,
+    CROSS,
+    EMPTY,
+    MARKS,
+    NOUGHT,
+    SoloTicTacToeEngine,
+    TicTacToeEngine,
+    TicTacToeState,
+)
 
 VERSUS = TicTacToeEngine()
-SOLO = TicTacToeEngine(solo=True)
+SOLO = SoloTicTacToeEngine()
 
 LINES = (
     (0, 1, 2),
@@ -24,12 +31,12 @@ LINES = (
 DRAW_BOARD = [1, 2, 1, 1, 2, 2, 2, 1, 1]
 
 
-def state_with(board: list[int], turn: int = 0, *, bet: int = 0, seed: str = "seed") -> TicTacToeState:
-    return TicTacToeState(board=board, turn=turn, bet=bet, seed=seed)
+def state_with(board: list[int], turn: int = 0, *, seed: str = "seed") -> TicTacToeState:
+    return TicTacToeState(board=board, turn=turn, seed=seed)
 
 
 def place(engine: TicTacToeEngine, state: TicTacToeState, cell: int, seat: int = 0) -> TicTacToeState:
-    return cast(TicTacToeState, engine.act(state, seat, f"place:{cell}"))
+    return engine.act(state, seat, f"place:{cell}")
 
 
 def test_initial_is_an_empty_board_with_cross_to_move() -> None:
@@ -63,7 +70,7 @@ def test_every_line_wins(line: tuple[int, int, int]) -> None:
 
     assert finish is not None
     assert finish.seats == {0: "win", 1: "loss"}
-    assert finish.payouts == {0: 0}
+    assert finish.payouts is None
 
 
 def test_a_full_board_with_no_line_is_a_draw() -> None:
@@ -71,23 +78,23 @@ def test_a_full_board_with_no_line_is_a_draw() -> None:
 
     assert finish is not None
     assert finish.seats == {0: "draw", 1: "draw"}
-    assert finish.payouts == {0: 0, 1: 0}
+    assert finish.payouts is None
 
 
 def test_a_wagered_win_takes_the_whole_pot() -> None:
     board = [CROSS, CROSS, EMPTY, NOUGHT, NOUGHT, EMPTY, EMPTY, EMPTY, EMPTY]
 
-    finish = VERSUS.finish(place(VERSUS, state_with(board, bet=100), 2))
+    finish = VERSUS.finish(place(VERSUS, state_with(board), 2))
 
     assert finish is not None
-    assert finish.payouts == {0: 200}
+    assert finish.payouts is None
 
 
 def test_a_wagered_draw_refunds_each_stake() -> None:
-    finish = VERSUS.finish(state_with(DRAW_BOARD, bet=100))
+    finish = VERSUS.finish(state_with(DRAW_BOARD))
 
     assert finish is not None
-    assert finish.payouts == {0: 100, 1: 100}
+    assert finish.payouts is None
 
 
 def test_legal_actions_follow_the_turn() -> None:
@@ -131,12 +138,12 @@ def test_a_move_on_a_full_board_is_rejected() -> None:
 
 def test_public_text_reports_the_state_of_play() -> None:
     assert VERSUS.public_text(state_with([EMPTY] * CELLS)) == f"{MARKS[CROSS]} to move."
-    assert "draw" in VERSUS.public_text(state_with(DRAW_BOARD))
+    assert VERSUS.public_text(state_with(DRAW_BOARD)) == "Game over."
     assert SOLO.public_text(state_with([EMPTY] * CELLS)) == "Your move."
 
 
 def test_solo_lets_the_human_open_and_answers_in_one_action() -> None:
-    state = cast(TicTacToeState, SOLO.initial([7], seed="seed", bet=0))
+    state = SOLO.initial([7], seed="seed", bet=0)
 
     assert state.turn == 0
     with pytest.raises(NotYourTurn):
@@ -159,7 +166,7 @@ def test_the_solo_bot_takes_a_win() -> None:
     finish = SOLO.finish(after)
     assert finish is not None
     assert finish.seats == {0: "loss"}
-    assert finish.payouts == {0: 0}
+    assert finish.payouts is None
 
 
 def test_the_solo_bot_blocks_a_threat() -> None:
@@ -185,6 +192,6 @@ def test_solo_finishes_cover_win_draw_and_loss() -> None:
     drawn = SOLO.finish(state_with(DRAW_BOARD))
     lost = SOLO.finish(state_with([NOUGHT, NOUGHT, NOUGHT, CROSS, CROSS, EMPTY, EMPTY, EMPTY, EMPTY]))
 
-    assert won is not None and won.seats == {0: "win"} and won.payouts == {0: 0}
-    assert drawn is not None and drawn.seats == {0: "draw"} and drawn.payouts == {0: 0}
-    assert lost is not None and lost.seats == {0: "loss"} and lost.payouts == {0: 0}
+    assert won is not None and won.seats == {0: "win"} and won.payouts is None
+    assert drawn is not None and drawn.seats == {0: "draw"} and drawn.payouts is None
+    assert lost is not None and lost.seats == {0: "loss"} and lost.payouts is None

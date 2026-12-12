@@ -14,7 +14,6 @@ from songbird.db.models.games.settings import GuildGamesSettings
 from songbird.db.models.games.wallet import GameWallet, LedgerEntry
 from songbird.games.base import GameError, LobbyClosed
 from songbird.games.daily import DAILY_EMOJI, DAILY_KIND, DAILY_NAME
-from songbird.games.registry import all_enabled, enabled
 from songbird.ui.games import render
 from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.help import HelpView, entries
@@ -41,7 +40,7 @@ class GamesCog(BaseCog):
 
     async def game_autocomplete(self, ctx: AutocompleteContext) -> list[discord.OptionChoice]:
         query = (ctx.value or "").strip().lower()
-        metas = all_enabled(self.services.games, self.settings.games.disabled_games)
+        metas = self.services.game.enabled_metas()
         options: list[discord.OptionChoice] = []
         if self.settings.games.enabled and (not query or query in DAILY_NAME.lower() or query in DAILY_KIND):
             options.append(discord.OptionChoice(name=f"{DAILY_EMOJI} {DAILY_NAME}", value=DAILY_KIND))
@@ -168,7 +167,7 @@ class GamesCog(BaseCog):
         await ctx.defer(ephemeral=True)
 
         target = user or ctx.author
-        metas = all_enabled(self.services.games, self.settings.games.disabled_games)
+        metas = self.services.game.enabled_metas()
         guild_id = ctx.guild.id if ctx.guild is not None else None
         lines: list[str] = []
         try:
@@ -225,8 +224,8 @@ class GamesCog(BaseCog):
             await ctx.followup.send(view=daily_view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
             return
 
-        metas = all_enabled(self.services.games, self.settings.games.disabled_games)
-        if not enabled(self.services.games, self.settings.games.disabled_games, game):
+        metas = self.services.game.enabled_metas()
+        if not self.services.game.enabled(game):
             await self.send_error(ctx, "That game is not available.")
             return
         meta = next(candidate for candidate in metas if candidate.kind == game)
@@ -259,7 +258,7 @@ class GamesCog(BaseCog):
         if user.bot:
             await self.send_error(ctx, "You cannot challenge a bot.")
             return
-        if not enabled(self.services.games, self.settings.games.disabled_games, game):
+        if not self.services.game.enabled(game):
             await self.send_error(ctx, "That game is not available.")
             return
         meta = self.services.game.meta(game)
@@ -286,7 +285,8 @@ class GamesCog(BaseCog):
                 ctx.author.id,
                 guild_id,
                 channel_id,
-                bet,
+                stake=bet if meta.stakes_money else 0,
+                start=None if meta.stakes_money else (bet or None),
                 invitee_id=user.id,
             )
         except GameError as error:
@@ -330,10 +330,11 @@ class GamesCog(BaseCog):
             return
         await check_cooldown(self._lobby_cooldown, ctx.author, self.bot)
 
-        if not enabled(self.services.games, self.settings.games.disabled_games, game):
+        if not self.services.game.enabled(game):
             await self.send_error(ctx, "That game is not available.")
             return
-        if self.services.game.meta(game).players < 2:
+        meta = self.services.game.meta(game)
+        if meta.players < 2:
             await self.send_error(ctx, "That game is single-player. Open it from the games hub.")
             return
 
@@ -349,7 +350,8 @@ class GamesCog(BaseCog):
                 ctx.author.id,
                 ctx.guild.id,
                 channel_id,
-                bet,
+                stake=bet if meta.stakes_money else 0,
+                start=None if meta.stakes_money else (bet or None),
             )
         except GameError as error:
             await self.send_error(ctx, str(error))
@@ -490,7 +492,7 @@ class GamesCog(BaseCog):
         return GamesHubView(
             wallet,
             ledger,
-            all_enabled(self.services.games, self.settings.games.disabled_games),
+            self.services.game.enabled_metas(),
             on_wallet=lambda interaction: self._show_wallet(interaction, user_id),
             on_claim=lambda interaction: self._claim_and_show(interaction, user_id),
             on_daily=lambda interaction: self._start_daily(interaction, user_id),
@@ -581,7 +583,7 @@ class GamesCog(BaseCog):
             )
             return
 
-        if meta.wagering or meta.house:
+        if meta.stakes_money:
             label = "Wager"
             placeholder = "Wager in eddies, or 0 for a free match"
             default = meta.min_bet if meta.requires_bet else 0
@@ -589,8 +591,8 @@ class GamesCog(BaseCog):
         else:
             label = "Starting ceiling"
             placeholder = "How high the first roll can go"
-            default = max(meta.start_default, 2)
-            minimum = 2
+            default = max(meta.start_default, meta.start_min)
+            minimum = meta.start_min
 
         await interaction.response.send_modal(
             WagerModal(
@@ -602,7 +604,7 @@ class GamesCog(BaseCog):
             )
         )
 
-    async def _open_hub_lobby(self, interaction: discord.Interaction, user_id: int, kind: str, bet: int) -> None:
+    async def _open_hub_lobby(self, interaction: discord.Interaction, user_id: int, kind: str, number: int) -> None:
         """Post the public lobby after the interaction has been acknowledged."""
         user = interaction.user
         channel = interaction.channel
@@ -613,13 +615,15 @@ class GamesCog(BaseCog):
             )
             return
 
+        meta = self.services.game.meta(kind)
         try:
             snapshot = await self.services.game.create_lobby(
                 kind,
                 user_id,
                 interaction.guild.id,
                 interaction.channel_id,
-                bet,
+                stake=number if meta.stakes_money else 0,
+                start=None if meta.stakes_money else number,
             )
         except GameError as error:
             await interaction.followup.send(str(error), ephemeral=True)
@@ -648,7 +652,7 @@ class GamesCog(BaseCog):
 
         self.bot.add_view(view, message_id=message.id)
         await self.services.game.attach_board(snapshot.game.game_id, interaction.channel_id, message.id)
-        self.logger.info("Hub lobby created", user_id=user_id, username=user.name, kind=kind, bet=bet)
+        self.logger.info("Hub lobby created", user_id=user_id, username=user.name, kind=kind, bet=number)
 
     async def _start_free_play(self, interaction: discord.Interaction, user_id: int, kind: str) -> None:
         """Open a no-stake solo board on the hub message, resuming a live one first."""

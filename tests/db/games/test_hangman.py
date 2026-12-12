@@ -14,7 +14,7 @@ STARTING_BALANCE = 500
 
 async def _started(db: Database) -> tuple[GamesHarness, GameSnapshot]:
     harness = make_harness(db, registry={"hangman": HangmanEngine(["planet"])})
-    lobby = await harness.game.create_lobby("hangman", 1, 1, 1000, 0)
+    lobby = await harness.game.create_lobby("hangman", 1, 1, 1000, stake=0)
     started = await harness.game.start(lobby.game.game_id, 1)
     return harness, started
 

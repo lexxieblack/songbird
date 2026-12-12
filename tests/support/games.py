@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from songbird.config import GamesSettings
 from songbird.db.session import Database
-from songbird.games.base import BaseEngine, Engine, Finish, GameContext, GameMeta, InvalidMove, NotYourTurn, versus_payouts
+from songbird.games.base import BaseEngine, Engine, Finish, GameContext, GameMeta, InvalidMove, NotYourTurn
 from songbird.services.games.daily import DailyService
 from songbird.services.games.game import GameService
 from songbird.services.games.leaderboard import LeaderboardService
@@ -21,9 +21,9 @@ class DummyState(BaseModel):
     winner: int | None = None
 
 
-class DummyEngine(BaseEngine):
+class DummyEngine(BaseEngine[DummyState]):
     meta = GameMeta(kind="dummy", name="Dummy", emoji="🧪", players=2, min_bet=1)
-    state_model: type[BaseModel] = DummyState
+    state_model = DummyState
     schema_version = 1
 
     def initial(
@@ -32,24 +32,23 @@ class DummyEngine(BaseEngine):
         *,
         seed: str,
         bet: int,
+        start: int | None = None,
         context: GameContext | None = None,
-    ) -> BaseModel:
-        del seed, context
+    ) -> DummyState:
+        del seed, start, context
         if len(players) != 2:
             raise InvalidMove("dummy needs two players")
         return DummyState(bet=bet)
 
     def act(
         self,
-        state: BaseModel,
+        state: DummyState,
         seat: int,
         action: str,
         *,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> DummyState:
         del context
-        if not isinstance(state, DummyState):
-            raise InvalidMove("wrong state")
         if state.winner is not None:
             raise InvalidMove("the game is over")
         if seat != state.next_seat:
@@ -61,22 +60,16 @@ class DummyEngine(BaseEngine):
             return state.model_copy(update={"moves": state.moves + 1, "next_seat": 1 - seat})
         raise InvalidMove
 
-    def finish(self, state: BaseModel) -> Finish | None:
-        if not isinstance(state, DummyState) or state.winner is None:
+    def finish(self, state: DummyState) -> Finish | None:
+        if state.winner is None:
             return None
         seats = {
             0: "win" if state.winner == 0 else "loss",
             1: "win" if state.winner == 1 else "loss",
         }
-        return Finish(
-            seats=seats,
-            payouts=versus_payouts(seats, {0: state.bet, 1: state.bet}),
-            reason="complete",
-        )
+        return Finish(seats=seats, reason="complete")
 
-    def public_text(self, state: BaseModel) -> str:
-        if not isinstance(state, DummyState):
-            return ""
+    def public_text(self, state: DummyState) -> str:
         return f"moves={state.moves} winner={state.winner}"
 
 
@@ -90,7 +83,7 @@ class GamesHarness:
     registry: dict[str, Engine] = field(default_factory=dict)
 
     async def start_bet_game(self, host_id: int = 1, joiner_id: int = 2, bet: int = 100, guild_id: int = 1) -> Any:
-        lobby = await self.game.create_lobby("dummy", host_id, guild_id, 1000, bet)
+        lobby = await self.game.create_lobby("dummy", host_id, guild_id, 1000, stake=bet)
         await self.game.join(lobby.game.game_id, joiner_id)
         return await self.game.start(lobby.game.game_id, host_id)
 

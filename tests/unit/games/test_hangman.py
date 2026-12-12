@@ -1,7 +1,5 @@
 """Hangman rules: selection, masking, lives, rejection, and both endings."""
 
-from typing import cast
-
 import pytest
 
 from songbird.games.base import InvalidMove, NotYourTurn
@@ -23,11 +21,11 @@ def _state(word: str = "planet", *, guessed: list[str] | None = None, lives: int
 
 
 def _guess(state: HangmanState, letter: str, engine: HangmanEngine = ENGINE) -> HangmanState:
-    return cast(HangmanState, engine.act(state, 0, f"guess:{letter}"))
+    return engine.act(state, 0, f"guess:{letter}")
 
 
 def test_initial_picks_a_word_that_respects_the_rules() -> None:
-    state = cast(HangmanState, ENGINE.initial([7], seed="seed", bet=0))
+    state = ENGINE.initial([7], seed="seed", bet=0)
 
     assert 6 <= len(state.word) <= 10
     assert len(set(state.word) & VOWELS) >= 2
@@ -37,10 +35,10 @@ def test_initial_picks_a_word_that_respects_the_rules() -> None:
 
 
 def test_initial_is_deterministic_and_order_independent() -> None:
-    first = cast(HangmanState, ENGINE.initial([7], seed="same-seed", bet=0))
-    second = cast(HangmanState, ENGINE.initial([7], seed="same-seed", bet=0))
+    first = ENGINE.initial([7], seed="same-seed", bet=0)
+    second = ENGINE.initial([7], seed="same-seed", bet=0)
     reversed_engine = HangmanEngine(tuple(reversed(WORDS)))
-    third = cast(HangmanState, reversed_engine.initial([7], seed="same-seed", bet=0))
+    third = reversed_engine.initial([7], seed="same-seed", bet=0)
 
     assert first.word == second.word == third.word
 

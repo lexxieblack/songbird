@@ -69,8 +69,8 @@ def _snapshot(
 
 def _services(state: Connect4State, snapshot: GameSnapshot) -> Any:
     return SimpleNamespace(
-        games={"connect4": ENGINE},
         game=SimpleNamespace(
+            engine=lambda _kind: ENGINE,
             meta=lambda _kind: ENGINE.meta,
             state=lambda _game: state,
             play=AsyncMock(return_value=snapshot),

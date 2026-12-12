@@ -1,7 +1,6 @@
 """Battleship rules: fleet placement, hits and misses, redaction, and payouts."""
 
 from datetime import UTC, datetime, timedelta
-from typing import cast
 
 import pytest
 
@@ -11,6 +10,7 @@ from songbird.games.battleship import (
     FLEET,
     HIT,
     MISS,
+    PLACEMENT_MINUTES,
     SHIP,
     SIZE,
     SUNK,
@@ -24,19 +24,25 @@ from songbird.utils.emojis import BLANK_BLOCK
 
 ENGINE = BattleshipEngine()
 SEED = "seat-seed"
+START = datetime(2026, 1, 1, tzinfo=UTC)
+DEADLINE = GameContext(now=START + timedelta(minutes=PLACEMENT_MINUTES + 1))
 
 
 def play_state(seed: str = SEED, *, bet: int = 0) -> BattleshipState:
-    state = ENGINE.initial([1, 2], seed=seed, bet=bet)
-    return cast(BattleshipState, state)
+    state = ENGINE.initial([1, 2], seed=seed, bet=bet, context=GameContext(now=START))
+    return state
+
+
+def auto_act(state: BattleshipState) -> BattleshipState:
+    return ENGINE.act(state, 0, "auto", context=DEADLINE)
 
 
 def placed(seed: str = SEED, *, bet: int = 0) -> BattleshipState:
-    return cast(BattleshipState, ENGINE.act(play_state(seed, bet=bet), 0, "auto"))
+    return auto_act(play_state(seed, bet=bet))
 
 
 def fire(state: BattleshipState, seat: int, cell: int) -> BattleshipState:
-    return cast(BattleshipState, ENGINE.act(state, seat, f"fire:{cell}"))
+    return ENGINE.act(state, seat, f"fire:{cell}")
 
 
 def miss_for(state: BattleshipState, seat: int) -> int:
@@ -79,7 +85,7 @@ def test_initial_generates_two_valid_hidden_fleets() -> None:
     state = play_state()
 
     assert state.turn == 0
-    assert state.placed == [False, False]
+    assert [side.placed for side in state.sides] == [False, False]
     assert state.last_shot is None
     for seat in (0, 1):
         names = [ship.name for ship in state.sides[seat].ships]
@@ -126,19 +132,19 @@ def test_a_shuffle_gives_a_different_fleet_and_keeps_it_valid() -> None:
     state = play_state()
     before = state.sides[0].ships
 
-    shuffled = cast(BattleshipState, ENGINE.act(state, 0, "shuffle"))
+    shuffled = ENGINE.act(state, 0, "shuffle")
 
     assert shuffled.sides[0].ships != before
-    assert shuffled.placed == [False, False]
+    assert [side.placed for side in shuffled.sides] == [False, False]
     assert all(ship.cells for ship in shuffled.sides[0].ships)
 
 
 def test_confirm_places_only_that_seat() -> None:
     state = play_state()
 
-    confirmed = cast(BattleshipState, ENGINE.act(state, 0, "confirm"))
+    confirmed = ENGINE.act(state, 0, "confirm")
 
-    assert confirmed.placed == [True, False]
+    assert [side.placed for side in confirmed.sides] == [True, False]
     assert confirmed.sides[0].ships == state.sides[0].ships
 
 
@@ -152,20 +158,30 @@ def test_confirm_rejects_an_incomplete_fleet() -> None:
 def test_auto_confirms_every_unplaced_seat() -> None:
     state = play_state()
 
-    auto = cast(BattleshipState, ENGINE.act(state, 0, "auto"))
+    auto = auto_act(state)
 
-    assert auto.placed == [True, True]
-    assert auto.sides == state.sides
+    assert [side.placed for side in auto.sides] == [True, True]
+    assert [side.ships for side in auto.sides] == [side.ships for side in state.sides]
 
 
 def test_auto_fills_an_empty_fleet_too() -> None:
     base = play_state()
     state = base.model_copy(update={"sides": [Side(), base.sides[1]]})
 
-    auto = cast(BattleshipState, ENGINE.act(state, 0, "auto"))
+    auto = auto_act(state)
 
-    assert auto.placed == [True, True]
+    assert [side.placed for side in auto.sides] == [True, True]
     assert {ship.name for ship in auto.sides[0].ships} == {name for name, _ in FLEET}
+
+
+def test_auto_rejects_an_open_placement_window() -> None:
+    with pytest.raises(InvalidMove, match="still open"):
+        ENGINE.act(play_state(), 0, "auto", context=GameContext(now=START))
+
+
+def test_auto_requires_a_clock() -> None:
+    with pytest.raises(InvalidMove, match="still open"):
+        ENGINE.act(play_state(), 0, "auto")
 
 
 def test_placement_actions_are_rejected_once_placed() -> None:
@@ -184,12 +200,12 @@ def test_place_accepts_a_straight_ship_and_marks_a_full_fleet_ready() -> None:
     for index, (name, length) in enumerate(FLEET):
         column = index * 2
         cells = ",".join(str(row * SIZE + column) for row in range(length))
-        state = cast(BattleshipState, ENGINE.act(state, 0, f"place:{name}:{cells}"))
+        state = ENGINE.act(state, 0, f"place:{name}:{cells}")
 
     assert all(
         ship.cells == [row * SIZE + index * 2 for row in range(len(ship.cells))] for index, ship in enumerate(state.sides[0].ships)
     )
-    assert state.placed == [True, False]
+    assert [side.placed for side in state.sides] == [True, False]
 
 
 def test_place_rejects_the_wrong_cell_count() -> None:
@@ -300,7 +316,7 @@ def test_sinking_the_whole_fleet_wins_and_pays_the_pot() -> None:
     finish = ENGINE.finish(snapshot)
     assert finish is not None
     assert finish.seats == {0: "win", 1: "loss"}
-    assert finish.payouts == {0: 200}
+    assert finish.payouts is None
 
 
 def test_firing_after_a_win_is_rejected() -> None:
@@ -378,7 +394,7 @@ def test_legal_actions_cover_placement_then_firing() -> None:
 
     assert ENGINE.legal_actions(state, 0) == ["confirm", "shuffle"]
 
-    after = cast(BattleshipState, ENGINE.act(state, 0, "auto"))
+    after = auto_act(state)
     actions = ENGINE.legal_actions(after, 0)
     assert len(actions) == CELLS
     assert actions[0] == "fire:0"

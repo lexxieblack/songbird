@@ -15,7 +15,6 @@ from songbird.games.base import (
     GameMeta,
     InvalidMove,
     NotYourTurn,
-    versus_payouts,
 )
 
 ROWS: Final = 6
@@ -35,8 +34,6 @@ class Connect4State(BaseModel):
     turn: int = Field(default=0, ge=0, le=1)
     winner: int | None = Field(default=None, ge=0, le=1)
     seed: str = ""
-    # The payout contract only hands the engine a state, so the stake travels with it.
-    bet: int = Field(default=0, ge=0)
 
     @field_validator("board")
     @classmethod
@@ -46,7 +43,7 @@ class Connect4State(BaseModel):
         return board
 
 
-class Connect4Engine(BaseEngine):
+class Connect4Engine(BaseEngine[Connect4State]):
     meta = GameMeta(
         kind="connect4",
         name="Connect 4",
@@ -55,10 +52,9 @@ class Connect4Engine(BaseEngine):
         rated=True,
         wagering=True,
         dm=True,
-        phase=1,
     )
-    state_model: type[BaseModel] = Connect4State
-    schema_version = 1
+    state_model = Connect4State
+    schema_version = 2
 
     def initial(
         self,
@@ -66,24 +62,23 @@ class Connect4Engine(BaseEngine):
         *,
         seed: str,
         bet: int,
+        start: int | None = None,
         context: GameContext | None = None,
-    ) -> BaseModel:
-        del context
+    ) -> Connect4State:
+        del bet, start, context
         if len(players) != 2:
             raise InvalidMove("Connect 4 needs two players.")
-        return Connect4State(board=[EMPTY] * CELLS, seed=seed, bet=bet)
+        return Connect4State(board=[EMPTY] * CELLS, seed=seed)
 
     def act(
         self,
-        state: BaseModel,
+        state: Connect4State,
         seat: int,
         action: str,
         *,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> Connect4State:
         del context
-        if not isinstance(state, Connect4State):
-            raise InvalidMove("Wrong state for Connect 4.")
         if state.winner is not None or EMPTY not in state.board:
             raise InvalidMove("The game is already over.")
         if seat != state.turn:
@@ -106,10 +101,7 @@ class Connect4Engine(BaseEngine):
             }
         )
 
-    def finish(self, state: BaseModel) -> Finish | None:
-        if not isinstance(state, Connect4State):
-            raise InvalidMove("Wrong state for Connect 4.")
-
+    def finish(self, state: Connect4State) -> Finish | None:
         if state.winner is not None:
             seats = {0: "loss", 1: "loss"}
             seats[state.winner] = "win"
@@ -118,28 +110,14 @@ class Connect4Engine(BaseEngine):
         else:
             return None
 
-        return Finish(
-            seats=seats,
-            payouts=versus_payouts(seats, {0: state.bet, 1: state.bet}),
-            reason="complete",
-        )
+        return Finish(seats=seats, reason="complete")
 
-    def public_text(self, state: BaseModel, *, status: bool = True) -> str:
-        if not isinstance(state, Connect4State):
-            raise InvalidMove("Wrong state for Connect 4.")
-
+    def public_text(self, state: Connect4State) -> str:
         rows = ["".join(_DISCS[cell] for cell in state.board[start : start + COLUMNS]) for start in range(0, CELLS, COLUMNS)]
-        if state.winner is not None:
-            headline = f"{_DISCS[state.winner + 1]} wins."
-        elif EMPTY not in state.board:
-            headline = "The board is full. It is a draw."
-        else:
-            headline = f"{_DISCS[state.turn + 1]} to move."
-        grid = "1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣\n" + "\n".join(rows)
-        return f"{grid}\n\n**{headline}**" if status else grid
+        return "1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣\n" + "\n".join(rows)
 
-    def legal_actions(self, state: BaseModel, seat: int) -> list[str]:
-        if not isinstance(state, Connect4State) or state.winner is not None:
+    def legal_actions(self, state: Connect4State, seat: int) -> list[str]:
+        if state.winner is not None:
             return []
         if seat != state.turn:
             return []

@@ -4,7 +4,7 @@ No Discord, no clock, no randomness at play time. Fleets are generated once
 from the seed, and every coordinate the public grid reveals came from a shot.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from random import Random
 from typing import Final, Literal
@@ -18,7 +18,6 @@ from songbird.games.base import (
     GameMeta,
     InvalidMove,
     NotYourTurn,
-    versus_payouts,
 )
 from songbird.utils.emojis import BLANK_BLOCK
 
@@ -32,6 +31,7 @@ FLEET: Final = (
     ("destroyer", 2),
 )
 _LENGTHS: Final[dict[str, int]] = dict(FLEET)
+_ORDER: Final[dict[str, int]] = {name: index for index, (name, _) in enumerate(FLEET)}
 PLACEMENT_MINUTES: Final = 5
 
 UNKNOWN: Final = "⬜"
@@ -60,6 +60,8 @@ class Ship(BaseModel):
 class Side(BaseModel):
     ships: list[Ship] = Field(default_factory=list)
     shots: list[int] = Field(default_factory=list)
+    placed: bool = False
+    rolls: int = Field(default=0, ge=0)
 
     @field_validator("shots")
     @classmethod
@@ -80,10 +82,6 @@ class BattleshipState(BaseModel):
     sides: list[Side] = Field(min_length=2, max_length=2)
     turn: int = Field(default=0, ge=0, le=1)
     seed: str = ""
-    placed: list[bool] = Field(default_factory=lambda: [False, False], min_length=2, max_length=2)
-    rolls: list[int] = Field(default_factory=lambda: [0, 0], min_length=2, max_length=2)
-    # The payout contract only hands the engine a state, so the stake travels with it.
-    bet: int = Field(default=0, ge=0)
     # Set at start from the call-time clock; None in tests and direct states.
     place_until: datetime | None = None
     last_shot: Shot | None = None
@@ -100,7 +98,7 @@ def _neighbours(cell: int) -> Iterator[int]:
                 yield (row + row_step) * SIZE + column + column_step
 
 
-class BattleshipEngine(BaseEngine):
+class BattleshipEngine(BaseEngine[BattleshipState]):
     meta = GameMeta(
         kind="battleship",
         name="Battleship",
@@ -109,10 +107,9 @@ class BattleshipEngine(BaseEngine):
         rated=True,
         wagering=True,
         dm=True,
-        phase=1,
     )
-    state_model: type[BaseModel] = BattleshipState
-    schema_version = 1
+    state_model = BattleshipState
+    schema_version = 2
 
     def initial(
         self,
@@ -120,34 +117,33 @@ class BattleshipEngine(BaseEngine):
         *,
         seed: str,
         bet: int,
+        start: int | None = None,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> BattleshipState:
+        del bet, start
         if len(players) != 2:
             raise InvalidMove("Battleship needs two players.")
 
         now = context.now if context is not None else None
         place_until = now + timedelta(minutes=PLACEMENT_MINUTES) if now is not None else None
         sides = [Side(ships=self._fleet(seed, seat)) for seat in range(2)]
-        return BattleshipState(sides=sides, seed=seed, bet=bet, place_until=place_until)
+        return BattleshipState(sides=sides, seed=seed, place_until=place_until)
 
     def act(
         self,
-        state: BaseModel,
+        state: BattleshipState,
         seat: int,
         action: str,
         *,
         context: GameContext | None = None,
-    ) -> BaseModel:
-        del context
-        if not isinstance(state, BattleshipState):
-            raise InvalidMove("Wrong state for Battleship.")
+    ) -> BattleshipState:
         if seat not in (0, 1):
             raise InvalidMove("That seat does not exist.")
         if self._winner(state) is not None:
             raise InvalidMove("The game is already over.")
 
         if action == "auto":
-            return self._auto(state)
+            return self._auto(state, context)
         if action == "confirm":
             return self._confirm(state, seat)
         if action == "shuffle":
@@ -158,62 +154,35 @@ class BattleshipEngine(BaseEngine):
             return self._fire(state, seat, action)
         raise InvalidMove("Place your fleet or fire at a cell.")
 
-    def finish(self, state: BaseModel) -> Finish | None:
-        if not isinstance(state, BattleshipState):
-            raise InvalidMove("Wrong state for Battleship.")
-
+    def finish(self, state: BattleshipState) -> Finish | None:
         winner = self._winner(state)
         if winner is None:
             return None
 
         seats = {0: "loss", 1: "loss"}
         seats[winner] = "win"
-        return Finish(
-            seats=seats,
-            payouts=versus_payouts(seats, {0: state.bet, 1: state.bet}),
-            reason="complete",
-        )
+        return Finish(seats=seats, reason="complete")
 
-    def public_text(self, state: BaseModel, *, status: bool = True, names: Mapping[int, str] | None = None) -> str:
-        if not isinstance(state, BattleshipState):
-            raise InvalidMove("Wrong state for Battleship.")
-
+    def public_text(self, state: BattleshipState) -> str:
         turn = state.turn
         lines = [f"🎯 {_COLOURS[turn]} is firing at {_COLOURS[1 - turn]}"]
         lines.extend(self._grid_lines(self._public_cells(state, 1 - turn)))
-        if status:
-            lines.append("")
-            lines.append(f"**{self.status_text(state, names=names)}**")
         return "\n".join(lines)
 
-    def target_text(
-        self,
-        state: BaseModel,
-        seat: int,
-        *,
-        status: bool = True,
-        names: Mapping[int, str] | None = None,
-    ) -> str | None:
+    def target_text(self, state: BattleshipState, seat: int) -> str | None:
         """One seat's own target grid, for a DM board nobody else can see."""
-        if not isinstance(state, BattleshipState) or seat not in (0, 1):
+        if seat not in (0, 1):
             return None
 
         lines = [f"🎯 Your target: {_COLOURS[1 - seat]}"]
         lines.extend(self._grid_lines(self._public_cells(state, 1 - seat)))
-        if status:
-            lines.append("")
-            lines.append(f"**{self.status_text(state, names=names)}**")
         return "\n".join(lines)
 
-    def private_text(self, state: BaseModel, seat: int) -> str | None:
-        if not isinstance(state, BattleshipState) or seat not in (0, 1):
+    def private_text(self, state: BattleshipState, seat: int) -> str | None:
+        if seat not in (0, 1):
             return None
 
-        lines = [f"{str(BLANK_BLOCK)} {' '.join(COLUMNS)}"]
-        cells = self._private_cells(state, seat)
-        for row in range(SIZE):
-            lines.append(f"{ROWS[row]} " + " ".join(cells[row * SIZE : (row + 1) * SIZE]))
-
+        lines = self._grid_lines(self._private_cells(state, seat))
         sunk = self._sunk_ships(state, seat)
         fleet = " · ".join(
             f"{ship.name.title()} {len(ship.cells)} {'☠️' if ship.name in sunk else '🚢'}" for ship in state.sides[seat].ships
@@ -230,50 +199,51 @@ class BattleshipEngine(BaseEngine):
             lines.append(f"{ROWS[index]} " + " ".join(cells[index * SIZE : (index + 1) * SIZE]))
         return lines
 
-    def legal_actions(self, state: BaseModel, seat: int) -> list[str]:
-        if not isinstance(state, BattleshipState) or self._winner(state) is not None:
+    def legal_actions(self, state: BattleshipState, seat: int) -> list[str]:
+        if self._winner(state) is not None:
             return []
-        if not all(state.placed):
-            return [] if state.placed[seat] else ["confirm", "shuffle"]
+        if not all(side.placed for side in state.sides):
+            return [] if state.sides[seat].placed else ["confirm", "shuffle"]
         if seat != state.turn:
             return []
         return [f"fire:{cell}" for cell in range(CELLS) if cell not in state.sides[seat].shots]
 
-    def _auto(self, state: BattleshipState) -> BattleshipState:
+    def _auto(self, state: BattleshipState, context: GameContext | None) -> BattleshipState:
         """The deadline path: accept every fleet that is still unconfirmed."""
+        if state.place_until is None or context is None or context.now is None or context.now < state.place_until:
+            raise InvalidMove("The placement window is still open.")
+
         sides = list(state.sides)
-        placed = list(state.placed)
         for seat, side in enumerate(sides):
-            if placed[seat]:
+            if side.placed:
                 continue
-            ships = side.ships if self._complete(side) else self._fleet(state.seed, seat, state.rolls[seat])
-            sides[seat] = side.model_copy(update={"ships": ships})
-            placed[seat] = True
-        return state.model_copy(update={"sides": sides, "placed": placed})
+            ships = side.ships if self._complete(side) else self._fleet(state.seed, seat, side.rolls)
+            sides[seat] = side.model_copy(update={"ships": ships, "placed": True})
+        return state.model_copy(update={"sides": sides})
 
     def _confirm(self, state: BattleshipState, seat: int) -> BattleshipState:
-        if state.placed[seat]:
-            raise InvalidMove("Your fleet is already placed.")
         side = state.sides[seat]
+        if side.placed:
+            raise InvalidMove("Your fleet is already placed.")
         if not self._complete(side):
             raise InvalidMove("Every ship must be placed before you confirm.")
 
-        placed = list(state.placed)
-        placed[seat] = True
-        return state.model_copy(update={"placed": placed})
+        sides = list(state.sides)
+        sides[seat] = side.model_copy(update={"placed": True})
+        return state.model_copy(update={"sides": sides})
 
     def _shuffle(self, state: BattleshipState, seat: int) -> BattleshipState:
-        if state.placed[seat]:
+        side = state.sides[seat]
+        if side.placed:
             raise InvalidMove("Your fleet is already placed.")
 
-        rolls = list(state.rolls)
-        rolls[seat] += 1
         sides = list(state.sides)
-        sides[seat] = Side(ships=self._fleet(state.seed, seat, rolls[seat]), shots=sides[seat].shots)
-        return state.model_copy(update={"sides": sides, "rolls": rolls})
+        sides[seat] = side.model_copy(update={"ships": self._fleet(state.seed, seat, side.rolls + 1), "rolls": side.rolls + 1})
+        return state.model_copy(update={"sides": sides})
 
     def _place(self, state: BattleshipState, seat: int, action: str) -> BattleshipState:
-        if state.placed[seat]:
+        side = state.sides[seat]
+        if side.placed:
             raise InvalidMove("Your fleet is already placed.")
 
         name, separator, raw = action.removeprefix("place:").partition(":")
@@ -292,24 +262,22 @@ class BattleshipEngine(BaseEngine):
         if not self._straight(cells):
             raise InvalidMove("A ship must be straight and unbroken.")
 
-        others = [cell for ship in state.sides[seat].ships if ship.name != name for cell in ship.cells]
+        others = [cell for ship in side.ships if ship.name != name for cell in ship.cells]
         if any(cell in others for cell in cells):
             raise InvalidMove("That ship overlaps another.")
         if any(neighbour in others for cell in cells for neighbour in _neighbours(cell)):
             raise InvalidMove("Ships cannot touch, even diagonally.")
 
-        ships = [ship for ship in state.sides[seat].ships if ship.name != name]
+        ships = [ship for ship in side.ships if ship.name != name]
         ships.append(Ship(name=name, cells=cells))
-        ships.sort(key=lambda ship: [fleet_name for fleet_name, _ in FLEET].index(ship.name))
+        ships.sort(key=lambda ship: _ORDER[ship.name])
 
         sides = list(state.sides)
-        sides[seat] = state.sides[seat].model_copy(update={"ships": ships})
-        placed = list(state.placed)
-        placed[seat] = self._complete(sides[seat])
-        return state.model_copy(update={"sides": sides, "placed": placed})
+        sides[seat] = side.model_copy(update={"ships": ships, "placed": self._complete(side.model_copy(update={"ships": ships}))})
+        return state.model_copy(update={"sides": sides})
 
     def _fire(self, state: BattleshipState, seat: int, action: str) -> BattleshipState:
-        if not all(state.placed):
+        if not all(side.placed for side in state.sides):
             raise InvalidMove("Both fleets must be placed before anyone fires.")
         if seat != state.turn:
             raise NotYourTurn
@@ -424,7 +392,13 @@ class BattleshipEngine(BaseEngine):
 
     def _public_cells(self, state: BattleshipState, seat: int) -> list[str]:
         """Only fired-at cells are ever anything but unknown, so redaction holds by construction."""
-        if not all(state.placed):
+        return self._cells(state, seat, reveal_ships=False)
+
+    def _private_cells(self, state: BattleshipState, seat: int) -> list[str]:
+        return self._cells(state, seat, reveal_ships=True)
+
+    def _cells(self, state: BattleshipState, seat: int, *, reveal_ships: bool) -> list[str]:
+        if not reveal_ships and not all(side.placed for side in state.sides):
             return [UNKNOWN] * CELLS
 
         shots = set(state.sides[1 - seat].shots)
@@ -432,41 +406,23 @@ class BattleshipEngine(BaseEngine):
         sunk = self._sunk_ships(state, seat)
         cells: list[str] = []
         for cell in range(CELLS):
-            if cell not in shots:
+            ship = ship_at.get(cell)
+            fired = cell in shots
+            if reveal_ships and ship is not None and not fired:
+                cells.append(SHIP)
+            elif not fired:
                 cells.append(UNKNOWN)
-            elif cell not in ship_at:
+            elif ship is None:
                 cells.append(MISS)
-            elif ship_at[cell] in sunk:
+            elif ship in sunk:
                 cells.append(SUNK)
             else:
                 cells.append(HIT)
         return cells
 
-    def _private_cells(self, state: BattleshipState, seat: int) -> list[str]:
-        shots = set(state.sides[1 - seat].shots)
-        ship_at = {cell: ship.name for ship in state.sides[seat].ships for cell in ship.cells}
-        sunk = self._sunk_ships(state, seat)
-        cells: list[str] = []
-        for cell in range(CELLS):
-            if cell in ship_at:
-                if cell not in shots:
-                    cells.append(SHIP)
-                elif ship_at[cell] in sunk:
-                    cells.append(SUNK)
-                else:
-                    cells.append(HIT)
-            elif cell in shots:
-                cells.append(MISS)
-            else:
-                cells.append(UNKNOWN)
-        return cells
-
-    def status_text(self, state: BattleshipState, *, names: Mapping[int, str] | None = None) -> str:
-        winner = self._winner(state)
-        if winner is not None:
-            return f"{_COLOURS[winner]} wins."
-        if not all(state.placed):
-            waiting = " ".join(_COLOURS[seat] for seat, done in enumerate(state.placed) if not done)
+    def status_text(self, state: BattleshipState, *, names: dict[int, str] | None = None) -> str:
+        if not all(side.placed for side in state.sides):
+            waiting = " ".join(_COLOURS[seat] for seat, side in enumerate(state.sides) if not side.placed)
             return f"Fleets are being placed. Waiting on {waiting}."
 
         parts: list[str] = []

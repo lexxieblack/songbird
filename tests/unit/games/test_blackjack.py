@@ -1,6 +1,6 @@
 """Blackjack rules: hand values, the S17 dealer, doubles, and the house paytable."""
 
-from typing import Literal, cast
+from typing import Literal
 
 import pytest
 
@@ -86,7 +86,7 @@ def test_initial_rejects_a_zero_bet() -> None:
 
 def test_the_dealer_stands_on_soft_seventeen() -> None:
     state = state_with(["10S", "8H"], ["AS", "6D"])
-    dealt = cast(BlackjackState, ENGINE.act(state, 0, "stand"))
+    dealt = ENGINE.act(state, 0, "stand")
 
     assert dealt.phase == "done"
     assert len(dealt.dealer) == 2
@@ -98,7 +98,7 @@ def test_the_dealer_stands_on_soft_seventeen() -> None:
 
 def test_the_dealer_draws_until_seventeen() -> None:
     state = state_with(["10S", "8H"], ["6D", "10C"], shoe=["5S"] + ["2C"] * 40)
-    dealt = cast(BlackjackState, ENGINE.act(state, 0, "stand"))
+    dealt = ENGINE.act(state, 0, "stand")
 
     assert value(dealt.dealer) == 21
     finish = ENGINE.finish(dealt)
@@ -161,7 +161,7 @@ def test_a_double_takes_one_card_and_doubles_the_stake() -> None:
     state = state_with(["10S", "2H"], ["6D", "KS"], shoe=["9H", "AS"] + ["2C"] * 40)
 
     assert ENGINE.extra_stake(state, "double") == 100
-    dealt = cast(BlackjackState, ENGINE.act(state, 0, "double"))
+    dealt = ENGINE.act(state, 0, "double")
 
     assert dealt.doubled is True
     assert dealt.bet == 200
@@ -174,7 +174,7 @@ def test_a_double_takes_one_card_and_doubles_the_stake() -> None:
 
 def test_a_double_win_returns_four_times_the_original_bet() -> None:
     state = state_with(["10S", "2H"], ["6D", "KS"], shoe=["9H", "AS"] + ["2C"] * 40)
-    dealt = cast(BlackjackState, ENGINE.act(state, 0, "double"))
+    dealt = ENGINE.act(state, 0, "double")
 
     finish = ENGINE.finish(dealt)
 
@@ -186,7 +186,7 @@ def test_a_double_win_returns_four_times_the_original_bet() -> None:
 def test_a_bust_loses_without_the_dealer_drawing() -> None:
     state = state_with(["10S", "6H"], ["5D", "6C"], shoe=["10D"] + ["2C"] * 40)
 
-    dealt = cast(BlackjackState, ENGINE.act(state, 0, "hit"))
+    dealt = ENGINE.act(state, 0, "hit")
 
     assert value(dealt.player) == 26
     assert dealt.phase == "done"
@@ -199,7 +199,7 @@ def test_a_bust_loses_without_the_dealer_drawing() -> None:
 def test_a_hit_to_twenty_one_stands_without_another_click() -> None:
     state = state_with(["10S", "6H"], ["5D", "6C"], shoe=["5S", "10C"] + ["2C"] * 40)
 
-    dealt = cast(BlackjackState, ENGINE.act(state, 0, "hit"))
+    dealt = ENGINE.act(state, 0, "hit")
 
     assert value(dealt.player) == 21
     assert dealt.phase == "done"
@@ -244,13 +244,13 @@ def test_the_hole_card_stays_hidden_until_the_hand_is_done() -> None:
     assert "6:clubs:" in finished
 
 
-def test_a_short_shoe_is_reshuffled_to_a_full_six_decks() -> None:
+def test_a_short_shoe_still_deals_from_its_own_order() -> None:
     state = state_with(["10S", "2H"], ["5D", "6C"], shoe=["9H"] * 10)
 
-    dealt = cast(BlackjackState, ENGINE.act(state, 0, "hit"))
+    dealt = ENGINE.act(state, 0, "hit")
 
-    assert len(dealt.shoe) == 312
-    assert dealt.shoe_index == 1
+    assert dealt.shoe == ["9H"] * 10
+    assert dealt.shoe_index == 2
     assert len(dealt.player) == 3
 
 
@@ -267,7 +267,7 @@ def test_result_text_is_only_available_once_the_hand_is_done() -> None:
 
 
 def test_state_round_trips_through_json() -> None:
-    state = cast(BlackjackState, ENGINE.act(state_with(["10S", "8H"], ["5D", "6C"]), 0, "stand"))
+    state = ENGINE.act(state_with(["10S", "8H"], ["5D", "6C"]), 0, "stand")
 
     restored = BlackjackState.model_validate(state.model_dump(mode="json"))
 

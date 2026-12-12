@@ -82,7 +82,7 @@ class TicTacToeView(DesignerView):
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
 
-        engine = cast(TicTacToeEngine, services.games[snapshot.game.kind])
+        engine = cast(TicTacToeEngine, services.game.engine(snapshot.game.kind))
         state = services.game.state(snapshot.game)
         active = snapshot.game.status is GameStatus.ACTIVE
         solo = self.meta.players == 1

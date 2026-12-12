@@ -11,79 +11,13 @@ from typing import Final
 from pydantic import BaseModel, Field, field_validator
 
 from songbird.games.base import BaseEngine, Finish, GameContext, GameMeta, InvalidMove, NotYourTurn
+from songbird.games.data.gallows import GALLOWS
 
 MIN_WORD: Final = 6
 MAX_WORD: Final = 10
 MAX_LIVES: Final = 6
 VOWELS: Final = frozenset("aeiou")
 ALPHABET: Final = tuple(ascii_lowercase)
-
-# One frame per wrong guess: 0 is the empty gallows, 6 is the full figure.
-_GALLOWS: Final = (
-    (
-        "  ┏━━━┓",
-        "  ┃   ┃",
-        "      ┃",
-        "      ┃",
-        "      ┃",
-        "      ┃",
-        "━━━━━━┻",
-    ),
-    (
-        "  ┏━━━┓",
-        "  ┃   ┃",
-        "  O   ┃",
-        "      ┃",
-        "      ┃",
-        "      ┃",
-        "━━━━━━┻",
-    ),
-    (
-        "  ┏━━━┓",
-        "  ┃   ┃",
-        "  O   ┃",
-        "  |   ┃",
-        "      ┃",
-        "      ┃",
-        "━━━━━━┻",
-    ),
-    (
-        "  ┏━━━┓",
-        "  ┃   ┃",
-        "  O   ┃",
-        " /|   ┃",
-        "      ┃",
-        "      ┃",
-        "━━━━━━┻",
-    ),
-    (
-        "  ┏━━━┓",
-        "  ┃   ┃",
-        "  O   ┃",
-        " /|\\  ┃",
-        "      ┃",
-        "      ┃",
-        "━━━━━━┻",
-    ),
-    (
-        "  ┏━━━┓",
-        "  ┃   ┃",
-        "  O   ┃",
-        " /|\\  ┃",
-        " /    ┃",
-        "      ┃",
-        "━━━━━━┻",
-    ),
-    (
-        "  ┏━━━┓",
-        "  ┃   ┃",
-        "  O   ┃",
-        " /┃\\  ┃",
-        " / \\  ┃",
-        "      ┃",
-        "━━━━━━┻",
-    ),
-)
 
 
 class HangmanState(BaseModel):
@@ -117,7 +51,7 @@ def wrong_letters(state: HangmanState) -> list[str]:
     return [letter for letter in state.guessed if letter not in state.word]
 
 
-class HangmanEngine(BaseEngine):
+class HangmanEngine(BaseEngine[HangmanState]):
     meta = GameMeta(
         kind="hangman",
         name="Hangman",
@@ -128,9 +62,8 @@ class HangmanEngine(BaseEngine):
         house=False,
         dm=True,
         ttl_minutes=60,
-        phase=2,
     )
-    state_model: type[BaseModel] = HangmanState
+    state_model = HangmanState
     schema_version = 1
 
     def __init__(self, words: Sequence[str]) -> None:
@@ -154,9 +87,10 @@ class HangmanEngine(BaseEngine):
         *,
         seed: str,
         bet: int,
+        start: int | None = None,
         context: GameContext | None = None,
-    ) -> BaseModel:
-        del context
+    ) -> HangmanState:
+        del start, context
         if len(players) != 1:
             raise InvalidMove("Hangman is a single-player game.")
         if bet:
@@ -168,15 +102,13 @@ class HangmanEngine(BaseEngine):
 
     def act(
         self,
-        state: BaseModel,
+        state: HangmanState,
         seat: int,
         action: str,
         *,
         context: GameContext | None = None,
-    ) -> BaseModel:
+    ) -> HangmanState:
         del context
-        if not isinstance(state, HangmanState):
-            raise InvalidMove("Wrong state for Hangman.")
         if seat != 0:
             raise NotYourTurn
         if self.finish(state) is not None:
@@ -189,24 +121,19 @@ class HangmanEngine(BaseEngine):
         lives = state.lives if letter in state.word else state.lives - 1
         return state.model_copy(update={"guessed": [*state.guessed, letter], "lives": lives})
 
-    def finish(self, state: BaseModel) -> Finish | None:
-        if not isinstance(state, HangmanState):
-            raise InvalidMove("Wrong state for Hangman.")
+    def finish(self, state: HangmanState) -> Finish | None:
         if solved(state):
             return Finish(seats={0: "win"}, payouts={0: 0}, reason="complete")
         if state.lives <= 0:
             return Finish(seats={0: "loss"}, payouts={0: 0}, reason="complete")
         return None
 
-    def public_text(self, state: BaseModel) -> str:
-        if not isinstance(state, HangmanState):
-            raise InvalidMove("Wrong state for Hangman.")
-
+    def public_text(self, state: HangmanState) -> str:
         guessed = set(state.guessed)
         word = " ".join(letter.upper() if letter in guessed else "⬜" for letter in state.word)
         wrong = ", ".join(letter.upper() for letter in wrong_letters(state)) or "—"
         hearts = "❤️" * state.lives + "🖤" * (MAX_LIVES - state.lives)
-        frame = _GALLOWS[MAX_LIVES - state.lives]
+        frame = GALLOWS[MAX_LIVES - state.lives]
 
         lines = [
             f"**Word:** {word}",
@@ -220,8 +147,8 @@ class HangmanEngine(BaseEngine):
             lines.append(f"**The word was {state.word.upper()}.**")
         return "\n".join(lines)
 
-    def legal_actions(self, state: BaseModel, seat: int) -> list[str]:
-        if not isinstance(state, HangmanState) or seat != 0 or self.finish(state) is not None:
+    def legal_actions(self, state: HangmanState, seat: int) -> list[str]:
+        if seat != 0 or self.finish(state) is not None:
             return []
         guessed = set(state.guessed)
         return [f"guess:{letter}" for letter in ALPHABET if letter not in guessed]

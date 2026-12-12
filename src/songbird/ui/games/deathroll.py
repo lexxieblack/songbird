@@ -60,7 +60,7 @@ class DeathrollView(DesignerView):
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
 
-        engine = cast(DeathrollEngine, services.games[snapshot.game.kind])
+        engine = cast(DeathrollEngine, services.game.engine(snapshot.game.kind))
         state = services.game.state(snapshot.game)
         active = snapshot.game.status is GameStatus.ACTIVE
         outcome = result_text(snapshot)
@@ -134,21 +134,10 @@ def _board_text(
         return "The board could not be loaded."
 
     names = {player.seat: f"<@{player.user_id}>" for player in snapshot.players}
-    money = engine.meta.wagering or engine.meta.house
-    stake = f"Wager: {snapshot.game.bet:,} eddies" if money else "Free table"
+    stake = f"Wager: {snapshot.game.bet:,} eddies" if engine.meta.stakes_money else "Free table"
     players = f"-# {names[0]} vs {names[1]} · {stake}"
 
-    result = engine.finish(state)
-    if result is not None:
-        loser = next(seat for seat, outcome in result.seats.items() if outcome == "loss")
-        winner = 1 - loser
-        payout = result.payouts.get(winner, 0)
-        pot = f" · {payout:,} eddies" if payout else ""
-        headline = f"**🏳️ {names[loser]} rolled a 1.**\n**👑 {names[winner]} wins{pot}.**"
-    elif outcome is not None:
-        headline = outcome
-    else:
-        headline = f"**{names[state.turn]}'s turn.**"
+    headline = outcome or f"**{names[state.turn]}'s turn.**"
 
     return "\n".join([headline, "", engine.public_text(state), "", players])
 
