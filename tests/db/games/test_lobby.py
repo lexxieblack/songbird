@@ -10,6 +10,7 @@ from songbird.games.base import (
     GuildDisabled,
     HostOnly,
     InvalidMove,
+    Kicked,
     LobbyFull,
     NotInvited,
     WagerCapExceeded,
@@ -76,6 +77,34 @@ async def test_a_joiner_leaving_refunds_and_frees_the_seat(db: Database) -> None
     assert after.game.status is GameStatus.LOBBY
     assert [player.user_id for player in after.players] == [1]
     assert (await harness.wallet.get(2)).balance == 500
+
+
+async def test_host_kick_refunds_and_bars_the_table(db: Database) -> None:
+    harness = make_harness(db)
+    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, 100)
+    await harness.game.join(lobby.game.game_id, 2)
+
+    after = await harness.game.kick(lobby.game.game_id, 1, 2)
+
+    assert [player.user_id for player in after.players] == [1]
+    assert after.game.excluded_ids == [2]
+    assert (await harness.wallet.get(2)).balance == 500
+
+    with pytest.raises(Kicked):
+        await harness.game.join(lobby.game.game_id, 2)
+
+
+async def test_only_the_host_can_kick(db: Database) -> None:
+    harness = make_harness(db)
+    lobby = await harness.game.create_lobby("dummy", 1, 1, 1000, 100)
+    await harness.game.join(lobby.game.game_id, 2)
+
+    with pytest.raises(HostOnly):
+        await harness.game.kick(lobby.game.game_id, 2, 1)
+    with pytest.raises(HostOnly):
+        await harness.game.kick(lobby.game.game_id, 1, 1)
+
+    assert (await harness.wallet.get(2)).balance == 400
 
 
 async def test_a_host_leaving_cancels_and_refunds_everyone(db: Database) -> None:

@@ -179,6 +179,7 @@ class FakeBot:
                 create_lobby=AsyncMock(return_value=None),
                 join=AsyncMock(return_value=None),
                 leave=AsyncMock(return_value=None),
+                kick=AsyncMock(return_value=None),
                 start=AsyncMock(return_value=None),
                 play=AsyncMock(return_value=None),
                 attach_board=AsyncMock(return_value=None),

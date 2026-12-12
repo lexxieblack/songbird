@@ -202,6 +202,27 @@ async def test_lobby_rejects_an_unknown_game(cog: GamesCog, fake_ctx: discord.Ap
     assert ctx.respond_calls[0]["embed"].title == "Error"
 
 
+async def test_challenge_pings_only_the_invitee(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _ctx(fake_ctx)
+    services = cast(Any, cog.services)
+    services.games = {"dummy": DummyEngine()}
+    services.game.meta = lambda _kind: DummyEngine().meta
+    services.game.create_lobby = AsyncMock(return_value=_snapshot())
+    invitee = SimpleNamespace(id=99, name="invitee", bot=False, mention="<@99>")
+
+    await invoke(cog, "challenge", fake_ctx, user=invitee, game="dummy", bet=0)
+
+    sent = ctx.followup.calls[0][1]
+    assert "view" in sent
+    assert sent["allowed_mentions"].to_dict()["parse"] == []
+
+    ping = ctx.followup.calls[1][1]
+    assert "<@99>" in ping["content"]
+    mentions = ping["allowed_mentions"].to_dict()
+    assert mentions["users"] == [99]
+    assert mentions["parse"] == []
+
+
 async def test_challenge_rejects_yourself(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
     ctx = _ctx(fake_ctx)
 

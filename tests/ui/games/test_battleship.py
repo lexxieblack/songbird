@@ -377,6 +377,14 @@ async def test_a_due_dm_board_auto_places_before_firing() -> None:
     assert services.game.play.await_args_list[1].args == (snapshot.game.game_id, 7, "fire:11")
 
 
+async def test_the_board_mentions_who_fires_next() -> None:
+    view, _ = _board(_snapshot(_state()))
+
+    contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
+
+    assert any("<@7> to fire." in content for content in contents)
+
+
 async def test_a_finished_game_disables_every_control() -> None:
     snapshot = _snapshot(_state(placed=True), status=GameStatus.FINISHED)
     view, _ = _board(snapshot)

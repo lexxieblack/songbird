@@ -66,6 +66,7 @@ game_table = Table(
         ForeignKey("bot_user.user_id", ondelete="SET NULL", name="game_invitee_id_fkey"),
         nullable=True,
     ),
+    Column("excluded_ids", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("capacity", SmallInteger, nullable=False, server_default="2"),
     Column("bet", BigInteger, nullable=False, server_default="0"),
     Column("status", Text, nullable=False, server_default="lobby"),
@@ -105,6 +106,7 @@ class Game(BaseDBModel):
     message_id: int | None
     host_id: int | None
     invitee_id: int | None
+    excluded_ids: list[int] = Field(default_factory=list)
     capacity: int
     bet: int
     status: GameStatus

@@ -4,7 +4,7 @@ No Discord, no clock, no randomness at play time. Fleets are generated once
 from the seed, and every coordinate the public grid reveals came from a shot.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import datetime, timedelta
 from random import Random
 from typing import Final, Literal
@@ -174,7 +174,7 @@ class BattleshipEngine(BaseEngine):
             reason="complete",
         )
 
-    def public_text(self, state: BaseModel, *, status: bool = True) -> str:
+    def public_text(self, state: BaseModel, *, status: bool = True, names: Mapping[int, str] | None = None) -> str:
         if not isinstance(state, BattleshipState):
             raise InvalidMove("Wrong state for Battleship.")
 
@@ -183,10 +183,17 @@ class BattleshipEngine(BaseEngine):
         lines.extend(self._grid_lines(self._public_cells(state, 1 - turn)))
         if status:
             lines.append("")
-            lines.append(f"**{self.status_text(state)}**")
+            lines.append(f"**{self.status_text(state, names=names)}**")
         return "\n".join(lines)
 
-    def target_text(self, state: BaseModel, seat: int, *, status: bool = True) -> str | None:
+    def target_text(
+        self,
+        state: BaseModel,
+        seat: int,
+        *,
+        status: bool = True,
+        names: Mapping[int, str] | None = None,
+    ) -> str | None:
         """One seat's own target grid, for a DM board nobody else can see."""
         if not isinstance(state, BattleshipState) or seat not in (0, 1):
             return None
@@ -195,7 +202,7 @@ class BattleshipEngine(BaseEngine):
         lines.extend(self._grid_lines(self._public_cells(state, 1 - seat)))
         if status:
             lines.append("")
-            lines.append(f"**{self.status_text(state)}**")
+            lines.append(f"**{self.status_text(state, names=names)}**")
         return "\n".join(lines)
 
     def private_text(self, state: BaseModel, seat: int) -> str | None:
@@ -454,7 +461,7 @@ class BattleshipEngine(BaseEngine):
                 cells.append(UNKNOWN)
         return cells
 
-    def status_text(self, state: BattleshipState) -> str:
+    def status_text(self, state: BattleshipState, *, names: Mapping[int, str] | None = None) -> str:
         winner = self._winner(state)
         if winner is not None:
             return f"{_COLOURS[winner]} wins."
@@ -471,5 +478,6 @@ class BattleshipEngine(BaseEngine):
                 parts.append(f"{colour} fired at {where}: sank the {shot.ship}.")
             else:
                 parts.append(f"{colour} fired at {where}: {shot.result}.")
-        parts.append(f"{_COLOURS[state.turn]} to fire.")
+        turn_name = (names or {}).get(state.turn, _COLOURS[state.turn])
+        parts.append(f"{turn_name} to fire.")
         return " ".join(parts)

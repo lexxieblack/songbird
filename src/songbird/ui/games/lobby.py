@@ -4,11 +4,11 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from discord import AllowedMentions, ButtonStyle, Interaction
-from discord.ui import ActionRow, BaseView, Button, DesignerModal, DesignerView, InputText, Label, TextDisplay
+from discord.ui import ActionRow, BaseView, Button, DesignerModal, DesignerView, InputText, Label, Section, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, GameMeta
-from songbird.ui.custom_components import generate_container
+from songbird.ui.custom_components import CallbackButton, generate_container
 from songbird.ui.games.boards import refresh_boards
 from songbird.ui.games.help import HelpView, entries
 
@@ -99,6 +99,11 @@ class LobbyView(DesignerView):
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
         self._help_items = entries(services.game.enabled_metas())
+        # The one seat the host may kick. Capacity 2 today, so a single button is enough.
+        self._kickable_id = next(
+            (player.user_id for player in snapshot.players if player.user_id != snapshot.game.host_id),
+            None,
+        )
 
         joined = {player.seat: player for player in snapshot.players}
         lines: list[str] = []
@@ -116,8 +121,22 @@ class LobbyView(DesignerView):
                 f"-# Waiting for {len(snapshot.players)}/{snapshot.game.capacity} · "
                 f"{_stake(self.meta, snapshot.game.bet)}"
             ),
-            TextDisplay("\n".join(lines)),
         ]
+        seats: TextDisplay[Any, Any] = TextDisplay("\n".join(lines))
+        if self._kickable_id is not None and snapshot.game.host_id is not None:
+            components.append(
+                Section(
+                    seats,
+                    accessory=CallbackButton(
+                        "Kick",
+                        lambda interaction: self.act(interaction, "kick"),
+                        author_id=snapshot.game.host_id,
+                        custom_id=f"game:{self.game_id}:kick",
+                    ),
+                )
+            )
+        else:
+            components.append(seats)
         if snapshot.game.invitee_id is not None:
             components.append(TextDisplay(f"-# Reserved for <@{snapshot.game.invitee_id}>."))
 
@@ -144,12 +163,17 @@ class LobbyView(DesignerView):
         user = interaction.user
         if user is None:
             return
+        target = self._kickable_id
+        if action == "kick" and target is None:
+            return
         await interaction.response.defer()
         try:
             if action == "join":
                 snapshot = await self.services.game.join(self.game_id, user.id)
             elif action == "leave":
                 snapshot = await self.services.game.leave(self.game_id, user.id)
+            elif action == "kick" and target is not None:
+                snapshot = await self.services.game.kick(self.game_id, user.id, target)
             elif action == "start":
                 snapshot = await self.services.game.start(self.game_id, user.id)
             else:

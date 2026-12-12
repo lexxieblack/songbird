@@ -103,6 +103,15 @@ def _button(view: object, action: str) -> Any:
     raise AssertionError(f"No button for {action!r}")
 
 
+async def test_the_board_mentions_who_moves_next() -> None:
+    snapshot = _snapshot()
+    view, _ = _board(snapshot, _state())
+
+    contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
+
+    assert any("<@7> to move." in content for content in contents)
+
+
 async def test_every_cell_gets_a_button_with_the_game_id() -> None:
     snapshot = _snapshot()
     view, _ = _board(snapshot, _state())

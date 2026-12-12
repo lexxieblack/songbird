@@ -132,6 +132,12 @@ class GameRepository:
         stmt = update(game_table).where(game_table.c.game_id == game_id).values(invitee_id=None)
         await self.session.execute(stmt)
 
+    async def set_excluded_ids(self, game_id: UUID, user_ids: list[int]) -> Game:
+        """Replace the lobby's kick list. Callers mutate under a row lock."""
+        stmt = update(game_table).where(game_table.c.game_id == game_id).values(excluded_ids=user_ids).returning(game_table)
+        row = (await self.session.execute(stmt)).mappings().one()
+        return Game.model_validate(row)
+
     async def update_state(
         self,
         game_id: UUID,

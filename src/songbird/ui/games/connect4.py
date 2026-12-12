@@ -70,9 +70,15 @@ class Connect4View(DesignerView):
         players = "\n".join(f"{'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>" for player in snapshot.players)
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
-        components: list[Any] = [
-            TextDisplay(engine.public_text(state, status=outcome is None)),
-        ]
+        board = engine.public_text(state, status=False) if isinstance(state, Connect4State) else engine.public_text(state)
+        turn_user = (
+            next((player.user_id for player in snapshot.players if player.seat == state.turn), None)
+            if isinstance(state, Connect4State) and active
+            else None
+        )
+        text = f"{board}\n\n**<@{turn_user}> to move.**" if turn_user is not None else board
+
+        components: list[Any] = [TextDisplay(text)]
         if outcome:
             components.append(TextDisplay(outcome))
         components.append(TextDisplay(f"{players}{bet}"))

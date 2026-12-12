@@ -73,6 +73,10 @@ class NotInvited(GameError):
     default_message = "That challenge was not sent to you."
 
 
+class Kicked(GameError):
+    default_message = "You were kicked from that lobby."
+
+
 class HostOnly(GameError):
     default_message = "Only the host can do that."
 

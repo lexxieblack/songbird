@@ -105,6 +105,14 @@ class TicTacToeView(DesignerView):
             players = f"{players} vs 🤖"
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
+        turn_user = (
+            next((player.user_id for player in snapshot.players if player.seat == state.turn), None)
+            if isinstance(state, TicTacToeState) and active and not solo
+            else None
+        )
+        if turn_user is not None:
+            text = f"**<@{turn_user}> to move.**"
+
         # The buttons are the board, so the text is just the state of play.
         components: list[Any] = [TextDisplay(outcome or text), TextDisplay(f"{players}{bet}")]
 

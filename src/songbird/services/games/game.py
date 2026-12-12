@@ -25,6 +25,7 @@ from songbird.games.base import (
     HostOnly,
     InvalidBet,
     InvalidMove,
+    Kicked,
     LobbyClosed,
     LobbyFull,
     NotInvited,
@@ -145,6 +146,8 @@ class GameService:
                 raise LobbyClosed
             if game.invitee_id is not None and game.invitee_id != user_id:
                 raise NotInvited
+            if user_id in game.excluded_ids:
+                raise Kicked
 
             players = await repos.games.players(game_id)
             if any(player.user_id == user_id for player in players):
@@ -203,6 +206,32 @@ class GameService:
                 if game is None:
                     raise LobbyClosed
             return await repos.games.snapshot(game)
+
+    async def kick(self, game_id: UUID, host_id: int, target_id: int) -> GameSnapshot:
+        """Host-only: remove a seat, refund its stake, and bar that player from the table."""
+        async with self.db.session() as repos:
+            game = await repos.games.lock(game_id)
+            if game is None:
+                raise LobbyClosed
+            if game.status is not GameStatus.LOBBY:
+                raise LobbyClosed
+            if game.host_id != host_id or target_id == host_id:
+                raise HostOnly
+
+            players = await repos.games.players(game_id)
+            player = next((candidate for candidate in players if candidate.user_id == target_id), None)
+            if player is None:
+                raise NotPlaying
+
+            if player.stake:
+                await self.wallet.refund_within(repos, player.user_id, player.stake, game_id)
+            await repos.games.remove_player(game_id, target_id)
+            await repos.games.set_excluded_ids(game_id, [*game.excluded_ids, target_id])
+
+            updated = await repos.games.find(game_id)
+            if updated is None:
+                raise LobbyClosed
+            return await repos.games.snapshot(updated)
 
     async def start(self, game_id: UUID, host_id: int) -> GameSnapshot:
         async with self.db.session() as repos:

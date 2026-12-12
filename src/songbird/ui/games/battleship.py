@@ -114,10 +114,16 @@ class BattleshipView(DesignerView):
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
         outcome = result_text(snapshot)
+        turn_user = (
+            next((player.user_id for player in snapshot.players if player.seat == self.state.turn), None)
+            if active and isinstance(self.state, BattleshipState)
+            else None
+        )
+        names = {self.state.turn: f"<@{turn_user}>"} if turn_user is not None and isinstance(self.state, BattleshipState) else None
         if seat is None:
-            text = engine.public_text(self.state, status=outcome is None)
+            text = engine.public_text(self.state, status=outcome is None, names=names)
         else:
-            text = engine.target_text(self.state, seat, status=outcome is None) or engine.public_text(self.state)
+            text = engine.target_text(self.state, seat, status=outcome is None, names=names) or engine.public_text(self.state)
 
         components: list[Any] = [TextDisplay(text)]
         if outcome:

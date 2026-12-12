@@ -113,6 +113,15 @@ async def test_a_finished_game_disables_every_button() -> None:
     assert all(button_in(view, label).disabled for label in ("1", "2", "3", "4", "5", "6", "7", "Resign"))
 
 
+async def test_the_board_mentions_who_moves_next() -> None:
+    state = _state()
+    view, _ = _board(_snapshot(state), state)
+
+    contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
+
+    assert any("<@7> to move." in content for content in contents)
+
+
 async def test_a_resigned_game_says_who_forfeited() -> None:
     snapshot = _snapshot(status=GameStatus.FINISHED)
     players = [

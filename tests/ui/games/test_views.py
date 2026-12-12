@@ -180,6 +180,7 @@ def _services(snapshot: GameSnapshot) -> Any:
             enabled_metas=lambda: [GameMeta(kind="dummy", name="Dummy", emoji="🧪")],
             join=AsyncMock(return_value=snapshot),
             leave=AsyncMock(return_value=snapshot),
+            kick=AsyncMock(return_value=snapshot),
             start=AsyncMock(return_value=snapshot),
         )
     )
@@ -189,6 +190,41 @@ def _lobby(snapshot: GameSnapshot) -> tuple[LobbyView, Any]:
     services = _services(snapshot)
     view = LobbyView(snapshot, cast(Any, services))
     return view, services
+
+
+def _full_lobby() -> GameSnapshot:
+    snapshot = _snapshot()
+    joiner = GamePlayer(
+        game_id=snapshot.game.game_id,
+        user_id=2,
+        seat=1,
+        outcome=None,
+        stake=50,
+        rating_before=None,
+        rating_after=None,
+    )
+    return snapshot.model_copy(update={"players": [*snapshot.players, joiner]})
+
+
+async def test_host_can_kick_the_other_seat() -> None:
+    snapshot = _full_lobby()
+    view, services = _lobby(snapshot)
+    assert view.is_persistent()
+
+    interaction = FakeInteraction(user_id=1)
+    await button_in(view, "Kick").callback(as_interaction(interaction))
+
+    services.game.kick.assert_awaited_once_with(snapshot.game.game_id, 1, 2)
+    assert interaction.response.defer_calls
+
+
+async def test_a_guest_cannot_kick() -> None:
+    snapshot = _full_lobby()
+    view, services = _lobby(snapshot)
+
+    await button_in(view, "Kick").callback(as_interaction(FakeInteraction(user_id=2)))
+
+    services.game.kick.assert_not_awaited()
 
 
 async def test_lobby_view_is_persistent() -> None:

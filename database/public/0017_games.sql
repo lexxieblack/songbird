@@ -1,6 +1,7 @@
 -- Game lifecycle. One row per lobby or match; per-seat truth lives in
--- game_player.outcome and status says how the game ended. The state column is
--- the one deliberate JSONB exception: thirteen game engines share this table.
+-- game_player.outcome and status says how the game ended. state is the one
+-- engine-owned JSONB blob: thirteen game engines share this table. excluded_ids
+-- is the lobby kick list, so it expires with the row.
 --
 -- guild_id IS NULL means a DM match. It counts on the global leaderboard only,
 -- which is a product decision and the schema makes the other reading impossible.
@@ -12,6 +13,7 @@ CREATE TABLE game (
     message_id     BIGINT,
     host_id        BIGINT,
     invitee_id     BIGINT,
+    excluded_ids   JSONB NOT NULL DEFAULT '[]'::jsonb,
     capacity       SMALLINT NOT NULL DEFAULT 2,
     bet            BIGINT NOT NULL DEFAULT 0,
     status         TEXT NOT NULL DEFAULT 'lobby',

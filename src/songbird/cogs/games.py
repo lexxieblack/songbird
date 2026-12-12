@@ -307,6 +307,13 @@ class GamesCog(BaseCog):
         if channel_id is not None:
             self.bot.add_view(view, message_id=message.id)
             await self.services.game.attach_board(snapshot.game.game_id, channel_id, message.id)
+
+        # A component mention on a followup only highlights; the ping needs content.
+        await ctx.followup.send(
+            f"{user.mention} — **{ctx.author.mention}** challenged you to **{meta.emoji} {meta.name}**.",
+            allowed_mentions=discord.AllowedMentions(everyone=False, users=[user], roles=False, replied_user=False),
+            delete_after=600,
+        )
         self.logger.info("Challenge created", user_id=ctx.author.id, username=ctx.author.name, kind=game, bet=bet)
 
     @games.command(name="lobby", description="Open a table anyone can join")
