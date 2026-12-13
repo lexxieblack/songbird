@@ -62,6 +62,25 @@ async def test_from_link_rejects_a_non_http_link(service: GifService) -> None:
         await service.from_link("not a link", 0, 5, 10_000)
 
 
+@pytest.mark.parametrize("domain", ["discordapp.com", "discordapp.net"])
+async def test_from_link_accepts_discord_media_domains(
+    service: GifService,
+    monkeypatch: pytest.MonkeyPatch,
+    domain: str,
+) -> None:
+    monkeypatch.setattr(gif_module, "domain_of", lambda _url: domain)
+    captured = _fake_ytdlp(monkeypatch)
+
+    async def fake_convert(*_args: object, **_kwargs: object) -> bytes:
+        return b"GIF89a"
+
+    monkeypatch.setattr(service, "_convert", fake_convert)
+    url = f"https://cdn.{domain}/attachments/1/2/clip.mp4?ex=1&is=2&hm=3&"
+
+    assert await service.from_link(url, 0, 5, 10_000) == b"GIF89a"
+    assert captured["url"] == url
+
+
 class _FakeProcess:
     def __init__(self, *, returncode: int | None = 0, stderr: bytes = b"", hangs: bool = False) -> None:
         self.returncode = returncode

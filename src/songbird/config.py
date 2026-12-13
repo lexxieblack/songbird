@@ -220,6 +220,8 @@ class GifSettings(_ConfigModel):
         "youtube.com",
         "youtu.be",
         "reddit.com",
+        "discordapp.com",
+        "discordapp.net",
     ]
     max_source_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
     max_output_bytes: int = Field(default=10 * 1024 * 1024, ge=1)

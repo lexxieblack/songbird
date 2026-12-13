@@ -33,7 +33,7 @@ Fix social media embeds automatically (when the domain is marked `chat` in the c
 The bot also fixes every link in a message, and the first reposted link carries a **Restore** button that puts the original embed back.
 
 ### GIF Conversion (`/gif`)
-Turn a short video into a GIF from a link (X, Bluesky, TikTok, Instagram, YouTube, or Reddit) or an uploaded video, with optional start time and length:
+Turn a short video into a GIF from a link (X, Bluesky, TikTok, Instagram, YouTube, Reddit, or a Discord media link) or an uploaded video, with optional start time and length:
 - `/gif link:https://x.com/... start:2 duration:5`
 - `/gif` with a video attachment instead of a link
 
