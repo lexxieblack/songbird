@@ -18,10 +18,12 @@ from songbird.bot import SongbirdBot
 from songbird.cogs.tools import ToolsCog
 from songbird.commands.tools.currency import CurrencyHandler
 from songbird.models.currency import ConversionResult, Currency, CurrencyError
-from songbird.models.exception import GifError
+from songbird.models.exception import GifError, SearchError
 from songbird.models.translation import TranslationError
+from songbird.services.search import SearchResult
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
+from songbird.ui.views.sources import SourceLinksView
 from songbird.ui.views.translate import TranslateView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx, make_message
@@ -721,3 +723,128 @@ async def test_gif_is_rate_limited(
     cast(Any, second.author).id = 42
     with pytest.raises(commands.CommandOnCooldown):
         await invoke(cog, "gif", cast(Any, second), link="https://x.com/user/status/1", video=None, start=0, duration=None)
+
+
+class FakeSearch:
+    def __init__(self, results: list[SearchResult] | None = None) -> None:
+        self.results = results or []
+        self.error: Exception | None = None
+        self.calls: list[tuple[str, str | None]] = []
+
+    async def search(self, query: str, *, site: str | None = None) -> list[SearchResult]:
+        if self.error is not None:
+            raise self.error
+        self.calls.append((query, site))
+        return self.results
+
+
+def _search_results() -> list[SearchResult]:
+    return [
+        SearchResult(title="Jaina Proudmoore", url="https://www.wowhead.com/jaina", description="A page about Jaina."),
+        SearchResult(title="Jaina - WoW", url="https://www.wowhead.com/npc=1", description="NPC entry."),
+        SearchResult(title="Jaina lore", url="https://warcraft.wiki.gg/jaina", description="Wiki page."),
+    ]
+
+
+async def test_search_shows_the_top_result_and_buttons_for_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeSearch(_search_results())
+    monkeypatch.setattr(cog.services, "search", service)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="wowhead jaina proudmoore", site=None)
+
+    assert ctx.defer_calls == [{}]
+    assert service.calls == [("wowhead jaina proudmoore", None)]
+    content = ctx.followup.calls[0][1]["content"]
+    assert content == "**Jaina Proudmoore**\nA page about Jaina.\n<https://www.wowhead.com/jaina>"
+    view = ctx.followup.calls[0][1]["view"]
+    assert isinstance(view, SourceLinksView)
+    assert len(view.children) == 2
+    assert ctx.followup.calls[0][1]["allowed_mentions"].everyone is False
+
+
+async def test_search_sends_one_result_without_a_view(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    monkeypatch.setattr(cog.services, "search", FakeSearch(_search_results()[:1]))
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    assert "view" not in ctx.followup.calls[0][1]
+
+
+async def test_search_reports_no_results(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    monkeypatch.setattr(cog.services, "search", FakeSearch())
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "No results for that query."
+
+
+async def test_search_reports_no_results_on_the_requested_site(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    monkeypatch.setattr(cog.services, "search", FakeSearch())
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site="https://www.wowhead.com")
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "No results on wowhead.com."
+
+
+async def test_search_reports_an_unavailable_service(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeSearch()
+    service.error = SearchError("Brave returned 429")
+    monkeypatch.setattr(cog.services, "search", service)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Search is unavailable right now."
+
+
+async def test_search_rejects_an_empty_query(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="   ", site=None)
+
+    assert ctx.defer_calls == []
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Please provide something to search for."
+
+
+async def test_search_is_on_cooldown_per_user(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    monkeypatch.setattr(cog.services, "search", FakeSearch(_search_results()))
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    with pytest.raises(commands.CommandOnCooldown):
+        await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    assert len(ctx.defer_calls) == 1

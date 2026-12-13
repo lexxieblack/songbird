@@ -14,6 +14,7 @@ BASE: dict[str, object] = {
     "blackwall": {},
     "db": {"url": "postgresql+psycopg://init"},
     "llm": {"api_key": "init-llm"},
+    "search": {"api_key": "init-search"},
     "wolfram": {"api_key": "init-wolfram"},
     "translation": {"api_key": "init-translation"},
     "gif": {},
@@ -48,6 +49,9 @@ def test_defaults() -> None:
     assert settings.llm.retry.initial_delay == 1.0
     assert settings.llm.retry.max_delay == 60.0
     assert settings.llm.export_cooldown_seconds == 7200
+    assert settings.search.results_count == 5
+    assert settings.search.cooldown_seconds == 10
+    assert settings.search.country is None
     assert settings.db.retention_count == 200
     assert settings.db.pool_size == 5
     assert settings.db.max_overflow == 10
@@ -82,6 +86,8 @@ def test_nested_env_vars_use_double_underscore(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("LLM__API_KEY", "env-llm")
     monkeypatch.setenv("LLM__RETRY__MAX_ATTEMPTS", "9")
     monkeypatch.setenv("WOLFRAM__API_KEY", "env-wolfram")
+    monkeypatch.setenv("SEARCH__API_KEY", "env-search")
+    monkeypatch.setenv("SEARCH__COUNTRY", "gb")
     monkeypatch.setenv("TRANSLATION__API_KEY", "env-translation")
 
     settings = _build(blackwall={}, gif={}, games={}, links={})
@@ -94,6 +100,8 @@ def test_nested_env_vars_use_double_underscore(monkeypatch: pytest.MonkeyPatch) 
     assert settings.llm.api_key == "env-llm"
     assert settings.llm.retry.max_attempts == 9
     assert settings.wolfram.api_key == "env-wolfram"
+    assert settings.search.api_key == "env-search"
+    assert settings.search.country == "GB"
     assert settings.translation.api_key == "env-translation"
 
 
@@ -144,6 +152,8 @@ def test_toml_beats_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
                 'url = "postgresql+psycopg://toml"',
                 "[llm]",
                 'api_key = "toml-llm"',
+                "[search]",
+                'api_key = "toml-search"',
                 "[wolfram]",
                 'api_key = "toml-wolfram"',
                 "[translation]",
@@ -166,6 +176,7 @@ def test_toml_beats_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     assert settings.bot.owner_id == 7
     assert settings.bot.debug_guild_id == 11
     assert settings.llm.api_key == "toml-llm"
+    assert settings.search.api_key == "toml-search"
     assert settings.translation.api_key == "toml-translation"
 
 
@@ -181,6 +192,8 @@ def test_load_config_reads_config_toml(tmp_path: Path, monkeypatch: pytest.Monke
                 'url = "postgresql+psycopg://toml"',
                 "[llm]",
                 'api_key = "toml-llm"',
+                "[search]",
+                'api_key = "toml-search"',
                 "[wolfram]",
                 'api_key = "toml-wolfram"',
                 "[translation]",
@@ -197,6 +210,7 @@ def test_load_config_reads_config_toml(tmp_path: Path, monkeypatch: pytest.Monke
 
     assert settings.bot.owner_id == 8
     assert settings.llm.api_key == "toml-llm"
+    assert settings.search.api_key == "toml-search"
     assert settings.translation.api_key == "toml-translation"
 
 

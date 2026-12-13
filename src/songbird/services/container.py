@@ -24,6 +24,7 @@ from songbird.services.llm import LLMService
 from songbird.services.management import ManagementService
 from songbird.services.member_roles import MemberRolesService
 from songbird.services.memory import MemoryService
+from songbird.services.search import SearchService
 from songbird.services.server_settings import ServerSettingsService
 from songbird.services.translation import TranslationService
 from songbird.services.user_settings import UserSettingsService
@@ -50,6 +51,7 @@ class ServiceContainer:
     image_translation: ImageTranslationService
     link_fixer: LinkFixerService
     wolfram: WolframService
+    search: SearchService
     currency: CurrencyService
     gif: GifService
     chat: ChatService
@@ -95,6 +97,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
     )
     link_fixer = LinkFixerService(settings, logger=log.bind(service="link_fixer"))
     wolfram = WolframService(settings, logger=log.bind(service="wolfram"))
+    search = SearchService(settings, logger=log.bind(service="search"))
     currency = CurrencyService(logger=log.bind(service="currency"))
     gif = GifService(settings.gif, logger=log.bind(service="gif"))
 
@@ -139,6 +142,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         image_translation=image_translation,
         link_fixer=link_fixer,
         wolfram=wolfram,
+        search=search,
         currency=currency,
         gif=gif,
         chat=chat,
@@ -155,7 +159,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         blackwall=blackwall,
         bot_settings=bot_settings,
         feedback=feedback,
-        closeables=(db, llm, translation, image_translation, link_fixer, wolfram, currency),
+        closeables=(db, llm, translation, image_translation, link_fixer, wolfram, search, currency),
     )
 
     log.info("Service container ready")

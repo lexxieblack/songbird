@@ -198,6 +198,24 @@ class WolframSettings(_ConfigModel):
     api_key: str
 
 
+class SearchSettings(_ConfigModel):
+    api_key: str
+    results_count: int = Field(default=5, ge=1, le=10)
+    cooldown_seconds: int = Field(default=10, ge=0)
+    timeout_seconds: int = Field(default=5, ge=1)
+    country: str | None = None
+
+    @field_validator("country")
+    @classmethod
+    def _normalise_country(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        code = value.strip().upper()
+        if len(code) != 2 or not code.isalpha():
+            raise ValueError("country must be a two-letter code")
+        return code
+
+
 class TranslationSettings(_ConfigModel):
     api_key: str
     image_cooldown_seconds: int = Field(default=30, ge=0)
@@ -281,6 +299,7 @@ class Settings(BaseSettings):
     blackwall: BlackwallSettings
     db: DatabaseSettings
     llm: LLMSettings
+    search: SearchSettings
     wolfram: WolframSettings
     translation: TranslationSettings
     gif: GifSettings

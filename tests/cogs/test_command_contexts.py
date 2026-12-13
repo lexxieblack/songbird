@@ -30,6 +30,7 @@ EXPECTED = {
     "Translate": _BOTH,
     "file": _BOTH,
     "wolfram": _BOTH,
+    "search": _BOTH,
     "convert": _BOTH,
     "fix": _BOTH,
     "gif": _BOTH,

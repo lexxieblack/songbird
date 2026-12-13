@@ -47,6 +47,9 @@ Translate text between languages via Google Cloud Translation. Right-click a mes
 ### Wolfram Alpha (`/wolfram`)
 Query Wolfram Alpha for computational knowledge, math, and factual answers — returns a GIF result.
 
+### Web Search (`/search`)
+Find web pages for a topic without an AI model in the path: `/search query:wowhead jaina proudmoore` returns the top result with its title, snippet, and link, plus the next few as link buttons. Add an optional `site` to pin the domain, for example `site:wowhead.com`. Results come from the Brave Search API, so they are ranked and returned as-is.
+
 ### Convert (`/convert`)
 Convert between currencies using ECB reference rates.
 
@@ -109,6 +112,7 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/translate` | Translate text between languages |
 | Translate (context menu) | Translate a message, or an image in it |
 | `/wolfram` | Query Wolfram Alpha |
+| `/search` | Find web pages about a topic |
 | `/convert` | Convert between currencies (ECB rates) |
 | `/fix` | Fix social media links for better embeds |
 | `/gif` | Turn a short video link, video, or image upload into a GIF |
@@ -144,6 +148,7 @@ Personal-install commands also work in servers, including servers where Songbird
 - **PostgreSQL** ([website](https://www.postgresql.org/))
 - **Google Gemini API key** ([get one here](https://aistudio.google.com/apikey))
 - **Wolfram Alpha API key** ([get one here](https://developer.wolframalpha.com/))
+- **Brave Search API key** ([get one here](https://api-dashboard.search.brave.com/))
 - **Discord Bot Token** ([create an app](https://discord.com/developers/applications))
 - **Privileged intents** — in the Developer Portal, open your app → **Bot** → **Privileged Gateway Intents** and enable **Message Content** and **Server Members**
 
@@ -177,6 +182,7 @@ Songbird loads settings from `config.toml`, constructor arguments, environment v
 | `LLM__API_KEY` | Google Gemini API key |
 | `TRANSLATION__API_KEY` | Google Cloud Translation API key |
 | `WOLFRAM__API_KEY` | Wolfram Alpha API key |
+| `SEARCH__API_KEY` | Brave Search API key |
 | `BOT__OWNER_ID` | Your Discord user ID |
 | `BOT__FEEDBACK_CHANNEL_ID` | Forum channel ID for feedback |
 | `BOT__MANAGEMENT_GUILD_ID` | Optional server ID where owner-only management commands are visible |

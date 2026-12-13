@@ -14,10 +14,13 @@ from songbird.commands.tools.translate import TranslateHandler
 from songbird.commands.tools.wolfram import WolframHandler
 from songbird.listeners.common import send_messages
 from songbird.models.currency import CurrencyError
-from songbird.models.exception import GifError
+from songbird.models.exception import GifError, SearchError
+from songbird.models.llm import LLMSource
 from songbird.models.translation import TranslationError
+from songbird.services.search import normalise_site
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
+from songbird.ui.views.sources import SourceLinksView
 from songbird.ui.views.translate import TranslateView
 from songbird.utils.cooldown import check_cooldown
 from songbird.utils.text import link as format_link
@@ -53,6 +56,9 @@ class ToolsCog(BaseCog):
         )
         self._gif_cooldown: commands.CooldownMapping = commands.CooldownMapping.from_cooldown(
             1, self.settings.gif.cooldown_seconds, commands.BucketType.user
+        )
+        self._search_cooldown: commands.CooldownMapping = commands.CooldownMapping.from_cooldown(
+            1, self.settings.search.cooldown_seconds, commands.BucketType.user
         )
 
         self.logger.debug("Tool handlers initialized")
@@ -283,6 +289,55 @@ class ToolsCog(BaseCog):
         except Exception as e:
             self.logger.exception("Fix error", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Link fixing failed.")
+
+    @discord.slash_command(
+        name="search",
+        description="Find web pages about a topic",
+        **BOTH_APPS,
+    )
+    async def search(
+        self,
+        ctx: discord.ApplicationContext,
+        query: str = discord.Option(str, description="What to search for"),  # type: ignore[assignment]
+        site: str | None = discord.Option(  # type: ignore[assignment]
+            str, description="Only return results from this domain", required=False, default=None
+        ),
+    ) -> None:
+        if not query.strip():
+            await self.send_error(ctx, "Please provide something to search for.")
+            return
+
+        await check_cooldown(self._search_cooldown, ctx.author, self.bot)
+        await ctx.defer()
+
+        self.logger.info("Search command", user_id=ctx.author.id, username=ctx.author.name, query=query, site=site)
+
+        try:
+            results = await self.services.search.search(query, site=site)
+        except SearchError as e:
+            self.logger.exception("Search unavailable", user_id=ctx.author.id, username=ctx.author.name, query=query, error=e)
+            await self.send_error(ctx, "Search is unavailable right now.")
+            return
+        except Exception as e:
+            self.logger.exception("Search failed", user_id=ctx.author.id, username=ctx.author.name, query=query, error=e)
+            await self.send_error(ctx, "Search failed.")
+            return
+
+        if not results:
+            domain = normalise_site(site)
+            await self.send_error(ctx, f"No results on {domain}." if domain else "No results for that query.")
+            return
+
+        top, rest = results[0], results[1:]
+        lines = [f"**{top.title}**"]
+        if top.description:
+            lines.append(top.description)
+        # Angle brackets keep the link clickable without a full page preview in the channel.
+        lines.append(f"<{top.url}>")
+        view = SourceLinksView([LLMSource(url=result.url, title=result.title) for result in rest]) if rest else None
+
+        await send_messages(ctx.followup, "\n".join(lines), view=view, max_chunks=self.followup_limit(ctx))
+        self.logger.info("Search success", user_id=ctx.author.id, username=ctx.author.name, results=len(results))
 
     @discord.slash_command(
         name="gif",

@@ -166,6 +166,7 @@ class FakeBot:
             image_translation=None,
             link_fixer=None,
             wolfram=None,
+            search=None,
             currency=None,
             gif=None,
             blackwall=None,

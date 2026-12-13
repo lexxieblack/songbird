@@ -15,6 +15,12 @@ fallback_model = "gemma-4-31b-it" # Model used when primary hits daily quota lim
 # files_max_chars = 60000
 # files_context_chars = 8000 # Preview of each stored file replayed on later turns
 
+[search]
+# results_count and cooldown_seconds protect the Brave free tier; the key lives in SEARCH__API_KEY.
+results_count = 5
+cooldown_seconds = 10
+# country = "GB"
+
 [translation]
 image_cooldown_seconds = 30
 ocr_languages = "eng+swe+deu+fra+spa+por+ita+nld+pol+rus+jpn+chi_sim+chi_tra+kor"

@@ -18,3 +18,4 @@ def test_config_toml_is_not_visible() -> None:
 def test_settings_use_fake_credentials(settings: Settings) -> None:
     assert settings.llm.api_key == "test-llm-key"
     assert settings.wolfram.api_key == "test-wolfram-key"
+    assert settings.search.api_key == "test-search-key"

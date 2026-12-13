@@ -21,7 +21,7 @@ In this policy, “we” means the person or people who run Songbird.
 | Facts you ask Songbird to remember, or that it saves about you | Our database | So the AI can remember useful context |
 | Your personal settings | Our database | To remember whether `/chat` is private, whether web search and memory are on, and whether you have seen the `/chat` privacy hint |
 | Feedback you send with `/feedback` | A Discord forum thread, plus a small record in our database linking that thread to you | So we can reply to your feedback |
-| Other command inputs, such as `/quickchat`, `/summary`, `/wolfram`, `/convert`, and `/translate` | Used to answer you; not saved to our database | To run the command you asked for |
+| Other command inputs, such as `/quickchat`, `/summary`, `/wolfram`, `/search`, `/convert`, and `/translate` | Used to answer you; not saved to our database | To run the command you asked for |
 | Game actions, wagers, and match results | Our database | To run games, settle escrow, and keep scores |
 | Daily transmission guesses, solve or fail result, and streak | Our database | To rebuild the board, score guesses, and keep streaks |
 
@@ -98,23 +98,27 @@ We use Google’s paid tier. Google says paid-tier prompts and responses are not
 
 When you use `/wolfram`, your query is sent to Wolfram Alpha. Wolfram’s privacy policy applies.
 
-### 3.3 Google Cloud Translation
+### 3.3 Brave Search
+
+When you use `/search`, your query is sent to the Brave Search API. No Discord user ID, username, server, or channel is included. Brave’s privacy policy applies.
+
+### 3.4 Google Cloud Translation
 
 When you use `/translate`, your text is sent to Google Cloud Translation. If you translate text inside an image, Songbird reads the image on its own server with Tesseract and sends only the extracted text to Google. The image itself is not uploaded.
 
-### 3.4 Link fixing
+### 3.5 Link fixing
 
 When you use `/fix`, or when the automatic link fixer sees a link in a message, Songbird may contact the linked site and the services used to improve embeds, such as vxtwitter. This is used to follow redirects and count gallery items. No account information is sent.
 
-### 3.5 GIF conversion
+### 3.6 GIF conversion
 
 When you use `/gif`, Songbird downloads the linked video, or receives your uploaded file, converts it on its own server, and posts the GIF back. The source file and the GIF are temporary and deleted shortly afterwards. They are not saved in our database. For a link, requests go to the video’s host. Instagram and age-gated videos may use a cookies file configured by the bot operator. For a link, no user data beyond the link is sent.
 
-### 3.6 Currency conversion
+### 3.7 Currency conversion
 
 When you use `/convert`, Songbird sends the currency pair to Frankfurter for European Central Bank reference rates. No user data is sent.
 
-### 3.7 Discord
+### 3.8 Discord
 
 Songbird runs on Discord. Messages, forum threads, and moderation logs that exist in Discord are also stored and governed by Discord and by the server’s own settings.
 

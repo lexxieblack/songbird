@@ -17,6 +17,7 @@ def _settings(links: dict[str, Any]) -> Settings:
         "blackwall": {},
         "db": {"url": "postgresql+psycopg://test:test@localhost:5432/test"},
         "llm": {"api_key": "test-llm-key"},
+        "search": {"api_key": "test-search-key"},
         "wolfram": {"api_key": "test-wolfram-key"},
         "translation": {"api_key": "test-translation-key"},
         "gif": {},
