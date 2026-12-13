@@ -58,8 +58,10 @@ class FakeSummary:
         self.failed_urls = failed_urls or []
         self.error: Exception | None = None
         self.texts: list[str] = []
+        self.toolsets: list[object | None] = []
 
-    async def generate(self, text: str) -> LLMResult | None:
+    async def generate(self, text: str, *, toolset: object | None = None) -> LLMResult | None:
+        self.toolsets.append(toolset)
         if self.error is not None:
             raise self.error
         self.texts.append(text)
@@ -79,9 +81,11 @@ class FakeQuickchat:
         self.answer = answer
         self.sources = sources or []
         self.messages: list[str] = []
+        self.toolsets: list[object | None] = []
 
-    async def generate(self, message: str) -> LLMResult:
+    async def generate(self, message: str, *, toolset: object | None = None) -> LLMResult:
         self.messages.append(message)
+        self.toolsets.append(toolset)
         return LLMResult(text=self.answer, sources=self.sources)
 
 

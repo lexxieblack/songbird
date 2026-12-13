@@ -4,9 +4,15 @@ from io import BytesIO
 import discord
 from discord import File
 
+from songbird.models.conversation import ChatAttachment
+
 
 def create_file_text(text: str, name: str = "file.txt") -> File:
     return File(fp=BytesIO(text.encode("utf-8")), filename=name)
+
+
+def create_attachment_files(attachments: Sequence[ChatAttachment]) -> list[File]:
+    return [create_file_text(attachment.content, attachment.filename) for attachment in attachments]
 
 
 def existing_channel_ids(guild: discord.Guild, channel_ids: Sequence[int]) -> list[int]:

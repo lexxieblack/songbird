@@ -12,10 +12,10 @@ A Discord bot that embodies the persona of **Song So Mi (Songbird)** from Cyberp
 ## Features
 
 ### AI Chat (`/chat`)
-Conversational AI driven by Google Gemini, with per-user memory and a shared conversation history stored in PostgreSQL. DMs and `/chat` are one conversation: what you say in a DM is available when you use `/chat` in a server, and vice versa. `/chat` replies are private by default in servers and can be made public in `/user-settings`. Songbird can save durable facts about you and update them when you correct them. Server admins can toggle passive mention and reply responses independently with `/server-settings`.
+Conversational AI driven by Google Gemini, with per-user memory and a shared conversation history stored in PostgreSQL. DMs and `/chat` are one conversation: what you say in a DM is available when you use `/chat` in a server, and vice versa. `/chat` replies are private by default in servers and can be made public in `/user-settings`. Songbird can save durable facts about you and update them when you correct them. When a reply is a script, config, dataset, or anything else too long to paste, it is attached as a text file with a short caption instead of being split across messages. Server admins can toggle passive mention and reply responses independently with `/server-settings`.
 
 ### Quick Chat (`/quickchat`)
-One-off AI queries with Google Search grounding and URL context — no context, no history saved. When sources are found, they appear as link buttons on the reply.
+One-off AI queries with Google Search grounding and URL context — no context, no history saved. When sources are found, they appear as link buttons on the reply. Long scripts and data can be attached as files, which are not stored.
 
 ### Summary (`/summary`)
 Summarize pasted text or read a linked page with AI.
@@ -51,7 +51,7 @@ Query Wolfram Alpha for computational knowledge, math, and factual answers — r
 Convert between currencies using ECB reference rates.
 
 ### User settings (`/user-settings`, personal install)
-Your personal panel, split into Overview, AI, and Data. Requires a personal install; it works in servers too, with replies forced private where the server restricts external apps. Under AI you can make `/chat` replies private or public in servers, toggle Google Search in chat, turn memory on or off, and manage the facts Songbird remembers. Under Data you can reset your shared conversation, delete the last exchange, export everything as JSON (two-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`), or erase all of your stored data. Conversation retention is 200 messages by default and configurable via `DB__RETENTION_COUNT`.
+Your personal panel, split into Overview, AI, and Data. Requires a personal install; it works in servers too, with replies forced private where the server restricts external apps. Under AI you can make `/chat` replies private or public in servers, toggle Google Search in chat, turn memory on or off, and manage the facts Songbird remembers. Under Data you can reset your shared conversation, delete the last exchange, export everything as JSON (two-hour cooldown by default, configurable via `LLM__EXPORT_COOLDOWN_SECONDS`), or erase all of your stored data. The export includes any files Songbird attached to its replies. Conversation retention is 200 messages by default and configurable via `DB__RETENTION_COUNT`.
 
 ### Games and eddies (`/games`)
 The shared games framework is live: a global **eddies** wallet, a once-per-day claim, lobbies and direct challenges, per-game stats, ELO leaderboards, and a per-server games toggle. Individual games appear in the hub as they ship. Pressing **Play** on a two-player game asks for the wager first, or for the starting number on a free table. The host can **Kick** a joiner from an open lobby: their stake is refunded, and they cannot rejoin that table. Game state is stored in PostgreSQL, so a table survives a restart, and every match is escrowed and settled atomically. The hub and every lobby carry a **How to play** button that opens a rules panel with a game picker, and the public daily post carries one too.

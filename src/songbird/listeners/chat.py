@@ -7,6 +7,7 @@ from songbird.db.models.chat.conversation import ConversationScope
 from songbird.listeners.common import send_messages
 from songbird.models.conversation import ChatResult, ChatSource, ConversationContext
 from songbird.ui.views.memory import MemoryButtonView
+from songbird.utils.discord import create_attachment_files
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -226,7 +227,12 @@ def load_chat(bot: SongbirdBot) -> None:
                 if response.memory_id is not None
                 else None
             )
-            await send_messages(message.channel, response.text, view=view)
+            await send_messages(
+                message.channel,
+                response.text,
+                files=create_attachment_files(response.attachments),
+                view=view,
+            )
             logger.info("Response sent successfully", user_id=message.author.id, username=message.author.name)
         except Exception:
             logger.exception("Response send failed", user_id=message.author.id, username=message.author.name)

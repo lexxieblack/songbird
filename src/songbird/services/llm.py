@@ -38,6 +38,34 @@ class LLMToolset(Protocol):
     async def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]: ...
 
 
+class CombinedToolset:
+    """Route one chat turn's tool calls across several toolsets."""
+
+    def __init__(self, *toolsets: LLMToolset) -> None:
+        self._by_name: dict[str, LLMToolset] = {}
+        declarations: list[FunctionDeclaration] = []
+        for toolset in toolsets:
+            for declaration in toolset.declarations:
+                name = declaration.name
+                if name is None:
+                    raise ValueError("a tool declaration requires a name")
+                if name in self._by_name:
+                    raise ValueError(f"duplicate tool declaration: {name}")
+                self._by_name[name] = toolset
+                declarations.append(declaration)
+        self._declarations = declarations
+
+    @property
+    def declarations(self) -> list[FunctionDeclaration]:
+        return self._declarations
+
+    async def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        toolset = self._by_name.get(name)
+        if toolset is None:
+            return {"error": "unknown_tool", "message": f"Unknown tool: {name}"}
+        return await toolset.execute(name, args)
+
+
 def _is_url_success(status: object) -> bool:
     return status is not None and str(status).upper().endswith("SUCCESS")
 

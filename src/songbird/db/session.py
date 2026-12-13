@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from songbird.config import DatabaseSettings
 from songbird.db.repositories.chat.conversation import ConversationRepository
 from songbird.db.repositories.chat.message import MessageRepository
+from songbird.db.repositories.chat.message_file import MessageFileRepository
 from songbird.db.repositories.chat.user_memory import UserMemoryRepository
 from songbird.db.repositories.feedback.thread import FeedbackThreadRepository
 from songbird.db.repositories.games.daily import DailyPlayRepository, DailyResultRepository
@@ -45,6 +46,7 @@ class Repositories:
     user_memory: UserMemoryRepository
     conversations: ConversationRepository
     messages: MessageRepository
+    message_files: MessageFileRepository
     feedback: FeedbackThreadRepository
     user_bans: UserBanRepository
     guild_bans: GuildBanRepository
@@ -73,6 +75,7 @@ def make_repositories(session: AsyncSession) -> Repositories:
         user_memory=UserMemoryRepository(session),
         conversations=ConversationRepository(session),
         messages=MessageRepository(session),
+        message_files=MessageFileRepository(session),
         feedback=FeedbackThreadRepository(session),
         user_bans=UserBanRepository(session),
         guild_bans=GuildBanRepository(session),

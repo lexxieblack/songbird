@@ -17,6 +17,7 @@ In this policy, “we” means the person or people who run Songbird.
 | What | Where it goes | Why |
 |---|---|---|
 | Messages you send to Songbird, including DMs, `/chat`, mentions, and replies | Our database | So conversations can have memory and history |
+| Text files Songbird attaches to its replies | Our database, and the Discord message | So long scripts and data are delivered as a file and can be replayed in later turns |
 | Facts you ask Songbird to remember, or that it saves about you | Our database | So the AI can remember useful context |
 | Your personal settings | Our database | To remember whether `/chat` is private, whether web search and memory are on, and whether you have seen the `/chat` privacy hint |
 | Feedback you send with `/feedback` | A Discord forum thread, plus a small record in our database linking that thread to you | So we can reply to your feedback |
@@ -145,7 +146,7 @@ Songbird runs on Discord. Messages, forum threads, and moderation logs that exis
 - **Feedback threads:** The Discord thread stays in Discord. The link between the thread and your account is deleted when you erase your data or are banned.
 - **Debug logs:** Kept according to the hosting environment’s log rotation.
 
-Conversation history is limited by message count, not by a time limit.
+Conversation history is limited by message count, not by a time limit. Files Songbird attached to a reply are deleted with that message.
 
 ---
 
@@ -153,7 +154,7 @@ Conversation history is limited by message count, not by a time limit.
 
 ### 6.1 Export your data
 
-Use `/user-settings` → **Data** → **Export data** to download a JSON file containing your shared DM and `/chat` conversation, your messages in server conversations and the replies they received, and every memory stored about you.
+Use `/user-settings` → **Data** → **Export data** to download a JSON file containing your shared DM and `/chat` conversation, your messages in server conversations and the replies they received, every memory stored about you, and the text of any files Songbird attached to those replies.
 
 It does not include model replies in server conversations that were not linked to one of your messages, or other people’s messages.
 
@@ -161,7 +162,7 @@ It does not include model replies in server conversations that were not linked t
 
 | Action | Where to find it | What it does |
 |---|---|---|
-| Reset conversation | `/user-settings` → Data → Reset conversation | Deletes your shared DM and `/chat` messages from our database |
+| Reset conversation | `/user-settings` → Data → Reset conversation | Deletes your shared DM and `/chat` messages, and any files attached to them, from our database |
 | Delete last exchange | `/user-settings` → Data → Delete last message | Deletes the newest user message and its reply from your shared conversation |
 | Forget a memory | `/user-settings` → AI → Manage memories | Deletes one stored fact |
 | Erase everything | `/user-settings` → Data → Erase everything | Deletes your settings, memories, shared conversation, authored messages, feedback link, wallet, ledger, game stats, daily transmission plays and streak, and stored role snapshots. Any live game you are in is abandoned and the other seats are refunded first. Discord messages, moderation records, and ban records stay |

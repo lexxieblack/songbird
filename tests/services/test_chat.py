@@ -13,6 +13,7 @@ from songbird.db.repositories.chat.message import MessageRepository
 from songbird.db.session import Database
 from songbird.models.conversation import ChatSource, ConversationContext
 from songbird.services.chat import ChatService
+from songbird.services.file_tools import FileToolset
 from songbird.services.llm import LLMService
 from songbird.services.memory import MemoryService
 from songbird.services.user_settings import UserSettingsService
@@ -91,7 +92,7 @@ async def test_guild_chat_formats_the_author_and_stays_in_the_guild_conversation
 
     assert messages[0].content == "Bobby (ID: 7, username: bob) in channel general said:\nhi"
     assert messages[0].author_id == 7
-    assert llm.toolsets == [None]
+    assert isinstance(llm.toolsets[0], FileToolset)
 
 
 async def test_dm_and_chat_command_share_one_user_conversation(db: Database, settings: Settings) -> None:
@@ -204,7 +205,7 @@ async def test_memory_is_injected_for_the_user_conversation(db: Database, settin
     assert llm.toolsets[0] is not None
 
 
-async def test_memory_switch_off_stops_injection_and_tools(db: Database, settings: Settings) -> None:
+async def test_memory_switch_off_stops_injection_and_memory_tools(db: Database, settings: Settings) -> None:
     await MemoryService(db).create(1, "likes cats")
     await UserSettingsService(db).update(1, UpdateUserSettings(memory_enabled=False))
     llm = FakeLLMService("hello alice")
@@ -214,7 +215,7 @@ async def test_memory_switch_off_stops_injection_and_tools(db: Database, setting
 
     request = llm.requests[0]
     assert "likes cats" not in request.user_prompt
-    assert llm.toolsets[0] is None
+    assert isinstance(llm.toolsets[0], FileToolset)
 
 
 async def test_guild_chat_does_not_use_memory(db: Database, settings: Settings) -> None:
@@ -226,7 +227,7 @@ async def test_guild_chat_does_not_use_memory(db: Database, settings: Settings) 
 
     request = llm.requests[0]
     assert "likes cats" not in request.user_prompt
-    assert llm.toolsets[0] is None
+    assert isinstance(llm.toolsets[0], FileToolset)
     assert request.search_enabled is True
 
 
@@ -257,8 +258,110 @@ async def test_export_pairs_guild_messages_with_replies(db: Database, settings: 
 
     data = await service.export_data(user_id=7)
 
-    assert data["version"] == 1
+    assert data["version"] == 2
     assert data["guild_messages"][0]["message"]["content"].endswith("guild question")
     assert data["guild_messages"][0]["reply"] is not None
     assert data["guild_messages"][0]["reply"]["content"] == "guild reply"
     assert data["memories"][0]["content"] == "likes tea"
+
+
+ATTACHED_SCRIPT = {"files": [{"filename": "script.py", "content": "print('hi')"}]}
+
+
+async def test_attachments_are_saved_and_returned(db: Database, settings: Settings) -> None:
+    llm = FakeLLMService("Here you go.")
+    llm.tool_calls = [("attach_files", ATTACHED_SCRIPT)]
+    service = _service(db, llm, settings)
+
+    result = await service.reply(context=DM_CONTEXT, message="write a script")
+
+    assert result.text == "Here you go."
+    assert [(file.filename, file.content) for file in result.attachments] == [("script.py", "print('hi')")]
+    async with db.session() as repos:
+        conversation = await repos.conversations.find_user(1)
+        assert conversation is not None
+        messages = await repos.messages.get_all(conversation.id)
+        files = await repos.message_files.list_for_messages([messages[1].id])
+
+    assert messages[1].content == "Here you go."
+    assert [file.content for file in files[messages[1].id]] == ["print('hi')"]
+
+
+async def test_empty_caption_is_replaced_when_files_are_attached(db: Database, settings: Settings) -> None:
+    llm = FakeLLMService("   ")
+    llm.tool_calls = [("attach_files", ATTACHED_SCRIPT)]
+    service = _service(db, llm, settings)
+
+    result = await service.reply(context=DM_CONTEXT, message="write a script")
+
+    assert result.text == "Attached: script.py"
+
+
+async def test_duplicate_fence_is_removed_from_the_caption(db: Database, settings: Settings) -> None:
+    llm = FakeLLMService("Sure.\n\n```python\nprint('hi')\n```")
+    llm.tool_calls = [("attach_files", ATTACHED_SCRIPT)]
+    service = _service(db, llm, settings)
+
+    result = await service.reply(context=DM_CONTEXT, message="write a script")
+
+    assert result.text == "Sure."
+
+
+async def test_history_replays_a_capped_file_preview(db: Database, settings: Settings) -> None:
+    settings.llm.files_context_chars = 10
+    llm = FakeLLMService("First.", "Second.")
+    llm.tool_calls = [("attach_files", {"files": [{"filename": "notes.txt", "content": "x" * 50}]})]
+    service = _service(db, llm, settings)
+
+    await service.reply(context=DM_CONTEXT, message="write it")
+    llm.tool_calls = []
+    await service.reply(context=DM_CONTEXT, message="change it")
+
+    context = llm.requests[1].context_messages
+    assert context is not None
+    previous = context[-1].content
+    assert "[attached file: notes.txt, 50 chars]" in previous
+    assert "x" * 10 in previous
+    assert "x" * 11 not in previous
+    assert "[truncated]" in previous
+
+
+async def test_clearing_the_conversation_deletes_attachments(db: Database, settings: Settings) -> None:
+    llm = FakeLLMService("Here you go.")
+    llm.tool_calls = [("attach_files", ATTACHED_SCRIPT)]
+    service = _service(db, llm, settings)
+    await service.reply(context=DM_CONTEXT, message="write a script")
+
+    async with db.session() as repos:
+        conversation = await repos.conversations.find_user(1)
+        assert conversation is not None
+        message = (await repos.messages.get_all(conversation.id))[1]
+
+    await service.clear(user_id=1)
+
+    async with db.session() as repos:
+        assert await repos.message_files.list_for_messages([message.id]) == {}
+
+
+async def test_export_includes_attachments(db: Database, settings: Settings) -> None:
+    llm = FakeLLMService("Here you go.")
+    llm.tool_calls = [("attach_files", ATTACHED_SCRIPT)]
+    service = _service(db, llm, settings)
+    await service.reply(context=DM_CONTEXT, message="write a script")
+
+    data = await service.export_data(user_id=1)
+
+    assert data["version"] == 2
+    assert data["conversation"][0]["files"] == []
+    assert data["conversation"][1]["files"] == [{"filename": "script.py", "content": "print('hi')", "size_bytes": 11}]
+
+
+async def test_fenced_attach_content_is_unwrapped_and_not_duplicated(db: Database, settings: Settings) -> None:
+    llm = FakeLLMService("Sure.\n\n```python\nprint('hi')\n```")
+    llm.tool_calls = [("attach_files", {"files": [{"filename": "script.py", "content": "```python\nprint('hi')\n```"}]})]
+    service = _service(db, llm, settings)
+
+    result = await service.reply(context=DM_CONTEXT, message="write a script")
+
+    assert result.text == "Sure."
+    assert [(file.filename, file.content) for file in result.attachments] == [("script.py", "print('hi')")]

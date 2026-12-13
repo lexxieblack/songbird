@@ -27,6 +27,7 @@ PUBLIC_TABLE_NAMES = (
     "guild_ban",
     "user_ban",
     "feedback_thread",
+    "message_file",
     "message",
     "conversation",
     "user_settings",

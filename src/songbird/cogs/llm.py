@@ -11,8 +11,11 @@ from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.listeners.common import send_messages
 from songbird.models.conversation import ChatSource, ConversationContext
 from songbird.models.llm import LLMSource
+from songbird.services.file_tools import FileToolset
 from songbird.ui.views.memory import MemoryButtonView
 from songbird.ui.views.sources import SourceLinksView
+from songbird.utils.discord import create_attachment_files
+from songbird.utils.text import strip_attachment_fences
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
@@ -100,14 +103,32 @@ class LLMCog(BaseCog):
         self.logger.info("Quickchat command", user_id=ctx.author.id, username=ctx.author.name, question=question)
 
         try:
-            result = await self.quickchat_handler.generate(question)
-            text = result.text if result is not None else ""
-            if not text.strip():
+            toolset = (
+                FileToolset(
+                    max_files=self.settings.llm.files_max_per_turn,
+                    max_chars=self.settings.llm.files_max_chars,
+                )
+                if self.settings.llm.files_enabled
+                else None
+            )
+            result = await self.quickchat_handler.generate(question, toolset=toolset)
+            attachments = toolset.attachments if toolset is not None else []
+            text = strip_attachment_fences(
+                result.text if result is not None else "",
+                [attachment.content for attachment in attachments],
+            ).strip()
+            if not text and not attachments:
                 await self.send_error(ctx, "I couldn't come up with an answer. Try again.", ephemeral=False)
                 return
             sources = await self._resolve_sources(result.sources) if result is not None and result.sources else []
             view = SourceLinksView(sources) if sources else None
-            await send_messages(ctx.followup, text, view=view, max_chunks=self.followup_limit(ctx))
+            await send_messages(
+                ctx.followup,
+                text,
+                files=create_attachment_files(attachments),
+                view=view,
+                max_chunks=self.followup_limit(ctx),
+            )
             self.logger.info("Quickchat success", user_id=ctx.author.id, username=ctx.author.name)
 
         except Exception as e:
@@ -162,6 +183,7 @@ class LLMCog(BaseCog):
                 await send_messages(
                     ctx.followup,
                     result.text,
+                    files=create_attachment_files(result.attachments),
                     view=view,
                     ephemeral=ephemeral,
                     max_chunks=self.followup_limit(ctx, reserve=0 if user_settings.chat_hint_seen else 1),

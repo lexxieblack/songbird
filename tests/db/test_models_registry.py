@@ -48,6 +48,7 @@ EXPECTED_TABLES = {
     "user_memory",
     "conversation",
     "message",
+    "message_file",
     "feedback_thread",
     "user_ban",
     "guild_ban",

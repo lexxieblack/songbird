@@ -11,15 +11,18 @@ from songbird.config import Settings
 from songbird.db.models.chat.conversation import Conversation, ConversationScope
 from songbird.db.models.chat.exceptions import ChatSaveError, ChatUnavailableError, EmptyMessageError
 from songbird.db.models.chat.message import CreateMessage, Message, MessageRole
+from songbird.db.models.chat.message_file import CreateMessageFile, MessageFile
 from songbird.db.session import Database, Repositories
 from songbird.models.conversation import ChatResult, ConversationContext
 from songbird.models.llm import LLMContextMessage, LLMRequest
-from songbird.services.llm import LLMService
+from songbird.services.file_tools import FileToolset
+from songbird.services.llm import CombinedToolset, LLMService
 from songbird.services.memory import MemoryService
 from songbird.services.memory_tools import MemoryToolset
 from songbird.services.user_settings import UserSettingsService
 from songbird.utils.logging import get_logger
 from songbird.utils.prompts import build_context_block, get_system_prompt
+from songbird.utils.text import strip_attachment_fences
 
 
 class ChatService:
@@ -62,22 +65,36 @@ class ChatService:
         async with self.db.session() as repos:
             conversation = await self._resolve_conversation(repos, context)
             messages = await repos.messages.get_newest(conversation.id, self.settings.llm.message_count)
+            files = await repos.message_files.list_for_messages([message.id for message in messages])
             search_enabled = user_settings.chat_search_enabled if context.scope is ConversationScope.USER else True
-            request = self._build_request(context, messages, memory_block, message, search_enabled)
+            request = self._build_request(context, messages, files, memory_block, message, search_enabled)
 
-        toolset = (
+        memory_toolset = (
             MemoryToolset(self.memory, context.user_id)
             if context.scope is ConversationScope.USER and user_settings.memory_enabled
             else None
         )
+        file_toolset = (
+            FileToolset(
+                max_files=self.settings.llm.files_max_per_turn,
+                max_chars=self.settings.llm.files_max_chars,
+            )
+            if self.settings.llm.files_enabled
+            else None
+        )
+        toolsets = [toolset for toolset in (memory_toolset, file_toolset) if toolset is not None]
+        combined = CombinedToolset(*toolsets) if len(toolsets) > 1 else (toolsets[0] if toolsets else None)
 
         try:
-            result = await self.llm.call(request, toolset=toolset)
+            result = await self.llm.call(request, toolset=combined)
         except Exception as e:
             raise ChatUnavailableError() from e
 
-        reply = result.text
-        if not reply.strip():
+        attachments = file_toolset.attachments if file_toolset is not None else []
+        reply = strip_attachment_fences(result.text, [attachment.content for attachment in attachments]).strip()
+        if not reply and attachments:
+            reply = f"Attached: {', '.join(attachment.filename for attachment in attachments)}"
+        if not reply:
             self.logger.warning("Empty LLM response, skipping save", user_id=context.user_id, username=context.username)
             return ChatResult(text="")
 
@@ -93,7 +110,7 @@ class ChatService:
                         author_id=context.user_id,
                     )
                 )
-                await repos.messages.create(
+                model_message = await repos.messages.create(
                     CreateMessage(
                         conversation_id=conversation.id,
                         role=MessageRole.MODEL,
@@ -101,11 +118,22 @@ class ChatService:
                         reply_to_id=user_message.id,
                     )
                 )
+                if attachments:
+                    await repos.message_files.create_many(
+                        [
+                            CreateMessageFile(
+                                message_id=model_message.id,
+                                filename=attachment.filename,
+                                content=attachment.content,
+                            )
+                            for attachment in attachments
+                        ]
+                    )
                 await repos.messages.trim(conversation.id, self.settings.db.retention_count)
         except Exception as e:
             raise ChatSaveError() from e
 
-        last_write = toolset.last_write if toolset is not None else None
+        last_write = memory_toolset.last_write if memory_toolset is not None else None
         self.logger.info(
             "Chat saved",
             user_id=context.user_id,
@@ -113,9 +141,11 @@ class ChatService:
             guild_id=context.guild_id,
             scope=context.scope.value,
             memory_id=last_write[0] if last_write is not None else None,
+            attachments=len(attachments),
         )
         return ChatResult(
             text=reply,
+            attachments=attachments,
             memory_id=last_write[0] if last_write is not None else None,
             memory_action=last_write[1] if last_write is not None else None,
         )
@@ -149,6 +179,8 @@ class ChatService:
             guild_messages = await repos.messages.get_authored_in_guild(user_id)
             replies = await repos.messages.get_replies_to([message.id for message, _guild_id in guild_messages])
             memories = await repos.user_memory.list_for_user(user_id)
+            conversation_files = await repos.message_files.list_for_messages([message.id for message in messages])
+            reply_files = await repos.message_files.list_for_messages([reply.id for reply in replies])
 
         replies_by_parent = {message.reply_to_id: message for message in replies if message.reply_to_id is not None}
         guild_pairs = [
@@ -162,6 +194,7 @@ class ChatService:
                     {
                         "content": reply.content,
                         "created_at": reply.created_at.isoformat(),
+                        "files": self._serialize_files(reply_files.get(reply.id, [])),
                     }
                     if (reply := replies_by_parent.get(message.id)) is not None
                     else None
@@ -171,11 +204,16 @@ class ChatService:
         ]
 
         return {
-            "version": 1,
+            "version": 2,
             "exported_at": datetime.now(UTC).isoformat(),
             "user_id": user_id,
             "conversation": [
-                {"role": message.role.value, "content": message.content, "created_at": message.created_at.isoformat()}
+                {
+                    "role": message.role.value,
+                    "content": message.content,
+                    "created_at": message.created_at.isoformat(),
+                    "files": self._serialize_files(conversation_files.get(message.id, [])),
+                }
                 for message in messages
             ],
             "guild_messages": guild_pairs,
@@ -190,6 +228,10 @@ class ChatService:
                 for memory in memories
             ],
         }
+
+    @staticmethod
+    def _serialize_files(files: list[MessageFile]) -> list[dict[str, Any]]:
+        return [{"filename": file.filename, "content": file.content, "size_bytes": file.size_bytes} for file in files]
 
     async def _resolve_conversation(self, repos: Repositories, context: ConversationContext) -> Conversation:
         await repos.users.touch(context.user_id)
@@ -209,6 +251,7 @@ class ChatService:
         self,
         context: ConversationContext,
         messages: list[Message],
+        files: dict[UUID, list[MessageFile]],
         memory_block: str,
         message: str,
         search_enabled: bool,
@@ -225,7 +268,10 @@ class ChatService:
             user_prompt_parts.append(f"<memory>\n{memory_block}\n</memory>")
         user_prompt_parts.append(self._format_user_message(context, message))
 
-        context_messages = [LLMContextMessage(role=item.role.value, content=item.content) for item in reversed(messages)]
+        context_messages = [
+            LLMContextMessage(role=item.role.value, content=self._render_history_message(item, files.get(item.id, [])))
+            for item in reversed(messages)
+        ]
         return LLMRequest(
             system_prompt=get_system_prompt(
                 self.settings.llm.persona_prompt_path,
@@ -235,6 +281,23 @@ class ChatService:
             context_messages=context_messages or None,
             search_enabled=search_enabled,
         )
+
+    def _render_history_message(self, message: Message, files: list[MessageFile]) -> str:
+        if not files:
+            return message.content
+
+        limit = self.settings.llm.files_context_chars
+        blocks = [message.content]
+        for file in files:
+            header = f"[attached file: {file.filename}, {len(file.content):,} chars]"
+            if limit <= 0:
+                blocks.append(header)
+                continue
+            preview = file.content[:limit]
+            if len(file.content) > limit:
+                preview += "\n[truncated]"
+            blocks.append(f"{header}\n{preview}")
+        return "\n\n".join(blocks)
 
     @staticmethod
     def _format_user_message(context: ConversationContext, message: str) -> str:

@@ -7,7 +7,7 @@ from google.genai.types import Content, FunctionDeclaration, Part
 
 from songbird.config import Settings
 from songbird.models.llm import LLMContextMessage, LLMRequest
-from songbird.services.llm import LLMService
+from songbird.services.llm import CombinedToolset, LLMService
 
 
 def _message(role: str, content: str) -> LLMContextMessage:
@@ -385,3 +385,39 @@ async def test_all_url_failures_leave_urls_read_false(settings: Settings) -> Non
     assert result.url_context_attempted is True
     assert result.urls_read is False
     assert result.failed_urls == ["https://bad.example"]
+
+
+class _Tool:
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    @property
+    def declarations(self) -> list[FunctionDeclaration]:
+        return [FunctionDeclaration(name=self.name, description="test tool")]
+
+    async def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append((name, args))
+        return {"tool": self.name}
+
+
+async def test_combined_toolset_concatenates_and_routes() -> None:
+    memory = _Tool("save_memory")
+    files = _Tool("attach_files")
+    combined = CombinedToolset(memory, files)
+
+    assert [declaration.name for declaration in combined.declarations] == ["save_memory", "attach_files"]
+    assert await combined.execute("attach_files", {"files": []}) == {"tool": "attach_files"}
+    assert files.calls == [("attach_files", {"files": []})]
+    assert memory.calls == []
+
+
+async def test_combined_toolset_rejects_an_unknown_tool() -> None:
+    result = await CombinedToolset(_Tool("save_memory")).execute("attach_files", {})
+
+    assert result["error"] == "unknown_tool"
+
+
+def test_combined_toolset_rejects_duplicate_names() -> None:
+    with pytest.raises(ValueError):
+        CombinedToolset(_Tool("attach_files"), _Tool("attach_files"))

@@ -1,5 +1,5 @@
 from songbird.models.llm import LLMRequest, LLMResult
-from songbird.services.llm import LLMService
+from songbird.services.llm import LLMService, LLMToolset
 from songbird.utils.logging import get_logger
 from songbird.utils.prompts import load_prompt
 
@@ -23,7 +23,7 @@ class LLMHandler:
         self.error_result = error_result
         self.logger = get_logger(__name__)
 
-    async def generate(self, message: str) -> LLMResult | None:
+    async def generate(self, message: str, *, toolset: LLMToolset | None = None) -> LLMResult | None:
         if not message or not message.strip():
             self.logger.warning("Missing text")
             return None if self.empty_result is None else LLMResult(text=self.empty_result)
@@ -36,7 +36,7 @@ class LLMHandler:
 
         try:
             self.logger.info("Generating response", text_length=len(message))
-            return await self.llm.call(llm_request)
+            return await self.llm.call(llm_request, toolset=toolset)
         except Exception as e:
             self.logger.exception("Failed to generate response", error=e)
             return LLMResult(text=self.error_result)

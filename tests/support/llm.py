@@ -1,6 +1,7 @@
 """LLM fakes: the service seam callers use, and the Google client seam beneath it."""
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -13,6 +14,7 @@ class FakeLLMService:
         self.requests: list[LLMRequest] = []
         self.toolsets: list[object | None] = []
         self.sources: list[LLMSource] = []
+        self.tool_calls: list[tuple[str, dict[str, Any]]] = []
         self.error: Exception | None = None
 
     async def call(self, request: LLMRequest, *, toolset: object | None = None) -> LLMResult:
@@ -20,6 +22,10 @@ class FakeLLMService:
         self.toolsets.append(toolset)
         if self.error is not None:
             raise self.error
+        for name, args in self.tool_calls:
+            execute = getattr(toolset, "execute", None)
+            if execute is not None:
+                await execute(name, args)
         text = self._responses.pop(0) if self._responses else ""
         return LLMResult(text=text, sources=self.sources)
 
