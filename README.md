@@ -12,13 +12,13 @@ A Discord bot that embodies the persona of **Song So Mi (Songbird)** from Cyberp
 ## Features
 
 ### AI Chat (`/chat`)
-Conversational AI driven by Google Gemini, with per-user memory and a shared conversation history stored in PostgreSQL. DMs and `/chat` are one conversation: what you say in a DM is available when you use `/chat` in a server, and vice versa. `/chat` replies are private by default in servers and can be made public in `/user-settings`. Songbird can save durable facts about you and update them when you correct them. When a reply is a script, config, dataset, or anything else too long to paste, it is attached as a text file with a short caption instead of being split across messages. Server admins can toggle passive mention and reply responses independently with `/server-settings`.
+Conversational AI driven by Google Gemini, with per-user memory and a shared conversation history stored in PostgreSQL. DMs and `/chat` are one conversation: what you say in a DM is available when you use `/chat` in a server, and vice versa. `/chat` replies are private by default in servers and can be made public in `/user-settings`. Songbird can save durable facts about you and update them when you correct them. When a reply is a script, config, dataset, or anything else too long to paste, it is attached as a text file with a short caption instead of being split across messages. Songbird can read text files and images you upload with `/chat`, in DMs, or in mentions and replies; the content is used for that turn only and the saved history keeps just the filenames. Server admins can toggle passive mention and reply responses independently with `/server-settings`.
 
 ### Quick Chat (`/quickchat`)
-One-off AI queries with Google Search grounding and URL context — no context, no history saved. When sources are found, they appear as link buttons on the reply. Long scripts and data can be attached as files, which are not stored.
+One-off AI queries with Google Search grounding and URL context — no context, no history saved. When sources are found, they appear as link buttons on the reply. Long scripts and data can be attached as files, which are not stored. A text file or image can be uploaded with the command for that query.
 
 ### Summary (`/summary`)
-Summarize pasted text or read a linked page with AI.
+Summarize pasted text, an uploaded text file or image, or read a linked page with AI.
 
 ### Link Fixing (`/fix`)
 Fix social media embeds automatically (when the domain is marked `chat` in the config) or on demand:
@@ -174,6 +174,8 @@ cp .env.example .env   # then fill in the values below
 Songbird loads settings from `config.toml`, constructor arguments, environment variables, `.env`, and Pydantic secrets files (if a secrets directory is configured), in that order — the first source with a value wins. For a normal `uv run` deployment that means `config.toml` overrides environment variables, which override `.env`. Nested values use a double underscore (`DB__URL`, `LLM__API_KEY`).
 
 `bot.status` and `bot.activity` seed the `bot_settings` table on first startup. After that, `/bot-settings` owns them and later changes to those two config values are ignored.
+
+The `[llm]` block also controls inbound uploads: `llm.attachments_enabled` turns reading uploaded text files and images on or off, and `attachments_max_per_turn`, `attachments_max_text_chars`, `attachments_max_text_total_chars`, `attachments_max_image_bytes`, `attachments_max_image_side`, and `attachments_max_total_bytes` set the per-turn limits. Text files are decoded and truncated into the prompt; images are sent to Gemini inline (scaled down past `attachments_max_image_side` or the byte cap, and dropped with a note when the text-only fallback model is in use).
 
 | Variable | Description |
 |---|---|

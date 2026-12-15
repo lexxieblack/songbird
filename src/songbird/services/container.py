@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Protocol
 from songbird.db.session import Database
 from songbird.games.registry import build_registry, validate_registry
 from songbird.games.words import load_word_lists
+from songbird.services.attachments import AttachmentLoader
 from songbird.services.blackwall import BlackwallService
 from songbird.services.bot_settings import BotSettingsService
 from songbird.services.chat import ChatService
@@ -55,6 +56,7 @@ class ServiceContainer:
     currency: CurrencyService
     gif: GifService
     chat: ChatService
+    attachments: AttachmentLoader
     guilds: GuildService
     user_settings: UserSettingsService
     memory: MemoryService
@@ -103,12 +105,14 @@ async def create_container(settings: "Settings") -> ServiceContainer:
 
     user_settings = UserSettingsService(db, logger=log.bind(service="user_settings"))
     memory = MemoryService(db, logger=log.bind(service="memory"))
+    attachments = AttachmentLoader(settings.llm, logger=log.bind(service="attachments"))
     chat = ChatService(
         db,
         llm,
         settings,
         user_settings,
         memory,
+        attachments,
         logger=log.bind(service="chat"),
     )
     guilds = GuildService(db, logger=log.bind(service="guilds"))
@@ -146,6 +150,7 @@ async def create_container(settings: "Settings") -> ServiceContainer:
         currency=currency,
         gif=gif,
         chat=chat,
+        attachments=attachments,
         guilds=guilds,
         user_settings=user_settings,
         memory=memory,

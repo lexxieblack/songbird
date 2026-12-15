@@ -205,15 +205,18 @@ class LLMService:
             use_primary = False
 
         model = self._model if use_primary else self._fallback_model
-        # The fallback model is not tool-capable; memory and URL reading are primary-only.
+        # The fallback model is not tool-capable and cannot view images.
         active_toolset = toolset if use_primary else None
         active_search = search_enabled if use_primary else False
         active_url_context = url_context_enabled if use_primary else False
+        if not use_primary:
+            messages = self._strip_images(messages)
 
         self.logger.info(
             "LLM call",
             model=model,
             message_count=len(messages or []),
+            image_count=self._image_count(messages),
             primary_blocked=not use_primary,
             search_enabled=active_search,
             url_context_enabled=active_url_context,
@@ -240,7 +243,7 @@ class LLMService:
                 )
                 return await self._call_llm(
                     system_prompt,
-                    messages,
+                    self._strip_images(messages),
                     use_primary=False,
                     search_enabled=False,
                     url_context_enabled=False,
@@ -360,6 +363,30 @@ class LLMService:
             urls_read=urls_read,
         )
 
+    @staticmethod
+    def _image_count(messages: list[Content] | None) -> int:
+        return sum(1 for content in messages or [] for part in content.parts or [] if part.inline_data is not None)
+
+    @staticmethod
+    def _strip_images(messages: list[Content] | None) -> list[Content]:
+        """Drop inline images for the text-only fallback, leaving the model a note."""
+        if not messages:
+            return []
+        result: list[Content] = []
+        for content in messages:
+            parts: list[Part] = []
+            dropped = False
+            for part in content.parts or []:
+                if part.inline_data is not None:
+                    dropped = True
+                    continue
+                parts.append(part)
+            if dropped:
+                parts.append(Part(text="[image unavailable: the fallback model cannot view images]"))
+            if parts:
+                result.append(Content(role=content.role, parts=parts))
+        return result
+
     def _build_messages(self, request: LLMRequest) -> list[Content]:
         turns: list[tuple[str, list[Part]]] = []
 
@@ -376,5 +403,7 @@ class LLMService:
             turns[-1][1].append(Part(text=request.user_prompt))
         else:
             turns.append(("user", [Part(text=request.user_prompt)]))
+
+        turns[-1][1].extend(Part.from_bytes(data=image.data, mime_type=image.mime_type) for image in request.images)
 
         return [Content(role=role, parts=parts) for role, parts in turns]

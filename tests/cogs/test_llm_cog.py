@@ -1,5 +1,6 @@
 """`LLMCog` slash commands: deferral, ban checks, handlers and follow-ups."""
 
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
@@ -9,6 +10,7 @@ import pytest
 from songbird.bot import SongbirdBot
 from songbird.cogs.llm import LLMCog
 from songbird.db.models.registry.user_settings import UpdateUserSettings
+from songbird.models.attachments import AttachedText, AttachmentBatch
 from songbird.models.conversation import ChatResult
 from songbird.models.llm import LLMResult, LLMSource
 from songbird.models.user_settings import UserSettings
@@ -59,9 +61,17 @@ class FakeSummary:
         self.error: Exception | None = None
         self.texts: list[str] = []
         self.toolsets: list[object | None] = []
+        self.attachments: list[object] = []
 
-    async def generate(self, text: str, *, toolset: object | None = None) -> LLMResult | None:
+    async def generate(
+        self,
+        text: str,
+        *,
+        toolset: object | None = None,
+        attachments: object | None = None,
+    ) -> LLMResult | None:
         self.toolsets.append(toolset)
+        self.attachments.append(attachments)
         if self.error is not None:
             raise self.error
         self.texts.append(text)
@@ -82,10 +92,18 @@ class FakeQuickchat:
         self.sources = sources or []
         self.messages: list[str] = []
         self.toolsets: list[object | None] = []
+        self.attachments: list[object] = []
 
-    async def generate(self, message: str, *, toolset: object | None = None) -> LLMResult:
+    async def generate(
+        self,
+        message: str,
+        *,
+        toolset: object | None = None,
+        attachments: object | None = None,
+    ) -> LLMResult:
         self.messages.append(message)
         self.toolsets.append(toolset)
+        self.attachments.append(attachments)
         return LLMResult(text=self.answer, sources=self.sources)
 
 
@@ -106,10 +124,10 @@ class FakeChatService:
         self.error: Exception | None = None
         self.calls: list[dict[str, Any]] = []
 
-    async def reply(self, *, context: Any, message: str) -> ChatResult:
+    async def reply(self, *, context: Any, message: str, uploads: list[object] | tuple[object, ...] = ()) -> ChatResult:
         if self.error is not None:
             raise self.error
-        self.calls.append({"context": context, "message": message})
+        self.calls.append({"context": context, "message": message, "uploads": list(uploads)})
         return ChatResult(text=self.answer or "", memory_id=self.memory_id)
 
 
@@ -462,6 +480,59 @@ async def test_chat_hint_for_user_install_skips_the_add_app_step(
     assert send.await_args is not None
     assert "You can change that in `/user-settings`" in send.await_args.args[0]
     assert "Add Songbird to your account" not in send.await_args.args[0]
+
+
+async def test_chat_forwards_the_attachment_option(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _fake(fake_ctx)
+    _set_author_names(ctx, user_id=7)
+    conversation = FakeChatService("hi there")
+    monkeypatch.setattr(cog.bot.services, "chat", conversation)
+    attachment = SimpleNamespace(filename="notes.txt")
+
+    await invoke(cog, "chat", fake_ctx, message="hello", attachment=attachment)
+
+    assert conversation.calls[0]["uploads"] == [attachment]
+
+
+async def test_quickchat_forwards_the_attachment_batch(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeQuickchat("42")
+    monkeypatch.setattr(cog, "quickchat_handler", handler)
+    batch = AttachmentBatch(texts=[AttachedText(filename="notes.txt", content="hello", total_chars=5)])
+    loader = SimpleNamespace(load=AsyncMock(return_value=batch))
+    monkeypatch.setattr(cog.bot.services, "attachments", loader)
+    attachment = SimpleNamespace(filename="notes.txt")
+
+    await invoke(cog, "quickchat", fake_ctx, question="meaning", attachment=attachment)
+
+    loader.load.assert_awaited_once_with([attachment])
+    assert handler.attachments == [batch]
+
+
+async def test_summary_forwards_the_attachment_batch(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: LLMCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeSummary("summary")
+    monkeypatch.setattr(cog, "summary_handler", handler)
+    batch = AttachmentBatch(texts=[AttachedText(filename="notes.txt", content="hello", total_chars=5)])
+    loader = SimpleNamespace(load=AsyncMock(return_value=batch))
+    monkeypatch.setattr(cog.bot.services, "attachments", loader)
+    attachment = SimpleNamespace(filename="notes.txt")
+
+    await invoke(cog, "summary", fake_ctx, text=None, attachment=attachment)
+
+    loader.load.assert_awaited_once_with([attachment])
+    assert handler.texts == [""]
+    assert handler.attachments == [batch]
 
 
 async def test_chat_hint_failure_keeps_the_reply(

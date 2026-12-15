@@ -1,6 +1,7 @@
 """Chat orchestration for the shared user conversation and guild conversations."""
 
 import asyncio
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -13,8 +14,10 @@ from songbird.db.models.chat.exceptions import ChatSaveError, ChatUnavailableErr
 from songbird.db.models.chat.message import CreateMessage, Message, MessageRole
 from songbird.db.models.chat.message_file import CreateMessageFile, MessageFile
 from songbird.db.session import Database, Repositories
+from songbird.models.attachments import AttachmentBatch
 from songbird.models.conversation import ChatResult, ConversationContext
 from songbird.models.llm import LLMContextMessage, LLMRequest
+from songbird.services.attachments import AttachmentLoader, Downloadable
 from songbird.services.file_tools import FileToolset
 from songbird.services.llm import CombinedToolset, LLMService
 from songbird.services.memory import MemoryService
@@ -33,6 +36,7 @@ class ChatService:
         settings: Settings,
         user_settings: UserSettingsService,
         memory: MemoryService,
+        attachments: AttachmentLoader,
         logger: BoundLogger | None = None,
     ) -> None:
         self.db = db
@@ -40,12 +44,20 @@ class ChatService:
         self.settings = settings
         self.user_settings = user_settings
         self.memory = memory
+        self.attachments = attachments
         self.logger = logger or get_logger(__name__)
         # ponytail: in-process only. A second bot process or worker would need a database lock.
         self._save_locks: dict[UUID, asyncio.Lock] = {}
 
-    async def reply(self, *, context: ConversationContext, message: str) -> ChatResult:
-        if not message or not message.strip():
+    async def reply(
+        self,
+        *,
+        context: ConversationContext,
+        message: str,
+        uploads: Sequence[Downloadable] = (),
+    ) -> ChatResult:
+        batch = await self.attachments.load(uploads)
+        if not message or (not message.strip() and batch.is_empty):
             raise EmptyMessageError()
 
         self.logger.info(
@@ -55,6 +67,9 @@ class ChatService:
             guild_id=context.guild_id,
             scope=context.scope.value,
             source=context.source.value,
+            text_attachments=len(batch.texts),
+            images=len(batch.images),
+            skipped_attachments=len(batch.skipped),
         )
 
         user_settings = await self.user_settings.get(context.user_id)
@@ -67,7 +82,7 @@ class ChatService:
             messages = await repos.messages.get_newest(conversation.id, self.settings.llm.message_count)
             files = await repos.message_files.list_for_messages([message.id for message in messages])
             search_enabled = user_settings.chat_search_enabled if context.scope is ConversationScope.USER else True
-            request = self._build_request(context, messages, files, memory_block, message, search_enabled)
+            request = self._build_request(context, messages, files, memory_block, message, batch, search_enabled)
 
         memory_toolset = (
             MemoryToolset(self.memory, context.user_id)
@@ -90,15 +105,17 @@ class ChatService:
         except Exception as e:
             raise ChatUnavailableError() from e
 
-        attachments = file_toolset.attachments if file_toolset is not None else []
-        reply = strip_attachment_fences(result.text, [attachment.content for attachment in attachments]).strip()
-        if not reply and attachments:
-            reply = f"Attached: {', '.join(attachment.filename for attachment in attachments)}"
+        outbound = file_toolset.attachments if file_toolset is not None else []
+        reply = strip_attachment_fences(result.text, [attachment.content for attachment in outbound]).strip()
+        if not reply and outbound:
+            reply = f"Attached: {', '.join(attachment.filename for attachment in outbound)}"
         if not reply:
             self.logger.warning("Empty LLM response, skipping save", user_id=context.user_id, username=context.username)
             return ChatResult(text="")
 
         user_prompt = self._format_user_message(context, message)
+        if batch.history_marker:
+            user_prompt = f"{user_prompt}\n\n{batch.history_marker}"
         lock = self._save_locks.setdefault(conversation.id, asyncio.Lock())
         try:
             async with lock, self.db.session() as repos:
@@ -118,7 +135,7 @@ class ChatService:
                         reply_to_id=user_message.id,
                     )
                 )
-                if attachments:
+                if outbound:
                     await repos.message_files.create_many(
                         [
                             CreateMessageFile(
@@ -126,7 +143,7 @@ class ChatService:
                                 filename=attachment.filename,
                                 content=attachment.content,
                             )
-                            for attachment in attachments
+                            for attachment in outbound
                         ]
                     )
                 await repos.messages.trim(conversation.id, self.settings.db.retention_count)
@@ -141,11 +158,14 @@ class ChatService:
             guild_id=context.guild_id,
             scope=context.scope.value,
             memory_id=last_write[0] if last_write is not None else None,
-            attachments=len(attachments),
+            attachments=len(outbound),
+            text_attachments=len(batch.texts),
+            images=len(batch.images),
+            skipped_attachments=len(batch.skipped),
         )
         return ChatResult(
             text=reply,
-            attachments=attachments,
+            attachments=outbound,
             memory_id=last_write[0] if last_write is not None else None,
             memory_action=last_write[1] if last_write is not None else None,
         )
@@ -254,6 +274,7 @@ class ChatService:
         files: dict[UUID, list[MessageFile]],
         memory_block: str,
         message: str,
+        batch: AttachmentBatch,
         search_enabled: bool,
     ) -> LLMRequest:
         user_prompt_parts = [
@@ -266,6 +287,9 @@ class ChatService:
         ]
         if memory_block:
             user_prompt_parts.append(f"<memory>\n{memory_block}\n</memory>")
+        prompt_block = batch.prompt_block()
+        if prompt_block:
+            user_prompt_parts.append(prompt_block)
         user_prompt_parts.append(self._format_user_message(context, message))
 
         context_messages = [
@@ -279,6 +303,7 @@ class ChatService:
             ),
             user_prompt="\n\n".join(user_prompt_parts),
             context_messages=context_messages or None,
+            images=batch.inline_images,
             search_enabled=search_enabled,
         )
 

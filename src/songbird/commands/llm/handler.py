@@ -1,3 +1,4 @@
+from songbird.models.attachments import AttachmentBatch
 from songbird.models.llm import LLMRequest, LLMResult
 from songbird.services.llm import LLMService, LLMToolset
 from songbird.utils.logging import get_logger
@@ -23,14 +24,24 @@ class LLMHandler:
         self.error_result = error_result
         self.logger = get_logger(__name__)
 
-    async def generate(self, message: str, *, toolset: LLMToolset | None = None) -> LLMResult | None:
-        if not message or not message.strip():
+    async def generate(
+        self,
+        message: str,
+        *,
+        toolset: LLMToolset | None = None,
+        attachments: AttachmentBatch | None = None,
+    ) -> LLMResult | None:
+        attachment_block = attachments.prompt_block() if attachments is not None else ""
+        prompt_parts = [part for part in (message, attachment_block) if part and part.strip()]
+        user_prompt = "\n\n".join(prompt_parts)
+        if not user_prompt:
             self.logger.warning("Missing text")
             return None if self.empty_result is None else LLMResult(text=self.empty_result)
 
         llm_request = LLMRequest(
-            user_prompt=message,
+            user_prompt=user_prompt,
             system_prompt=load_prompt(self.system_prompt_path, reload=self.reload),
+            images=attachments.inline_images if attachments is not None else [],
             search_enabled=self.search_enabled,
         )
 

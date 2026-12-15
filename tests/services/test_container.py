@@ -6,6 +6,7 @@ import pytest
 from songbird.config import Settings
 from songbird.db.models.chat.message import CreateMessage, MessageRole
 from songbird.db.session import Database
+from songbird.services.attachments import AttachmentLoader
 from songbird.services.blackwall import BlackwallService
 from songbird.services.bot_settings import BotSettingsService
 from songbird.services.chat import ChatService
@@ -42,6 +43,8 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
         assert isinstance(container.currency, CurrencyService)
         assert isinstance(container.gif, GifService)
         assert isinstance(container.chat, ChatService)
+        assert isinstance(container.attachments, AttachmentLoader)
+        assert container.chat.attachments is container.attachments
         assert isinstance(container.guilds, GuildService)
         assert isinstance(container.user_settings, UserSettingsService)
         assert isinstance(container.memory, MemoryService)

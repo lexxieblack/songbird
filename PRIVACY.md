@@ -17,6 +17,7 @@ In this policy, “we” means the person or people who run Songbird.
 | What | Where it goes | Why |
 |---|---|---|
 | Messages you send to Songbird, including DMs, `/chat`, mentions, and replies | Our database | So conversations can have memory and history |
+| Text files and images you upload with chat, quick chat, or summary | Used to answer you for that turn; not saved | To let the AI read what you attached. Chat history stores only the filenames |
 | Text files Songbird attaches to its replies | Our database, and the Discord message | So long scripts and data are delivered as a file and can be replayed in later turns |
 | Facts you ask Songbird to remember, or that it saves about you | Our database | So the AI can remember useful context |
 | Your personal settings | Our database | To remember whether `/chat` is private, whether web search and memory are on, and whether you have seen the `/chat` privacy hint |
@@ -89,6 +90,7 @@ When you use chat, summary, or quick chat, your messages and related context are
 - The server and channel name
 - Memories, when memory is on
 - The content of a message you reply to, when Songbird can read it
+- The text or image data of files you attach for the current turn, when Songbird can read them
 
 If web search is on, Google may search the web for an answer. If a message contains a link, Google may read that page. `/summary` sends the text you provide to the same service.
 

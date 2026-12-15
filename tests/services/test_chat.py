@@ -12,6 +12,7 @@ from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.db.repositories.chat.message import MessageRepository
 from songbird.db.session import Database
 from songbird.models.conversation import ChatSource, ConversationContext
+from songbird.services.attachments import AttachmentLoader
 from songbird.services.chat import ChatService
 from songbird.services.file_tools import FileToolset
 from songbird.services.llm import LLMService
@@ -54,7 +55,8 @@ COMMAND_CONTEXT = ConversationContext(
 def _service(db: Database, llm: FakeLLMService, settings: Settings) -> ChatService:
     user_settings = UserSettingsService(db)
     memory = MemoryService(db)
-    return ChatService(db, cast(LLMService, llm), settings, user_settings, memory)
+    attachments = AttachmentLoader(settings.llm)
+    return ChatService(db, cast(LLMService, llm), settings, user_settings, memory, attachments)
 
 
 async def test_dm_chat_saves_both_messages_with_authors_and_reply_link(db: Database, settings: Settings) -> None:
@@ -118,6 +120,68 @@ async def test_blank_message_is_rejected(db: Database, settings: Settings) -> No
     with pytest.raises(EmptyMessageError):
         await service.reply(context=DM_CONTEXT, message="   ")
     assert llm.requests == []
+
+
+async def test_upload_reaches_the_model_and_is_marked_in_history(db: Database, settings: Settings) -> None:
+    llm = FakeLLMService("got it")
+    service = _service(db, llm, settings)
+    uploads: list[Any] = [
+        SimpleAttachment("notes.txt", b"remember the milk", "text/plain"),
+        SimpleAttachment("cat.png", _png_bytes(), "image/png"),
+    ]
+
+    await service.reply(context=DM_CONTEXT, message="look at these", uploads=uploads)
+
+    request = llm.requests[0]
+    assert "<attached_file" in request.user_prompt
+    assert "remember the milk" in request.user_prompt
+    assert "[attached image: cat.png]" in request.user_prompt
+    assert [(image.mime_type, image.data) for image in request.images] == [("image/png", uploads[1]._data)]
+
+    async with db.session() as repos:
+        conversation = await repos.conversations.find_user(1)
+        assert conversation is not None
+        messages = await repos.messages.get_all(conversation.id)
+        files = await repos.message_files.list_for_messages([message.id for message in messages])
+
+    assert messages[0].content == "look at these\n\n[attached: notes.txt, cat.png]"
+    assert files == {}
+
+
+async def test_attachment_only_turn_is_allowed(db: Database, settings: Settings) -> None:
+    llm = FakeLLMService("it says hi")
+    service = _service(db, llm, settings)
+
+    result = await service.reply(
+        context=DM_CONTEXT,
+        message="",
+        uploads=[SimpleAttachment("hi.txt", b"hi", "text/plain")],
+    )
+
+    assert result.text == "it says hi"
+    assert '<attached_file name="hi.txt" chars="2">\nhi\n</attached_file>' in llm.requests[0].user_prompt
+    assert llm.requests[0].images == []
+
+
+class SimpleAttachment:
+    def __init__(self, filename: str, data: bytes, content_type: str | None) -> None:
+        self.filename = filename
+        self._data = data
+        self.content_type = content_type
+        self.size = len(data)
+
+    async def read(self) -> bytes:
+        return self._data
+
+
+def _png_bytes() -> bytes:
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), color=(10, 20, 30)).save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 async def test_llm_failure_raises_chat_unavailable(db: Database, settings: Settings) -> None:

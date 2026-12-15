@@ -6,7 +6,7 @@ import pytest
 from google.genai.types import Content, FunctionDeclaration, Part
 
 from songbird.config import Settings
-from songbird.models.llm import LLMContextMessage, LLMRequest
+from songbird.models.llm import LLMContextMessage, LLMInlineImage, LLMRequest
 from songbird.services.llm import CombinedToolset, LLMService
 
 
@@ -72,6 +72,49 @@ def test_build_messages_repairs_broken_history(settings: Settings) -> None:
     contents = service._build_messages(trailing_user)
     assert [content.role for content in contents] == ["user", "model", "user"]
     assert [[part.text for part in content.parts or []] for content in contents] == [["a"], ["b"], ["c", "now"]]
+
+
+def test_build_messages_appends_inline_images_to_the_user_turn(settings: Settings) -> None:
+    service = LLMService(settings)
+    request = LLMRequest(
+        user_prompt="what is this?",
+        images=[LLMInlineImage(mime_type="image/png", data=b"png-bytes")],
+    )
+
+    contents = service._build_messages(request)
+
+    assert len(contents) == 1
+    assert contents[0].role == "user"
+    parts = contents[0].parts or []
+    assert parts[0].text == "what is this?"
+    assert parts[1].inline_data is not None
+    assert parts[1].inline_data.mime_type == "image/png"
+    assert parts[1].inline_data.data == b"png-bytes"
+
+
+async def test_quota_fallback_drops_images_and_notes_it(settings: Settings) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(**kwargs: Any) -> SimpleNamespace:
+        seen.append(kwargs)
+        if kwargs["model"] == settings.llm.model:
+            raise RuntimeError("429 quota exceeded")
+        return SimpleNamespace(text="can't see images")
+
+    service = _service(settings, handler)
+    request = LLMRequest(
+        user_prompt="what is this?",
+        images=[LLMInlineImage(mime_type="image/png", data=b"png-bytes")],
+    )
+
+    result = await service.call(request)
+
+    assert result.text == "can't see images"
+    primary_parts = [part for content in seen[0]["contents"] for part in content.parts or []]
+    fallback_parts = [part for content in seen[1]["contents"] for part in content.parts or []]
+    assert any(part.inline_data is not None for part in primary_parts)
+    assert not any(part.inline_data is not None for part in fallback_parts)
+    assert any(part.text and "image unavailable" in part.text for part in fallback_parts)
 
 
 async def test_empty_response_becomes_empty_string(settings: Settings) -> None:

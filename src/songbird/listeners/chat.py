@@ -1,5 +1,6 @@
 from contextlib import suppress
 
+import discord
 from discord import AllowedMentions, DeletedReferencedMessage, DMChannel, HTTPException, Message, TextChannel, Thread
 
 from songbird.bot import SongbirdBot
@@ -27,7 +28,7 @@ async def _resolve_reference(message: Message) -> Message | DeletedReferencedMes
 
 def _should_resolve_reference(bot: SongbirdBot, message: Message) -> bool:
     """Cheap gate: only fetch a referenced message when it could actually be for Songbird."""
-    if message.author.bot or not message.content.strip():
+    if message.author.bot or not (message.content.strip() or message.attachments):
         return False
 
     if isinstance(message.channel, DMChannel):
@@ -56,8 +57,8 @@ async def _is_message_relevant(
     message: Message,
     reference: Message | DeletedReferencedMessage | None,
 ) -> bool:
-    if message.author.bot or not message.content.strip():
-        # Ignore own messages and empty messages
+    if message.author.bot or not (message.content.strip() or message.attachments):
+        # Ignore own messages and empty messages without attachments
         return False
 
     is_dm = isinstance(message.channel, DMChannel)
@@ -116,8 +117,13 @@ async def _get_reply_context(
     return user_message
 
 
-async def _handle_dm_message(bot: SongbirdBot, message: Message, user_message: str) -> ChatResult | None:
-    if not user_message.strip():
+async def _handle_dm_message(
+    bot: SongbirdBot,
+    message: Message,
+    user_message: str,
+    uploads: list[discord.Attachment],
+) -> ChatResult | None:
+    if not user_message.strip() and not uploads:
         return None
 
     logger.info(
@@ -138,7 +144,7 @@ async def _handle_dm_message(bot: SongbirdBot, message: Message, user_message: s
     )
 
     try:
-        return await bot.services.chat.reply(context=context, message=user_message)
+        return await bot.services.chat.reply(context=context, message=user_message, uploads=uploads)
     except Exception:
         logger.exception("DM chat failed", user_id=message.author.id, username=message.author.name)
     return None
@@ -149,8 +155,9 @@ async def _handle_guild_message(
     message: Message,
     user_message: str,
     source: ChatSource,
+    uploads: list[discord.Attachment],
 ) -> ChatResult | None:
-    if not user_message.strip():
+    if not user_message.strip() and not uploads:
         return None
 
     logger.info(
@@ -173,7 +180,7 @@ async def _handle_guild_message(
     )
 
     try:
-        return await bot.services.chat.reply(context=context, message=user_message)
+        return await bot.services.chat.reply(context=context, message=user_message, uploads=uploads)
     except Exception:
         logger.exception("Guild chat failed", user_id=message.author.id, username=message.author.name)
     return None
@@ -198,8 +205,12 @@ def load_chat(bot: SongbirdBot) -> None:
 
         user_message = await _get_reply_context(message, user_message, reference)
 
+        uploads = list(message.attachments)
+        if isinstance(reference, Message) and bot.user is not None and reference.author.id != bot.user.id:
+            uploads.extend(reference.attachments)
+
         if isinstance(message.channel, DMChannel):
-            response = await _handle_dm_message(bot, message, user_message)
+            response = await _handle_dm_message(bot, message, user_message, uploads)
         else:
             is_reply_to_bot = isinstance(reference, Message) and bot.user is not None and reference.author.id == bot.user.id
             response = await _handle_guild_message(
@@ -207,6 +218,7 @@ def load_chat(bot: SongbirdBot) -> None:
                 message,
                 user_message,
                 ChatSource.REPLY if is_reply_to_bot else ChatSource.MENTION,
+                uploads,
             )
 
         if not response or not response.text:

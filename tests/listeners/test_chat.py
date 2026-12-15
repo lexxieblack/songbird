@@ -116,6 +116,68 @@ async def test_empty_content_is_ignored(fake_bot: SongbirdBot, monkeypatch: pyte
     send.assert_not_awaited()
 
 
+async def test_attachment_only_dm_is_handled(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _install_handler(fake_bot, monkeypatch, response="a reply")
+    _management(fake_bot, monkeypatch)
+    message, send = _dm_message("")
+    attachment = SimpleNamespace(filename="cat.png")
+    cast(Any, message).attachments = [attachment]
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    handler.reply.assert_awaited_once()
+    assert handler.reply.await_args is not None
+    kwargs = handler.reply.await_args.kwargs
+    assert kwargs["message"] == ""
+    assert kwargs["uploads"] == [attachment]
+    send.assert_awaited_once()
+
+
+def _referenced_message(author_id: int, content: str = "") -> discord.Message:
+    referenced = make_message(content=content)
+    referenced.author = make_member(id=author_id)
+    return referenced
+
+
+async def test_mention_includes_attachments_from_a_referenced_user_message(
+    fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch)
+    message, _, _ = _guild_message("what is this?", mentions=[fake_bot.user])
+    referenced = _referenced_message(999)
+    reference_attachment = SimpleNamespace(filename="photo.png")
+    cast(Any, referenced).attachments = [reference_attachment]
+    cast(Any, message).reference = SimpleNamespace(resolved=referenced, message_id=99)
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    handler.reply.assert_awaited_once()
+    assert handler.reply.await_args is not None
+    assert handler.reply.await_args.kwargs["uploads"] == [reference_attachment]
+
+
+async def test_reply_ignores_attachments_on_a_bot_reference(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch)
+    message, _, _ = _guild_message("what is this?")
+    assert fake_bot.user is not None
+    referenced = _referenced_message(fake_bot.user.id)
+    cast(Any, referenced).attachments = [SimpleNamespace(filename="reply.txt")]
+    cast(Any, message).reference = SimpleNamespace(resolved=referenced, message_id=99)
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    handler.reply.assert_awaited_once()
+    assert handler.reply.await_args is not None
+    assert handler.reply.await_args.kwargs["uploads"] == []
+
+
 async def test_dm_from_allowed_user_gets_private_chat(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     handler = _install_handler(fake_bot, monkeypatch, response="a reply")
     _management(fake_bot, monkeypatch)

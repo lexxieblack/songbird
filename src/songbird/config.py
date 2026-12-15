@@ -177,6 +177,13 @@ class LLMSettings(_ConfigModel):
     files_max_per_turn: int = Field(default=3, ge=1, le=10)
     files_max_chars: int = Field(default=60_000, ge=1)
     files_context_chars: int = Field(default=8_000, ge=0)
+    attachments_enabled: bool = True
+    attachments_max_per_turn: int = Field(default=4, ge=1, le=10)
+    attachments_max_text_chars: int = Field(default=30_000, ge=1)
+    attachments_max_text_total_chars: int = Field(default=60_000, ge=1)
+    attachments_max_image_bytes: int = Field(default=8_000_000, ge=1)
+    attachments_max_image_side: int = Field(default=2048, ge=64)
+    attachments_max_total_bytes: int = Field(default=16_000_000, ge=1)
     persona_prompt_path: str = "persona.md"
     summary_prompt_path: str = "summary.md"
     quickchat_prompt_path: str = "quickchat.md"

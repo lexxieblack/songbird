@@ -22,6 +22,7 @@ from songbird.games.blackjack import BlackjackEngine
 from songbird.games.connect4 import Connect4Engine
 from songbird.models.server_settings import ServerSettings
 from songbird.models.user_settings import UserSettings
+from songbird.services.attachments import AttachmentLoader
 from songbird.utils.logging import get_logger
 
 
@@ -129,6 +130,7 @@ class FakeBot:
             management=SimpleNamespace(is_user_banned=_not_banned, is_guild_banned=_not_banned),
             guilds=None,
             chat=None,
+            attachments=AttachmentLoader(settings.llm),
             user_settings=SimpleNamespace(
                 get=AsyncMock(return_value=UserSettings(chat_hint_seen=True)),
                 ensure=AsyncMock(return_value=UserSettings(chat_hint_seen=True)),

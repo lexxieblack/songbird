@@ -9,6 +9,7 @@ from songbird.commands.llm.handler import LLMHandler
 from songbird.db.models.chat.conversation import ConversationScope
 from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.listeners.common import send_messages
+from songbird.models.attachments import AttachmentBatch
 from songbird.models.conversation import ChatSource, ConversationContext
 from songbird.models.llm import LLMSource
 from songbird.services.file_tools import FileToolset
@@ -58,13 +59,20 @@ class LLMCog(BaseCog):
         self,
         ctx: discord.ApplicationContext,
         text: str | None = discord.Option(str, description="The text to summarise", required=False, default=None),  # type: ignore[assignment]
+        attachment: discord.Attachment | None = discord.Option(  # type: ignore[assignment]
+            discord.Attachment,
+            description="A text file or image to summarise",
+            required=False,
+            default=None,
+        ),
     ) -> None:
         await ctx.defer()
 
         self.logger.info("Summary command", user_id=ctx.author.id, username=ctx.author.name, text=text)
 
         try:
-            result = await self.summary_handler.generate(text or "")
+            attachments = await self._load_attachment(attachment)
+            result = await self.summary_handler.generate(text or "", attachments=attachments)
             if result is None or not result.text.strip():
                 await ctx.delete()
                 return
@@ -97,6 +105,12 @@ class LLMCog(BaseCog):
         self,
         ctx: discord.ApplicationContext,
         question: str = discord.Option(str, description="The question to ask"),  # type: ignore[assignment]
+        attachment: discord.Attachment | None = discord.Option(  # type: ignore[assignment]
+            discord.Attachment,
+            description="A text file or image to include",
+            required=False,
+            default=None,
+        ),
     ) -> None:
         await ctx.defer()
 
@@ -111,7 +125,8 @@ class LLMCog(BaseCog):
                 if self.settings.llm.files_enabled
                 else None
             )
-            result = await self.quickchat_handler.generate(question, toolset=toolset)
+            batch = await self._load_attachment(attachment)
+            result = await self.quickchat_handler.generate(question, toolset=toolset, attachments=batch)
             attachments = toolset.attachments if toolset is not None else []
             text = strip_attachment_fences(
                 result.text if result is not None else "",
@@ -144,6 +159,12 @@ class LLMCog(BaseCog):
         self,
         ctx: discord.ApplicationContext,
         message: str = discord.Option(str, description="The message to send to Songbird"),  # type: ignore[assignment]
+        attachment: discord.Attachment | None = discord.Option(  # type: ignore[assignment]
+            discord.Attachment,
+            description="A text file or image to include",
+            required=False,
+            default=None,
+        ),
     ) -> None:
         user_settings = await self.services.user_settings.get(ctx.author.id)
         ephemeral = ctx.guild is not None and user_settings.chat_ephemeral
@@ -172,7 +193,11 @@ class LLMCog(BaseCog):
                 source=ChatSource.COMMAND,
             )
 
-            result = await self.services.chat.reply(context=context, message=message)
+            result = await self.services.chat.reply(
+                context=context,
+                message=message,
+                uploads=[attachment] if attachment is not None else [],
+            )
 
             if result.text:
                 view = (
@@ -196,6 +221,11 @@ class LLMCog(BaseCog):
         except Exception as e:
             self.logger.exception("Chat failed", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Chat failed.")
+
+    async def _load_attachment(self, attachment: discord.Attachment | None) -> AttachmentBatch:
+        if attachment is None:
+            return AttachmentBatch()
+        return await self.services.attachments.load([attachment])
 
     async def _resolve_sources(self, sources: list[LLMSource]) -> list[LLMSource]:
         async def resolve(source: LLMSource) -> LLMSource:
