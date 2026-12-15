@@ -189,7 +189,7 @@ async def test_lobby_creates_escrows_and_attaches_the_board(cog: GamesCog, fake_
 
     await invoke(cog, "lobby", fake_ctx, game="dummy", bet=50)
 
-    services.game.create_lobby.assert_awaited_once_with("dummy", 7, 1, 123, stake=50)
+    services.game.create_lobby.assert_awaited_once_with("dummy", 7, 1, 123, stake=50, start=None)
     services.game.attach_board.assert_awaited_once_with(snapshot.game.game_id, 123, 999)
 
 
@@ -256,7 +256,7 @@ async def test_hub_play_asks_for_a_wager_then_opens_the_lobby(cog: GamesCog, fak
     submit_casts.channel = _Messageable()
     await modal.callback(as_interaction(submit))
 
-    services.game.create_lobby.assert_awaited_once_with("connect4", 7, 1, 123, stake=250)
+    services.game.create_lobby.assert_awaited_once_with("connect4", 7, 1, 123, stake=250, start=None)
     services.game.attach_board.assert_awaited_once_with(snapshot.game.game_id, 123, 4321)
 
 
@@ -294,7 +294,7 @@ async def test_hub_play_asks_for_a_starting_ceiling_on_a_free_table(cog: GamesCo
     submit_casts.channel = _Messageable()
     await modal.callback(as_interaction(submit))
 
-    services.game.create_lobby.assert_awaited_once_with("deathroll_free", 7, 1, 123, start=500)
+    services.game.create_lobby.assert_awaited_once_with("deathroll_free", 7, 1, 123, stake=0, start=500)
 
 
 async def test_hub_play_opens_a_bet_panel_for_a_solo_game(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
