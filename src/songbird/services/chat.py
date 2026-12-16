@@ -57,7 +57,7 @@ class ChatService:
         uploads: Sequence[Downloadable] = (),
     ) -> ChatResult:
         batch = await self.attachments.load(uploads)
-        if not message or (not message.strip() and batch.is_empty):
+        if (not message or not message.strip()) and batch.is_empty:
             raise EmptyMessageError()
 
         self.logger.info(
