@@ -19,6 +19,7 @@ from songbird.cogs.tools import ToolsCog
 from songbird.commands.tools.currency import CurrencyHandler
 from songbird.models.currency import ConversionResult, Currency, CurrencyError
 from songbird.models.exception import GifError, SearchError
+from songbird.models.image_translation import ImageTranslationError, ImageTranslationResult
 from songbird.models.translation import TranslationError
 from songbird.services.search import SearchResult
 from songbird.ui.modals.file import FileModal
@@ -72,6 +73,24 @@ class FakeTranslate:
         if self.error is not None:
             raise self.error
         self.calls.append({"text": text, "target_lang": target_lang, "source_lang": source_lang})
+        return self.result
+
+
+class FakeImageTranslate:
+    def __init__(self, result: ImageTranslationResult | None = None) -> None:
+        self.result = result or ImageTranslationResult(image=b"png-bytes", source_name="English", target_name="German")
+        self.error: Exception | None = None
+        self.calls: list[dict[str, Any]] = []
+
+    async def translate_image_with_meta(
+        self,
+        data: bytes,
+        target_lang: str,
+        source_lang: str | None = None,
+    ) -> ImageTranslationResult:
+        if self.error is not None:
+            raise self.error
+        self.calls.append({"data": data, "target_lang": target_lang, "source_lang": source_lang})
         return self.result
 
 
@@ -214,6 +233,97 @@ async def test_translate_failure_sends_error(
 
     assert ctx.last_embed is not None
     assert ctx.last_embed.description == "Translation failed."
+
+
+async def test_translate_with_image_sends_the_translated_image(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+    attachment = _attachment()
+
+    await invoke(cog, "translate", fake_ctx, image=attachment, to_lang="de", from_lang=None)
+
+    assert ctx.defer_calls == [{}]
+    assert handler.calls == [{"data": b"png", "target_lang": "de", "source_lang": None}]
+    method, kwargs = ctx.followup.calls[0]
+    assert method == "send"
+    assert kwargs["content"] == "**English > German**"
+    assert isinstance(kwargs["file"], File)
+    assert isinstance(kwargs["allowed_mentions"], discord.AllowedMentions)
+
+
+async def test_translate_with_image_reports_image_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    handler.error = ImageTranslationError("I could not find any text in that image.")
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "translate", fake_ctx, image=_attachment(), to_lang="de", from_lang=None)
+
+    assert ctx.defer_calls == [{}]
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "I could not find any text in that image."
+    assert ctx.followup.calls == []
+
+
+async def test_translate_rejects_text_and_an_image_together(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "translate", fake_ctx, text="hello", image=_attachment(), to_lang="de", from_lang=None)
+
+    assert handler.calls == []
+    assert ctx.defer_calls == []
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Give me either text or an uploaded image, not both."
+
+
+async def test_translate_rejects_a_non_image_attachment(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+
+    attachment = _attachment(content_type="text/plain", filename="notes.txt")
+    await invoke(cog, "translate", fake_ctx, image=attachment, to_lang="de", from_lang=None)
+
+    assert handler.calls == []
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "That attachment isn't an image."
+
+
+async def test_translate_with_image_is_rate_limited(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+    cast(Any, ctx.author).id = 42
+
+    await invoke(cog, "translate", fake_ctx, image=_attachment(), to_lang="de", from_lang=None)
+    second = FakeCtx()
+    cast(Any, second.author).id = 42
+
+    with pytest.raises(commands.CommandOnCooldown):
+        await invoke(cog, "translate", cast(Any, second), image=_attachment(), to_lang="de", from_lang=None)
 
 
 async def test_translate_message_opens_the_message_modal(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
@@ -448,11 +558,17 @@ async def test_currency_autocomplete_swallows_errors(
     assert await cog.currency_autocomplete(cast(AutocompleteContext, SimpleNamespace(value="usd"))) == []
 
 
-def _attachment() -> discord.Attachment:
+def _attachment(content_type: str = "image/png", filename: str = "image.png") -> discord.Attachment:
     # MagicMock(spec=...) passes isinstance checks, so the cog sees a real Attachment.
     return cast(
         discord.Attachment,
-        MagicMock(spec=discord.Attachment, read=AsyncMock(return_value=b"png"), size=3, content_type="image/png"),
+        MagicMock(
+            spec=discord.Attachment,
+            read=AsyncMock(return_value=b"png"),
+            size=3,
+            content_type=content_type,
+            filename=filename,
+        ),
     )
 
 

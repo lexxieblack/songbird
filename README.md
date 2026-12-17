@@ -42,7 +42,7 @@ Upload an image and the bot returns it as a single-frame GIF, which Discord's GI
 Conversion runs on the bot's host with the ffmpeg binary bundled by `imageio-ffmpeg`, so there is nothing to install. GIFs are scaled and re-encoded down a quality ladder until they fit Discord's upload limit, and the result is posted inline. Long videos need an explicit `start`; only the requested window is downloaded. Supported sites come from `gif.sources` in `config.toml`.
 
 ### Translation (`/translate`)
-Translate text between languages via Google Cloud Translation. Right-click a message → **Apps** → **Translate** to translate an image instead: attachments and linked images that Discord embeds are read with OCR and redrawn in place, so signs, screenshots, and menus come back readable. The form also asks for the source language, which narrows OCR and makes it more accurate; if a language pack is missing, ask for it with `/feedback`.
+Translate text between languages via Google Cloud Translation. To translate an image, upload it to `/translate` or right-click a message → **Apps** → **Translate**: attachments and linked images that Discord embeds are read with OCR and redrawn in place, so signs, screenshots, and menus come back readable. The form also asks for the source language, which narrows OCR and makes it more accurate; if a language pack is missing, ask for it with `/feedback`.
 
 ### Wolfram Alpha (`/wolfram`)
 Query Wolfram Alpha for computational knowledge, math, and factual answers — returns a GIF result.
@@ -109,7 +109,7 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/quickchat` | One-off AI query (no history) |
 | `/summary` | Summarize text or a URL |
 | `/user-settings` | Memory, chat visibility, search, and your data (requires personal install) |
-| `/translate` | Translate text between languages |
+| `/translate` | Translate text or an uploaded image |
 | Translate (context menu) | Translate a message, or an image in it |
 | `/wolfram` | Query Wolfram Alpha |
 | `/search` | Find web pages about a topic |

@@ -15,13 +15,14 @@ from songbird.commands.tools.wolfram import WolframHandler
 from songbird.listeners.common import send_messages
 from songbird.models.currency import CurrencyError
 from songbird.models.exception import GifError, SearchError
+from songbird.models.image_translation import ImageTranslationError
 from songbird.models.llm import LLMSource
 from songbird.models.translation import TranslationError
 from songbird.services.search import normalise_site
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
 from songbird.ui.views.sources import SourceLinksView
-from songbird.ui.views.translate import TranslateView
+from songbird.ui.views.translate import TranslateView, image_translation_reply
 from songbird.utils.cooldown import check_cooldown
 from songbird.utils.text import link as format_link
 from songbird.utils.urls import domain_of
@@ -65,18 +66,27 @@ class ToolsCog(BaseCog):
 
     @discord.slash_command(
         name="translate",
-        description="Translate text between languages using Google Cloud Translation",
+        description="Translate text or an uploaded image using Google Cloud Translation",
         **BOTH_APPS,
     )
     async def translate(
         self,
         ctx: discord.ApplicationContext,
         text: str | None = discord.Option(str, description="The text to translate", required=False, default=None),  # type: ignore[assignment]
+        image: discord.Attachment | None = discord.Option(  # type: ignore[assignment]
+            discord.Attachment, description="Or upload an image to translate", required=False, default=None
+        ),
         to_lang: str = discord.Option(str, description="Target language to translate to", required=False, default="english"),  # type: ignore[assignment]
         from_lang: str = discord.Option(
             str, description="Source language (auto-detect if not specified)", required=False, default="auto"
         ),  # type: ignore[assignment]
     ) -> None:
+        if text and image is not None:
+            await self.send_error(ctx, "Give me either text or an uploaded image, not both.")
+            return
+        if image is not None:
+            await self._translate_attachment(ctx, image, to_lang, from_lang)
+            return
         if not text:
             modal = TranslateModal(self.translate_handler.translate_with_meta)
             await ctx.interaction.response.send_modal(modal)
@@ -117,6 +127,67 @@ class ToolsCog(BaseCog):
         except Exception as e:
             self.logger.exception("translate_error", user_id=ctx.author.id, username=ctx.author.name, error=e)
             await self.send_error(ctx, "Translation failed.")
+
+    async def _translate_attachment(
+        self,
+        ctx: discord.ApplicationContext,
+        image: discord.Attachment,
+        to_lang: str,
+        from_lang: str,
+    ) -> None:
+        if not _is_image(image):
+            await self.send_error(ctx, "That attachment isn't an image.")
+            return
+        await check_cooldown(self._image_cooldown, ctx.author, self.bot)
+        await ctx.defer()
+        self.logger.info(
+            "Translate image command",
+            user_id=ctx.author.id,
+            username=ctx.author.name,
+            to_lang=to_lang,
+            from_lang=from_lang,
+            attachment_bytes=image.size,
+        )
+        try:
+            data = await image.read()
+            result = await self.translate_handler.translate_image_with_meta(data, to_lang, from_lang)
+        except ImageTranslationError as e:
+            self.logger.info(
+                "Image translation rejected",
+                user_id=ctx.author.id,
+                username=ctx.author.name,
+                reason=str(e),
+            )
+            await self.send_error(ctx, str(e))
+            return
+        except discord.HTTPException as e:
+            self.logger.warning(
+                "Image attachment download failed",
+                user_id=ctx.author.id,
+                username=ctx.author.name,
+                error=e,
+            )
+            await self.send_error(ctx, "I could not download that image.")
+            return
+        except Exception as e:
+            self.logger.exception(
+                "Image translation failed",
+                user_id=ctx.author.id,
+                username=ctx.author.name,
+                error=e,
+            )
+            await self.send_error(ctx, "Translation failed.")
+            return
+
+        caption, file = image_translation_reply(result)
+        await ctx.followup.send(content=caption, file=file, allowed_mentions=discord.AllowedMentions.none())
+        self.logger.info(
+            "Translate image success",
+            user_id=ctx.author.id,
+            username=ctx.author.name,
+            source_lang=result.source_name,
+            target_lang=result.target_name,
+        )
 
     @discord.message_command(
         name="Translate",

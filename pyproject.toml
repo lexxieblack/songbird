@@ -20,6 +20,8 @@ dependencies = [
     "pillow>=13.0.0",
     "yt-dlp>=2026.11.23",
     "imageio-ffmpeg>=0.8.2",
+    "numpy>=2.5.5",
+    "opencv-python-headless>=5.1.0.95",
 ]
 
 [dependency-groups]
