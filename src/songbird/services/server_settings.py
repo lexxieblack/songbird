@@ -9,16 +9,16 @@ from songbird.db.models.registry.guild_settings_ai import (
     GuildSettingsAI,
     UpdateGuildSettingsAI,
 )
-from songbird.db.models.registry.guild_settings_logging import (
-    GuildSettingsLogging,
-    UpdateGuildSettingsLogging,
+from songbird.db.models.registry.guild_settings_netwatch import (
+    GuildSettingsNetWatch,
+    UpdateGuildSettingsNetWatch,
 )
 from songbird.db.models.registry.guild_settings_roles import (
     GuildSettingsRoles,
     UpdateGuildSettingsRoles,
 )
 from songbird.db.session import Database
-from songbird.models.server_settings import AISettings, LoggingSettings, RolesSettings, ServerSettings
+from songbird.models.server_settings import AISettings, NetWatchSettings, RolesSettings, ServerSettings
 from songbird.utils.logging import get_logger
 
 
@@ -39,40 +39,40 @@ class ServerSettingsService:
 
         async with self.db.session() as repos:
             ai = await repos.guild_settings_ai.find(guild_id)
-            logging = await repos.guild_settings_logging.find(guild_id)
+            netwatch = await repos.guild_settings_netwatch.find(guild_id)
             roles = await repos.guild_settings_roles.find(guild_id)
 
-        settings = self._compose(ai, logging, roles)
+        settings = self._compose(ai, netwatch, roles)
         self._cache[guild_id] = settings
         return settings
 
     async def ensure(self, guild_id: int) -> ServerSettings:
         async with self.db.session() as repos:
             ai = await repos.guild_settings_ai.ensure(guild_id)
-            logging = await repos.guild_settings_logging.ensure(guild_id)
+            netwatch = await repos.guild_settings_netwatch.ensure(guild_id)
             roles = await repos.guild_settings_roles.ensure(guild_id)
 
-        settings = self._compose(ai, logging, roles)
+        settings = self._compose(ai, netwatch, roles)
         self._cache[guild_id] = settings
         return settings
 
     async def update_ai(self, guild_id: int, patch: UpdateGuildSettingsAI) -> ServerSettings:
         async with self.db.session() as repos:
             ai = await repos.guild_settings_ai.update(guild_id, patch)
-            logging = await repos.guild_settings_logging.find(guild_id)
+            netwatch = await repos.guild_settings_netwatch.find(guild_id)
             roles = await repos.guild_settings_roles.find(guild_id)
 
-        settings = self._compose(ai, logging, roles)
+        settings = self._compose(ai, netwatch, roles)
         self._cache[guild_id] = settings
         return settings
 
-    async def update_logging(self, guild_id: int, patch: UpdateGuildSettingsLogging) -> ServerSettings:
+    async def update_netwatch(self, guild_id: int, patch: UpdateGuildSettingsNetWatch) -> ServerSettings:
         async with self.db.session() as repos:
-            logging = await repos.guild_settings_logging.update(guild_id, patch)
+            netwatch = await repos.guild_settings_netwatch.update(guild_id, patch)
             ai = await repos.guild_settings_ai.find(guild_id)
             roles = await repos.guild_settings_roles.find(guild_id)
 
-        settings = self._compose(ai, logging, roles)
+        settings = self._compose(ai, netwatch, roles)
         self._cache[guild_id] = settings
         return settings
 
@@ -80,43 +80,43 @@ class ServerSettingsService:
         async with self.db.session() as repos:
             roles = await repos.guild_settings_roles.update(guild_id, patch)
             ai = await repos.guild_settings_ai.find(guild_id)
-            logging = await repos.guild_settings_logging.find(guild_id)
+            netwatch = await repos.guild_settings_netwatch.find(guild_id)
 
-        settings = self._compose(ai, logging, roles)
+        settings = self._compose(ai, netwatch, roles)
         self._cache[guild_id] = settings
         return settings
 
     async def clear_log_channel(self, guild_id: int, channel_id: int) -> ServerSettings | None:
         """Clear every log column and ignore list that points at a deleted channel."""
         async with self.db.session() as repos:
-            logging = await repos.guild_settings_logging.find(guild_id)
-            if logging is None:
+            netwatch = await repos.guild_settings_netwatch.find(guild_id)
+            if netwatch is None:
                 return None
 
             fields: dict[str, Any] = {}
-            if logging.member_log_channel_id == channel_id:
+            if netwatch.member_log_channel_id == channel_id:
                 fields["member_log_channel_id"] = None
-            if logging.message_log_channel_id == channel_id:
+            if netwatch.message_log_channel_id == channel_id:
                 fields["message_log_channel_id"] = None
-            if logging.voice_log_channel_id == channel_id:
+            if netwatch.voice_log_channel_id == channel_id:
                 fields["voice_log_channel_id"] = None
-            if channel_id in logging.message_log_ignored_channel_ids:
+            if channel_id in netwatch.message_log_ignored_channel_ids:
                 fields["message_log_ignored_channel_ids"] = tuple(
-                    ignored for ignored in logging.message_log_ignored_channel_ids if ignored != channel_id
+                    ignored for ignored in netwatch.message_log_ignored_channel_ids if ignored != channel_id
                 )
-            if channel_id in logging.voice_log_ignored_channel_ids:
+            if channel_id in netwatch.voice_log_ignored_channel_ids:
                 fields["voice_log_ignored_channel_ids"] = tuple(
-                    ignored for ignored in logging.voice_log_ignored_channel_ids if ignored != channel_id
+                    ignored for ignored in netwatch.voice_log_ignored_channel_ids if ignored != channel_id
                 )
 
             if not fields:
                 return None
 
-            logging = await repos.guild_settings_logging.update(guild_id, UpdateGuildSettingsLogging(**fields))
+            netwatch = await repos.guild_settings_netwatch.update(guild_id, UpdateGuildSettingsNetWatch(**fields))
             ai = await repos.guild_settings_ai.find(guild_id)
             roles = await repos.guild_settings_roles.find(guild_id)
 
-        settings = self._compose(ai, logging, roles)
+        settings = self._compose(ai, netwatch, roles)
         self._cache[guild_id] = settings
         return settings
 
@@ -134,16 +134,16 @@ class ServerSettingsService:
                 ),
             )
             ai = await repos.guild_settings_ai.find(guild_id)
-            logging = await repos.guild_settings_logging.find(guild_id)
+            netwatch = await repos.guild_settings_netwatch.find(guild_id)
 
-        settings = self._compose(ai, logging, roles)
+        settings = self._compose(ai, netwatch, roles)
         self._cache[guild_id] = settings
         return settings
 
     @staticmethod
     def _compose(
         ai: GuildSettingsAI | None,
-        logging: GuildSettingsLogging | None,
+        netwatch: GuildSettingsNetWatch | None,
         roles: GuildSettingsRoles | None,
     ) -> ServerSettings:
         return ServerSettings(
@@ -151,12 +151,12 @@ class ServerSettingsService:
                 mention_enabled=ai.mention_enabled if ai is not None else True,
                 reply_enabled=ai.reply_enabled if ai is not None else True,
             ),
-            logging=LoggingSettings(
-                member_log_channel_id=logging.member_log_channel_id if logging is not None else None,
-                message_log_channel_id=logging.message_log_channel_id if logging is not None else None,
-                voice_log_channel_id=logging.voice_log_channel_id if logging is not None else None,
-                message_log_ignored_channel_ids=(list(logging.message_log_ignored_channel_ids) if logging is not None else []),
-                voice_log_ignored_channel_ids=(list(logging.voice_log_ignored_channel_ids) if logging is not None else []),
+            netwatch=NetWatchSettings(
+                member_log_channel_id=netwatch.member_log_channel_id if netwatch is not None else None,
+                message_log_channel_id=netwatch.message_log_channel_id if netwatch is not None else None,
+                voice_log_channel_id=netwatch.voice_log_channel_id if netwatch is not None else None,
+                message_log_ignored_channel_ids=(list(netwatch.message_log_ignored_channel_ids) if netwatch is not None else []),
+                voice_log_ignored_channel_ids=(list(netwatch.voice_log_ignored_channel_ids) if netwatch is not None else []),
             ),
             roles=RolesSettings(
                 auto_role_ids=list(roles.auto_role_ids) if roles is not None else [],

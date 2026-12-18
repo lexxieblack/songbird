@@ -8,7 +8,7 @@ import discord
 import pytest
 from discord.ui import TextDisplay
 
-from songbird.models.server_settings import AISettings, LoggingSettings, RolesSettings, ServerSettings
+from songbird.models.server_settings import AISettings, NetWatchSettings, RolesSettings, ServerSettings
 from songbird.ui.custom_components import ChannelSelect, MultiChannelSelect
 from songbird.ui.views.server_settings import AutoRoleSelect, ServerSettingsView, SettingsCategory
 from tests.ui.fakes import FakeInteraction, as_interaction, container_of, noop, select_after, toggle_in
@@ -99,9 +99,9 @@ async def test_ai_category_shows_off_state() -> None:
     assert mentions.style is discord.ButtonStyle.danger
 
 
-async def test_logging_category_shows_channel_and_ignore_pickers() -> None:
+async def test_netwatch_category_shows_channel_and_ignore_pickers() -> None:
     settings = ServerSettings(
-        logging=LoggingSettings(
+        netwatch=NetWatchSettings(
             member_log_channel_id=1,
             message_log_channel_id=2,
             voice_log_channel_id=None,
@@ -109,7 +109,7 @@ async def test_logging_category_shows_channel_and_ignore_pickers() -> None:
             voice_log_ignored_channel_ids=[6, 7],
         )
     )
-    view = _view(settings, SettingsCategory.LOGGING)
+    view = _view(settings, SettingsCategory.NETWATCH)
 
     channel_defaults = [
         select.default_values[0].id if select.default_values else None
@@ -125,12 +125,12 @@ async def test_logging_category_shows_channel_and_ignore_pickers() -> None:
 
 async def test_deleted_channels_are_dropped_from_ignore_defaults() -> None:
     settings = ServerSettings(
-        logging=LoggingSettings(
+        netwatch=NetWatchSettings(
             message_log_ignored_channel_ids=[5, 6],
             voice_log_ignored_channel_ids=[],
         )
     )
-    view = _view(settings, SettingsCategory.LOGGING, guild=_guild(missing_channels=(6,), me=_me()))
+    view = _view(settings, SettingsCategory.NETWATCH, guild=_guild(missing_channels=(6,), me=_me()))
 
     ignored_message = [value.id for value in select_after(view, "Ignored message channels").default_values]
 
@@ -140,14 +140,14 @@ async def test_deleted_channels_are_dropped_from_ignore_defaults() -> None:
 async def test_category_select_lists_all_categories() -> None:
     select = _category_select(_view())
 
-    assert [option.value for option in select.options] == ["overview", "ai", "logging", "roles"]
+    assert [option.value for option in select.options] == ["overview", "ai", "netwatch", "roles"]
     assert [option.default for option in select.options] == [False, True, False, False]
 
 
 async def test_overview_shows_current_state() -> None:
     settings = ServerSettings(
         ai=AISettings(mention_enabled=True, reply_enabled=False),
-        logging=LoggingSettings(
+        netwatch=NetWatchSettings(
             member_log_channel_id=1,
             message_log_channel_id=2,
             voice_log_channel_id=None,
@@ -249,7 +249,7 @@ async def test_channel_select_callback_reports_the_channel(permitted: bool) -> N
     async def on_change_log_channel(_interaction: discord.Interaction, field: str, channel_id: int | None) -> None:
         calls.append((field, channel_id))
 
-    select = select_after(_view(category=SettingsCategory.LOGGING, on_change_log_channel=on_change_log_channel), "Member log")
+    select = select_after(_view(category=SettingsCategory.NETWATCH, on_change_log_channel=on_change_log_channel), "Member log")
 
     with patch.object(ChannelSelect, "values", new_callable=PropertyMock, return_value=[SimpleNamespace(id=99)]):
         await select.callback(as_interaction(FakeInteraction(permitted=permitted)))
@@ -264,7 +264,7 @@ async def test_multi_channel_select_callback_reports_the_channels(permitted: boo
     async def on_change_ignored_channels(_interaction: discord.Interaction, field: str, channel_ids: list[int]) -> None:
         calls.append((field, channel_ids))
 
-    view = _view(category=SettingsCategory.LOGGING, on_change_ignored_channels=on_change_ignored_channels)
+    view = _view(category=SettingsCategory.NETWATCH, on_change_ignored_channels=on_change_ignored_channels)
     select = select_after(view, "Ignored message channels")
     channels = [SimpleNamespace(id=5), SimpleNamespace(id=6)]
 
@@ -297,12 +297,12 @@ async def test_category_select_reports_the_category() -> None:
         calls.append(category)
 
     select = _category_select(_view(on_select_category=on_select_category))
-    select._selected_values = ["logging"]
-    select._interaction = SimpleNamespace(data={"values": ["logging"]})
+    select._selected_values = ["netwatch"]
+    select._interaction = SimpleNamespace(data={"values": ["netwatch"]})
 
     await select.callback(as_interaction(FakeInteraction()))
 
-    assert calls == [SettingsCategory.LOGGING]
+    assert calls == [SettingsCategory.NETWATCH]
 
 
 async def test_category_select_ignores_other_users() -> None:
@@ -312,8 +312,8 @@ async def test_category_select_ignores_other_users() -> None:
         calls.append(category)
 
     select = _category_select(_view(on_select_category=on_select_category))
-    select._selected_values = ["logging"]
-    select._interaction = SimpleNamespace(data={"values": ["logging"]})
+    select._selected_values = ["netwatch"]
+    select._interaction = SimpleNamespace(data={"values": ["netwatch"]})
 
     await select.callback(as_interaction(FakeInteraction(permitted=False)))
 

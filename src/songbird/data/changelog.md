@@ -19,9 +19,9 @@ Songbird's 4.0 rewrite brings one shared conversation, personal controls, and a 
 
 ### Personal and server settings
 - **`/user-settings`** brings together chat visibility, search, memory, conversation reset, last-message deletion, JSON export, and full data erasure in one personal panel.
-- **`/server-settings`** manages passive AI chat, moderation logs, auto-roles, and Keep roles in one admin panel.
+- **`/server-settings`** manages passive AI chat, NetWatch, auto-roles, and Keep roles in one admin panel.
 - **`/blackwall`** configures a honeypot channel with logging, warnings, kicks, or bans and role whitelisting.
-- Clearer moderation logs for joins, leaves, message edits and deletes, and voice activity, with per-channel filters.
+- **NetWatch** gives clearer moderation logs for joins, leaves, message edits and deletes, and voice activity, with per-channel filters.
 
 ### Games and eddies
 - **The games hub** adds a shared eddies wallet, a daily claim, bets and payouts, per-game stats, server and global leaderboards, private challenges, and server controls.

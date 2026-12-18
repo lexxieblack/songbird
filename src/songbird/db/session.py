@@ -27,7 +27,7 @@ from songbird.db.repositories.registry.guild import GuildRepository
 from songbird.db.repositories.registry.guild_member_roles import GuildMemberRolesRepository
 from songbird.db.repositories.registry.guild_settings import GuildSettingsRepository
 from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
-from songbird.db.repositories.registry.guild_settings_logging import GuildSettingsLoggingRepository
+from songbird.db.repositories.registry.guild_settings_netwatch import GuildSettingsNetWatchRepository
 from songbird.db.repositories.registry.guild_settings_roles import GuildSettingsRolesRepository
 from songbird.db.repositories.registry.user_settings import UserSettingsRepository
 
@@ -39,7 +39,7 @@ class Repositories:
     guild_member_roles: GuildMemberRolesRepository
     guild_settings: GuildSettingsRepository
     guild_settings_ai: GuildSettingsAIRepository
-    guild_settings_logging: GuildSettingsLoggingRepository
+    guild_settings_netwatch: GuildSettingsNetWatchRepository
     guild_settings_roles: GuildSettingsRolesRepository
     users: BotUserRepository
     user_settings: UserSettingsRepository
@@ -68,7 +68,7 @@ def make_repositories(session: AsyncSession) -> Repositories:
         guild_member_roles=GuildMemberRolesRepository(session),
         guild_settings=GuildSettingsRepository(session),
         guild_settings_ai=GuildSettingsAIRepository(session),
-        guild_settings_logging=GuildSettingsLoggingRepository(session),
+        guild_settings_netwatch=GuildSettingsNetWatchRepository(session),
         guild_settings_roles=GuildSettingsRolesRepository(session),
         users=BotUserRepository(session),
         user_settings=UserSettingsRepository(session),

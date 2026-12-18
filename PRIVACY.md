@@ -49,7 +49,7 @@ Some command text may still appear in logs while we debug problems. See section 
 
 **Blackwall:** A server admin can turn a channel into a blackwall. If a member who is not an admin and not on the allowed-role list posts there, Songbird deletes the message and applies the configured punishment: a warning DM, a kick, a ban, or log only. Songbird ignores bot accounts. Successful actions are recorded in our moderation records. If a log channel is set, the log shows the user’s username, avatar, account age, join date, roles, message content, and attachment names. That log stays in the server’s Discord channel; we do not save it in our database.
 
-**Server moderation logs:** A server admin can choose channels for member joins and leaves, message edits and deletions, and voice activity. They can also exclude specific channels. When enabled, these logs can include mentions, roles, message content or a diff, attachment names, and account or join timing. Logging is off by default. We do not save the log messages in our database; they live in the server’s Discord channel and follow that server’s retention settings.
+**NetWatch (server moderation logs):** A server admin can choose channels for member joins and leaves, message edits and deletions, and voice activity. They can also exclude specific channels. When enabled, these logs can include mentions, roles, message content or a diff, attachment names, and account or join timing. NetWatch is off by default. We do not save the log messages in our database; they live in the server’s Discord channel and follow that server’s retention settings.
 
 ### 1.3 What we do not collect
 
@@ -148,7 +148,7 @@ Songbird runs on Discord. Messages, forum threads, and moderation logs that exis
 - **Daily answers served:** Deleted 400 days after the puzzle date.
 - **Ban records:** Kept until the bot owner removes them.
 - **Moderation records:** Kept until the bot owner cleans them up.
-- **Server moderation logs:** Kept in the server’s Discord channel, not in our database.
+- **NetWatch (server moderation logs):** Kept in the server’s Discord channel, not in our database.
 - **Feedback threads:** The Discord thread stays in Discord. The link between the thread and your account is deleted when you erase your data or are banned.
 - **Debug logs:** Kept according to the hosting environment’s log rotation.
 

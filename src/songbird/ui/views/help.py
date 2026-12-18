@@ -81,7 +81,7 @@ _NOTES: dict[str, str] = {
         "Your memory, chat visibility, web search, and data controls. Requires a personal install; "
         "it works in servers too, with replies forced private where the server restricts external apps."
     ),
-    "server-settings": "Server admins only. Configure passive AI chat and moderation log channels.",
+    "server-settings": "Server admins only. Configure passive AI chat, NetWatch log channels, and roles.",
     "games": (
         "Open the hub with `/games hub`. Your eddies wallet, stats, leaderboards, lobbies, and challenges all live under `/games`."
     ),

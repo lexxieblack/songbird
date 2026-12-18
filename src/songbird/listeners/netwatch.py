@@ -1,4 +1,4 @@
-"""Server moderation logs: members, messages, voice, and log-channel cleanup."""
+"""NetWatch: server moderation logs for members, messages, voice, and log-channel cleanup."""
 
 import discord
 
@@ -35,14 +35,14 @@ def _is_ignored(channel: object, ignored_ids: list[int]) -> bool:
     return False
 
 
-def load_logging_listener(bot: SongbirdBot) -> None:
+def load_netwatch_listener(bot: SongbirdBot) -> None:
     @bot.listen()
     async def on_member_join(member: discord.Member) -> None:
         if bot.user is not None and member.id == bot.user.id:
             return
 
         settings = await bot.services.server_settings.get(member.guild.id)
-        channel_id = settings.logging.member_log_channel_id
+        channel_id = settings.netwatch.member_log_channel_id
         if channel_id is None:
             return
         await _send(bot, member.guild.id, channel_id, member_joined_embed(member))
@@ -59,7 +59,7 @@ def load_logging_listener(bot: SongbirdBot) -> None:
             return
 
         settings = await bot.services.server_settings.get(member.guild.id)
-        channel_id = settings.logging.member_log_channel_id
+        channel_id = settings.netwatch.member_log_channel_id
         if channel_id is None:
             return
 
@@ -78,11 +78,11 @@ def load_logging_listener(bot: SongbirdBot) -> None:
             return
 
         settings = await bot.services.server_settings.get(guild.id)
-        channel_id = settings.logging.message_log_channel_id
+        channel_id = settings.netwatch.message_log_channel_id
         if (
             channel_id is None
             or getattr(message.channel, "id", None) == channel_id
-            or _is_ignored(message.channel, settings.logging.message_log_ignored_channel_ids)
+            or _is_ignored(message.channel, settings.netwatch.message_log_ignored_channel_ids)
         ):
             return
 
@@ -108,11 +108,11 @@ def load_logging_listener(bot: SongbirdBot) -> None:
             return
 
         settings = await bot.services.server_settings.get(guild.id)
-        channel_id = settings.logging.message_log_channel_id
+        channel_id = settings.netwatch.message_log_channel_id
         if (
             channel_id is None
             or getattr(after.channel, "id", None) == channel_id
-            or _is_ignored(after.channel, settings.logging.message_log_ignored_channel_ids)
+            or _is_ignored(after.channel, settings.netwatch.message_log_ignored_channel_ids)
         ):
             return
 
@@ -130,8 +130,12 @@ def load_logging_listener(bot: SongbirdBot) -> None:
             return
 
         settings = await bot.services.server_settings.get(guild.id)
-        channel_id = settings.logging.message_log_channel_id
-        if channel_id is None or channel.id == channel_id or _is_ignored(channel, settings.logging.message_log_ignored_channel_ids):
+        channel_id = settings.netwatch.message_log_channel_id
+        if (
+            channel_id is None
+            or channel.id == channel_id
+            or _is_ignored(channel, settings.netwatch.message_log_ignored_channel_ids)
+        ):
             return
 
         filtered = [
@@ -157,11 +161,11 @@ def load_logging_listener(bot: SongbirdBot) -> None:
             return
 
         settings = await bot.services.server_settings.get(member.guild.id)
-        channel_id = settings.logging.voice_log_channel_id
+        channel_id = settings.netwatch.voice_log_channel_id
         if channel_id is None:
             return
 
-        ignored = settings.logging.voice_log_ignored_channel_ids
+        ignored = settings.netwatch.voice_log_ignored_channel_ids
         if _is_ignored(before.channel, ignored) or _is_ignored(after.channel, ignored):
             return
 

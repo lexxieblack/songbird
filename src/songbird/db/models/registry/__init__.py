@@ -6,7 +6,7 @@ from . import (
     guild_member_roles,
     guild_settings,
     guild_settings_ai,
-    guild_settings_logging,
+    guild_settings_netwatch,
     guild_settings_roles,
     user_settings,
 )
@@ -17,7 +17,7 @@ __all__ = [
     "guild_member_roles",
     "guild_settings",
     "guild_settings_ai",
-    "guild_settings_logging",
+    "guild_settings_netwatch",
     "guild_settings_roles",
     "user_settings",
 ]

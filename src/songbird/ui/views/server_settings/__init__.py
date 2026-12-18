@@ -20,14 +20,14 @@ from songbird.utils.permissions import can_interact
 class SettingsCategory(StrEnum):
     OVERVIEW = "overview"
     AI = "ai"
-    LOGGING = "logging"
+    NETWATCH = "netwatch"
     ROLES = "roles"
 
 
 _CATEGORY_META: dict[SettingsCategory, tuple[str, str, str]] = {
     SettingsCategory.OVERVIEW: ("Overview", "🏠", "Current configuration"),
     SettingsCategory.AI: ("AI", "🤖", "Passive chat behaviour"),
-    SettingsCategory.LOGGING: ("Logging", "🛡️", "Member, message, and voice logs"),
+    SettingsCategory.NETWATCH: ("NetWatch", "👁️", "Member, message, and voice logs"),
     SettingsCategory.ROLES: ("Roles", "🎭", "Roles for new members"),
 }
 
@@ -60,7 +60,7 @@ def _unassignable_roles(guild: Guild, role_ids: Sequence[int]) -> list[Role]:
         role = guild.get_role(role_id)
         if role is None:
             continue
-        if role.is_default() or role.managed or me is None or role.position >= me.top_role.position:
+        if role.is_default() or role.managed or role.position >= me.top_role.position:
             roles.append(role)
     return roles
 
@@ -142,9 +142,9 @@ class ServerSettingsView(DesignerView):
         components: list[Any] = []
         if category is SettingsCategory.OVERVIEW:
             ignored = (
-                f" · Ignored: {len(settings.logging.message_log_ignored_channel_ids)} message, "
-                f"{len(settings.logging.voice_log_ignored_channel_ids)} voice"
-                if settings.logging.message_log_ignored_channel_ids or settings.logging.voice_log_ignored_channel_ids
+                f" · Ignored: {len(settings.netwatch.message_log_ignored_channel_ids)} message, "
+                f"{len(settings.netwatch.voice_log_ignored_channel_ids)} voice"
+                if settings.netwatch.message_log_ignored_channel_ids or settings.netwatch.voice_log_ignored_channel_ids
                 else ""
             )
             components.extend(
@@ -155,10 +155,10 @@ class ServerSettingsView(DesignerView):
                         f"Replies: {_on_off(settings.ai.reply_enabled)}"
                     ),
                     TextDisplay(
-                        f"**Logging**\n"
-                        f"-# Member: {_channel(settings.logging.member_log_channel_id)} · "
-                        f"Messages: {_channel(settings.logging.message_log_channel_id)} · "
-                        f"Voice: {_channel(settings.logging.voice_log_channel_id)}{ignored}"
+                        f"**NetWatch**\n"
+                        f"-# Member: {_channel(settings.netwatch.member_log_channel_id)} · "
+                        f"Messages: {_channel(settings.netwatch.message_log_channel_id)} · "
+                        f"Voice: {_channel(settings.netwatch.voice_log_channel_id)}{ignored}"
                     ),
                     TextDisplay(
                         f"**Roles**\n"
@@ -189,14 +189,14 @@ class ServerSettingsView(DesignerView):
                     TextDisplay("-# These settings only affect passive guild chat. DMs and slash commands are unaffected."),
                 ]
             )
-        elif category is SettingsCategory.LOGGING:
+        elif category is SettingsCategory.NETWATCH:
             components.extend(
                 [
                     TextDisplay("**Member log**\n-# Joins, leaves, and bans."),
                     ActionRow(
                         ChannelSelect(
                             "Select a member log channel",
-                            existing_channel_id(guild, settings.logging.member_log_channel_id),
+                            existing_channel_id(guild, settings.netwatch.member_log_channel_id),
                             lambda interaction, value: on_change_log_channel(interaction, "member_log_channel_id", value),
                             channel_types=_LOG_CHANNEL_TYPES,
                             author_id=author_id,
@@ -206,7 +206,7 @@ class ServerSettingsView(DesignerView):
                     ActionRow(
                         ChannelSelect(
                             "Select a message log channel",
-                            existing_channel_id(guild, settings.logging.message_log_channel_id),
+                            existing_channel_id(guild, settings.netwatch.message_log_channel_id),
                             lambda interaction, value: on_change_log_channel(interaction, "message_log_channel_id", value),
                             channel_types=_LOG_CHANNEL_TYPES,
                             author_id=author_id,
@@ -216,7 +216,7 @@ class ServerSettingsView(DesignerView):
                     ActionRow(
                         MultiChannelSelect(
                             "Select channels to ignore",
-                            existing_channel_ids(guild, settings.logging.message_log_ignored_channel_ids),
+                            existing_channel_ids(guild, settings.netwatch.message_log_ignored_channel_ids),
                             lambda interaction, value: on_change_ignored_channels(
                                 interaction, "message_log_ignored_channel_ids", value
                             ),
@@ -228,7 +228,7 @@ class ServerSettingsView(DesignerView):
                     ActionRow(
                         ChannelSelect(
                             "Select a voice log channel",
-                            existing_channel_id(guild, settings.logging.voice_log_channel_id),
+                            existing_channel_id(guild, settings.netwatch.voice_log_channel_id),
                             lambda interaction, value: on_change_log_channel(interaction, "voice_log_channel_id", value),
                             channel_types=_LOG_CHANNEL_TYPES,
                             author_id=author_id,
@@ -238,7 +238,7 @@ class ServerSettingsView(DesignerView):
                     ActionRow(
                         MultiChannelSelect(
                             "Select voice channels to ignore",
-                            existing_channel_ids(guild, settings.logging.voice_log_ignored_channel_ids),
+                            existing_channel_ids(guild, settings.netwatch.voice_log_ignored_channel_ids),
                             lambda interaction, value: on_change_ignored_channels(
                                 interaction, "voice_log_ignored_channel_ids", value
                             ),
@@ -247,7 +247,7 @@ class ServerSettingsView(DesignerView):
                         )
                     ),
                     TextDisplay(
-                        "-# Logging is off until a channel is selected. Songbird does not store logged message content. "
+                        "-# NetWatch is off until a channel is selected. Songbird does not store logged message content. "
                         "Blackwall is configured with `/blackwall`."
                     ),
                 ]

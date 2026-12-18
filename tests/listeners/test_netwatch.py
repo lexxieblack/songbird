@@ -1,4 +1,4 @@
-"""Moderation log listener gating and delivery."""
+"""NetWatch listener gating and delivery."""
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -10,9 +10,9 @@ import discord
 import pytest
 
 from songbird.bot import SongbirdBot
-from songbird.listeners import logging as logging_listener
 from songbird.listeners import member_events
-from songbird.models.server_settings import LoggingSettings, ServerSettings
+from songbird.listeners import netwatch as netwatch_listener
+from songbird.models.server_settings import NetWatchSettings, ServerSettings
 from tests.support.discord import make_channel, make_guild, make_member, make_message
 
 pytestmark = pytest.mark.discord
@@ -55,8 +55,8 @@ def _message(**overrides: Any) -> discord.Message:
     return make_message(**values)
 
 
-def _settings(**logging_overrides: Any) -> ServerSettings:
-    return ServerSettings(logging=LoggingSettings(**logging_overrides))
+def _settings(**netwatch_overrides: Any) -> ServerSettings:
+    return ServerSettings(netwatch=NetWatchSettings(**netwatch_overrides))
 
 
 def _channel() -> Any:
@@ -78,7 +78,7 @@ def _install(
     if channel is not None:
         monkeypatch.setattr(bot, "get_channel", lambda _channel_id: channel)
     monkeypatch.setattr(member_events, "BAN_WAIT_SECONDS", 0)
-    logging_listener.load_logging_listener(bot)
+    netwatch_listener.load_netwatch_listener(bot)
     return service
 
 

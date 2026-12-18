@@ -15,7 +15,7 @@ TRIGGERS = {
     "guild_set_updated_at",
     "guild_settings_set_updated_at",
     "guild_settings_ai_set_updated_at",
-    "guild_settings_logging_set_updated_at",
+    "guild_settings_netwatch_set_updated_at",
     "guild_settings_roles_set_updated_at",
     "user_settings_set_updated_at",
     "user_memory_set_updated_at",

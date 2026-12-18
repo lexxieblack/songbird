@@ -149,7 +149,7 @@ class FakeBot:
                 get=AsyncMock(return_value=ServerSettings()),
                 ensure=AsyncMock(return_value=ServerSettings()),
                 update_ai=AsyncMock(return_value=ServerSettings()),
-                update_logging=AsyncMock(return_value=ServerSettings()),
+                update_netwatch=AsyncMock(return_value=ServerSettings()),
                 update_roles=AsyncMock(return_value=ServerSettings()),
                 clear_log_channel=AsyncMock(return_value=None),
                 clear_role=AsyncMock(return_value=None),

@@ -28,7 +28,7 @@ Songbird is an AI-powered Discord bot. It provides:
 - Wolfram Alpha queries
 - Currency conversion
 - Personal settings and data controls through `/user-settings`
-- Server settings, moderation logs, auto-roles, and role restoration through `/server-settings`
+- Server settings, NetWatch moderation logs, auto-roles, and role restoration through `/server-settings`
 - Games, a virtual eddies wallet, daily claims, lobbies, challenges, stats, and leaderboards through `/games`
 - A daily five-letter word puzzle with streaks and a virtual bonus through `/transmission`
 - The blackwall honeypot and user or server bans

@@ -16,14 +16,14 @@ from sqlalchemy import (
 
 from songbird.db.models.base import BaseDBModel, BaseRequestModel, metadata
 
-# updated_at is set by the guild_settings_logging_set_updated_at trigger in the migrations.
-guild_settings_logging_table = Table(
-    "guild_settings_logging",
+# updated_at is set by the guild_settings_netwatch_set_updated_at trigger in the migrations.
+guild_settings_netwatch_table = Table(
+    "guild_settings_netwatch",
     metadata,
     Column(
         "guild_id",
         BigInteger,
-        ForeignKey("guild.guild_id", ondelete="CASCADE", name="guild_settings_logging_guild_id_fkey"),
+        ForeignKey("guild.guild_id", ondelete="CASCADE", name="guild_settings_netwatch_guild_id_fkey"),
         nullable=False,
         autoincrement=False,
     ),
@@ -44,11 +44,11 @@ guild_settings_logging_table = Table(
     ),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
-    PrimaryKeyConstraint("guild_id", name="guild_settings_logging_pkey"),
+    PrimaryKeyConstraint("guild_id", name="guild_settings_netwatch_pkey"),
 )
 
 
-class GuildSettingsLogging(BaseDBModel):
+class GuildSettingsNetWatch(BaseDBModel):
     guild_id: int
     member_log_channel_id: int | None
     message_log_channel_id: int | None
@@ -59,7 +59,7 @@ class GuildSettingsLogging(BaseDBModel):
     updated_at: datetime
 
 
-class UpdateGuildSettingsLogging(BaseRequestModel):
+class UpdateGuildSettingsNetWatch(BaseRequestModel):
     member_log_channel_id: int | None = None
     message_log_channel_id: int | None = None
     voice_log_channel_id: int | None = None

@@ -5,7 +5,7 @@ import discord
 
 from songbird.cogs.base import SERVER_APP, BaseCog
 from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
-from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettingsLogging
+from songbird.db.models.registry.guild_settings_netwatch import UpdateGuildSettingsNetWatch
 from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
 from songbird.models.server_settings import ServerSettings
 from songbird.ui.custom_components import ConfirmView
@@ -104,22 +104,22 @@ class ServerSettingsCog(BaseCog):
 
             if channel_id is not None and (error := missing_channel_permissions(guild, channel_id, _LOG_PERMISSIONS)):
                 await interaction.followup.send(error, ephemeral=True)
-                await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
+                await interaction.edit_original_response(view=_render(current, SettingsCategory.NETWATCH))
                 return
 
             try:
-                updated = await self.services.server_settings.update_logging(
+                updated = await self.services.server_settings.update_netwatch(
                     guild.id,
-                    UpdateGuildSettingsLogging.model_validate({field: channel_id}),
+                    UpdateGuildSettingsNetWatch.model_validate({field: channel_id}),
                 )
             except Exception:
                 self.logger.exception("Failed to update log channel", guild_id=guild.id, field=field)
                 await interaction.followup.send("Failed to update the log channel.", ephemeral=True)
-                await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
+                await interaction.edit_original_response(view=_render(current, SettingsCategory.NETWATCH))
                 return
 
             current = updated
-            await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
+            await interaction.edit_original_response(view=_render(current, SettingsCategory.NETWATCH))
 
         async def on_change_ignored_channels(
             interaction: discord.Interaction,
@@ -130,18 +130,18 @@ class ServerSettingsCog(BaseCog):
             await interaction.response.defer()
 
             try:
-                updated = await self.services.server_settings.update_logging(
+                updated = await self.services.server_settings.update_netwatch(
                     guild.id,
-                    UpdateGuildSettingsLogging.model_validate({field: tuple(channel_ids)}),
+                    UpdateGuildSettingsNetWatch.model_validate({field: tuple(channel_ids)}),
                 )
             except Exception:
                 self.logger.exception("Failed to update ignored channels", guild_id=guild.id, field=field)
                 await interaction.followup.send("Failed to update the ignored channels.", ephemeral=True)
-                await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
+                await interaction.edit_original_response(view=_render(current, SettingsCategory.NETWATCH))
                 return
 
             current = updated
-            await interaction.edit_original_response(view=_render(current, SettingsCategory.LOGGING))
+            await interaction.edit_original_response(view=_render(current, SettingsCategory.NETWATCH))
 
         async def on_change_auto_roles(interaction: discord.Interaction, role_ids: list[int]) -> None:
             nonlocal current

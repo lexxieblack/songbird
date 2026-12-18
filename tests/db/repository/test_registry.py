@@ -9,19 +9,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from songbird.db.models.registry.exceptions import (
     GuildSettingsAINotFoundError,
-    GuildSettingsLoggingNotFoundError,
+    GuildSettingsNetWatchNotFoundError,
     GuildSettingsRolesNotFoundError,
     UserSettingsNotFoundError,
 )
 from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
-from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettingsLogging
+from songbird.db.models.registry.guild_settings_netwatch import UpdateGuildSettingsNetWatch
 from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
 from songbird.db.models.registry.user_settings import UpdateUserSettings
 from songbird.db.repositories.registry.bot_user import BotUserRepository
 from songbird.db.repositories.registry.guild import GuildRepository
 from songbird.db.repositories.registry.guild_member_roles import GuildMemberRolesRepository
 from songbird.db.repositories.registry.guild_settings_ai import GuildSettingsAIRepository
-from songbird.db.repositories.registry.guild_settings_logging import GuildSettingsLoggingRepository
+from songbird.db.repositories.registry.guild_settings_netwatch import GuildSettingsNetWatchRepository
 from songbird.db.repositories.registry.guild_settings_roles import GuildSettingsRolesRepository
 from songbird.db.repositories.registry.user_settings import UserSettingsRepository
 
@@ -78,7 +78,7 @@ async def test_ensure_does_not_touch_but_touch_does(public_session: AsyncSession
 
 @pytest.mark.parametrize(
     "repository_type",
-    [GuildSettingsAIRepository, GuildSettingsLoggingRepository, GuildSettingsRolesRepository],
+    [GuildSettingsAIRepository, GuildSettingsNetWatchRepository, GuildSettingsRolesRepository],
 )
 async def test_settings_ensure_returns_the_existing_row(public_session: AsyncSession, repository_type: Any) -> None:
     await GuildRepository(public_session).mark_joined(1)
@@ -98,9 +98,9 @@ async def test_settings_ensure_returns_the_existing_row(public_session: AsyncSes
     [
         (GuildSettingsAIRepository, UpdateGuildSettingsAI(reply_enabled=False), GuildSettingsAINotFoundError),
         (
-            GuildSettingsLoggingRepository,
-            UpdateGuildSettingsLogging(message_log_channel_id=99),
-            GuildSettingsLoggingNotFoundError,
+            GuildSettingsNetWatchRepository,
+            UpdateGuildSettingsNetWatch(message_log_channel_id=99),
+            GuildSettingsNetWatchNotFoundError,
         ),
         (GuildSettingsRolesRepository, UpdateGuildSettingsRoles(keep_roles_enabled=True), GuildSettingsRolesNotFoundError),
     ],
@@ -127,7 +127,7 @@ async def test_user_settings_update_missing_row_raises_not_found(public_session:
             {"reply_enabled": False},
         ),
         (
-            GuildSettingsLoggingRepository,
+            GuildSettingsNetWatchRepository,
             {
                 "member_log_channel_id": None,
                 "message_log_channel_id": None,
@@ -135,7 +135,7 @@ async def test_user_settings_update_missing_row_raises_not_found(public_session:
                 "message_log_ignored_channel_ids": [],
                 "voice_log_ignored_channel_ids": [],
             },
-            UpdateGuildSettingsLogging(message_log_channel_id=99),
+            UpdateGuildSettingsNetWatch(message_log_channel_id=99),
             {"message_log_channel_id": 99},
         ),
         (

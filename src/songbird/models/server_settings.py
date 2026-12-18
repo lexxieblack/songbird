@@ -6,7 +6,7 @@ class AISettings(BaseModel):
     reply_enabled: bool = True
 
 
-class LoggingSettings(BaseModel):
+class NetWatchSettings(BaseModel):
     member_log_channel_id: int | None = None
     message_log_channel_id: int | None = None
     voice_log_channel_id: int | None = None
@@ -21,5 +21,5 @@ class RolesSettings(BaseModel):
 
 class ServerSettings(BaseModel):
     ai: AISettings = Field(default_factory=AISettings)
-    logging: LoggingSettings = Field(default_factory=LoggingSettings)
+    netwatch: NetWatchSettings = Field(default_factory=NetWatchSettings)
     roles: RolesSettings = Field(default_factory=RolesSettings)

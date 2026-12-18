@@ -92,7 +92,7 @@ Send feedback through a modal — creates a forum thread for follow-up discussio
 Configure a channel as a honeypot for unauthorised bots. Non-whitelisted, non-admin members who post there are logged, warned, kicked, or banned depending on the configured punishment, and the triggering message is deleted.
 
 ### Server settings (`/server-settings`, server admins)
-Configure passive AI chat, moderation logs, and roles for one server. AI mentions and replies can be toggled independently. Separate log channels can be set for member joins/leaves, deleted/edited messages, and voice joins/leaves/moves; setting a channel enables that log, and clearing it disables the log. Message and voice logs can also ignore specific channels, including a channel's threads for message events. Auto-roles are granted to humans who join after the configuration is saved; selected roles must sit below Songbird's highest role. “Keep roles” can remember a leaving member's roles for up to 30 days and restore them if they rejoin. Leave and ban logs include the member's roles. Logs are posted as embeds and are not stored in Songbird's database.
+Configure passive AI chat, NetWatch, and roles for one server. AI mentions and replies can be toggled independently. NetWatch sets separate log channels for member joins/leaves, deleted/edited messages, and voice joins/leaves/moves; setting a channel enables that log, and clearing it disables it. Message and voice logs can also ignore specific channels, including a channel's threads for message events. Auto-roles are granted to humans who join after the configuration is saved; selected roles must sit below Songbird's highest role. “Keep roles” can remember a leaving member's roles for up to 30 days and restore them if they rejoin. Leave and ban logs include the member's roles. Logs are posted as embeds and are not stored in Songbird's database.
 
 ### Moderation (bot owner)
 `/ban-user`, `/unban-user`, `/list-user-bans`, `/ban-guild`, `/unban-guild`, `/list-guild-bans` — ban enforcement also removes the banned user's or guild's stored data.
@@ -134,7 +134,7 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/games settings` | Enable or disable games, and pick the daily post channel (admins only) |
 | `/transmission` | Play today's daily word puzzle |
 | `/blackwall` | Configure a honeypot channel (requires server install; admins only) |
-| `/server-settings` | Configure passive AI chat, moderation logs, and roles (requires server install; admins only) |
+| `/server-settings` | Configure passive AI chat, NetWatch log channels, and roles (requires server install; admins only) |
 | `/ban-user`, `/unban-user`, `/list-user-bans` | Bot-owner user moderation |
 | `/ban-guild`, `/unban-guild`, `/list-guild-bans` | Bot-owner server moderation |
 | `/bot-settings` | Bot-owner status and custom status message |

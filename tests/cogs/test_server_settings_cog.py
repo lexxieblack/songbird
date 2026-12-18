@@ -10,7 +10,7 @@ import pytest
 from songbird.bot import SongbirdBot
 from songbird.cogs.server_settings import ServerSettingsCog, validate_auto_roles
 from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
-from songbird.db.models.registry.guild_settings_logging import UpdateGuildSettingsLogging
+from songbird.db.models.registry.guild_settings_netwatch import UpdateGuildSettingsNetWatch
 from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
 from songbird.models.server_settings import AISettings, RolesSettings, ServerSettings
 from songbird.ui.custom_components import ChannelSelect, ConfirmView, MultiChannelSelect
@@ -256,7 +256,7 @@ async def test_log_channel_rejects_missing_permissions(
     cast(Any, ctx.author).id = 7
     service = cast(Any, fake_bot.services).server_settings
     service.ensure = AsyncMock(return_value=ServerSettings())
-    service.update_logging = AsyncMock(return_value=ServerSettings())
+    service.update_netwatch = AsyncMock(return_value=ServerSettings())
     channel = cast(Any, make_channel())
     channel.permissions_for.return_value = SimpleNamespace(
         view_channel=True, send_messages=True, embed_links=False, attach_files=True
@@ -265,14 +265,14 @@ async def test_log_channel_rejects_missing_permissions(
     cast(Any, ctx.guild).me = make_member()
 
     await invoke(cog, "server_settings", fake_ctx)
-    logging_view = await _open_category(ctx, "logging")
-    select = select_after(logging_view, "Member log")
+    netwatch_view = await _open_category(ctx, "netwatch")
+    select = select_after(netwatch_view, "Member log")
     interaction = FakeInteraction()
 
     with patch.object(ChannelSelect, "values", new_callable=PropertyMock, return_value=[SimpleNamespace(id=99)]):
         await select.callback(as_interaction(interaction))
 
-    service.update_logging.assert_not_awaited()
+    service.update_netwatch.assert_not_awaited()
     assert "Embed Links" in interaction.followup.messages[0]["args"][0]
     assert interaction.edit_original
 
@@ -286,19 +286,19 @@ async def test_ignored_channels_persist_as_a_tuple(
     cast(Any, ctx.author).id = 7
     service = cast(Any, fake_bot.services).server_settings
     service.ensure = AsyncMock(return_value=ServerSettings())
-    service.update_logging = AsyncMock(return_value=ServerSettings())
+    service.update_netwatch = AsyncMock(return_value=ServerSettings())
 
     await invoke(cog, "server_settings", fake_ctx)
-    logging_view = await _open_category(ctx, "logging")
-    select = select_after(logging_view, "Ignored message channels")
+    netwatch_view = await _open_category(ctx, "netwatch")
+    select = select_after(netwatch_view, "Ignored message channels")
     channels = [SimpleNamespace(id=5), SimpleNamespace(id=6)]
 
     with patch.object(MultiChannelSelect, "values", new_callable=PropertyMock, return_value=channels):
         await select.callback(as_interaction(FakeInteraction()))
 
-    service.update_logging.assert_awaited_once_with(
+    service.update_netwatch.assert_awaited_once_with(
         1,
-        UpdateGuildSettingsLogging(message_log_ignored_channel_ids=(5, 6)),
+        UpdateGuildSettingsNetWatch(message_log_ignored_channel_ids=(5, 6)),
     )
 
 

@@ -9,8 +9,8 @@ class GuildSettingsAINotFoundError(SongbirdException):
     default_message = "Guild AI settings not found"
 
 
-class GuildSettingsLoggingNotFoundError(SongbirdException):
-    default_message = "Guild logging settings not found"
+class GuildSettingsNetWatchNotFoundError(SongbirdException):
+    default_message = "Guild NetWatch settings not found"
 
 
 class GuildSettingsRolesNotFoundError(SongbirdException):
