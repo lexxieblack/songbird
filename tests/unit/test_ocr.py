@@ -569,3 +569,25 @@ def test_read_text_does_not_duplicate_a_repeated_sparse_line(monkeypatch: pytest
     paragraphs = read_text(Image.new("RGB", (400, 100), "white"), "eng", "tesseract")
 
     assert [paragraph.text for paragraph in paragraphs] == ["Queen's Divine Right"]
+
+
+def test_read_text_keeps_column_order_when_sparse_extras_exist(monkeypatch: pytest.MonkeyPatch) -> None:
+    dense = "\n".join(
+        [
+            HEADER,
+            _row(10, 20, 40, 20, "Left", word=1, line=1),
+            _row(400, 20, 40, 20, "Right", word=2, line=1),
+            _row(10, 50, 40, 20, "one", word=1, line=2),
+            _row(400, 50, 40, 20, "two", word=2, line=2),
+        ]
+    )
+    sparse = "\n".join([HEADER, _row(10, 80, 40, 20, "Footer", line=3)])
+
+    def fake_run(_image: Image.Image, _language_set: str, _binary: str, *, psm: str) -> str:
+        return dense if psm == "3" else sparse
+
+    monkeypatch.setattr("songbird.utils.ocr._run_tesseract", fake_run)
+
+    paragraphs = read_text(Image.new("RGB", (500, 120), "white"), "eng", "tesseract")
+
+    assert [paragraph.text for paragraph in paragraphs] == ["Left one", "Footer", "Right two"]

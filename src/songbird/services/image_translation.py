@@ -121,29 +121,26 @@ class ImageTranslationService:
 
         if auto_source and "+" in resolved_set and detected:
             detected_pack = ocr.tesseract_language(detected)
-            if detected_pack and detected_pack in resolved_set.split("+") and detected_pack != language_set:
+            if detected_pack in resolved_set.split("+") and detected_pack != language_set:
                 refined = await self._read_text(image, detected_pack)
-                if refined:
-                    if [paragraph.text for paragraph in refined] == [paragraph.text for paragraph in paragraphs]:
-                        for paragraph, text in zip(refined, translated, strict=True):
-                            paragraph.translated = text.strip()
-                        paragraphs, language_set = refined, detected_pack
+                if refined and [paragraph.text for paragraph in refined] == [paragraph.text for paragraph in paragraphs]:
+                    paragraphs, language_set = refined, detected_pack
+                elif refined:
+                    try:
+                        refined_translated, refined_detected = await self.translation.translate_batch(
+                            [paragraph.text for paragraph in refined], target_lang, source_lang
+                        )
+                    except TranslationError:
+                        pass
                     else:
-                        try:
-                            refined_translated, refined_detected = await self.translation.translate_batch(
-                                [paragraph.text for paragraph in refined], target_lang, source_lang
-                            )
-                        except TranslationError:
-                            pass
-                        else:
-                            paragraphs, translated = refined, refined_translated
-                            detected = refined_detected or detected
-                            language_set = detected_pack
+                        paragraphs, translated = refined, refined_translated
+                        detected = refined_detected or detected
+                        language_set = detected_pack
 
         for paragraph, text in zip(paragraphs, translated, strict=True):
             paragraph.translated = text.strip()
 
-        source_code = self.translation.get_language_code(source_lang) if (source_lang or "auto").lower() != "auto" else detected
+        source_code = detected if auto_source else self.translation.get_language_code(source_lang)
         target_code = self.translation.get_language_code(target_lang) or "en"
         if (
             source_code
@@ -163,7 +160,7 @@ class ImageTranslationService:
             ocr_languages=language_set,
             output_bytes=len(rendered),
         )
-        source = detected if (source_lang or "auto").lower() == "auto" else source_lang
+        source = detected if auto_source else source_lang
         return ImageTranslationResult(
             image=rendered,
             source_name=self.translation.get_language_name(source or "auto"),

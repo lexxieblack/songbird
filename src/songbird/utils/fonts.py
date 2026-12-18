@@ -31,8 +31,6 @@ _LATIN_BOLD_ITALIC: tuple[Face, ...] = (
     ("/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf", 0),
     ("/System/Library/Fonts/Helvetica.ttc", 3),
     ("/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf", 0),
-    *_LATIN_BOLD,
-    *_LATIN_ITALIC,
     *_LATIN_REGULAR,
 )
 _UNIVERSAL: tuple[Face, ...] = (
@@ -109,8 +107,6 @@ _LANGUAGE_BOLD: dict[str, tuple[Face, ...]] = {
     "hi": (("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 0),),
 }
 
-_LANGUAGE_ITALIC: dict[str, tuple[Face, ...]] = {}
-
 
 @lru_cache(maxsize=64)
 def pick_font(language: str, *, bold: bool = False, italic: bool = False) -> Face | None:
@@ -118,8 +114,6 @@ def pick_font(language: str, *, bold: bool = False, italic: bool = False) -> Fac
     candidates: list[Face] = []
     if bold:
         candidates.extend(_LANGUAGE_BOLD.get(language, ()))
-    if italic:
-        candidates.extend(_LANGUAGE_ITALIC.get(language, ()))
     candidates.extend(_LANGUAGE_FONTS.get(language, ()))
     if bold and italic:
         candidates.extend(_LATIN_BOLD_ITALIC)

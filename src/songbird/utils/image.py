@@ -74,7 +74,6 @@ def render(image: Image.Image, paragraphs: Sequence[TextParagraph], language: st
         _draw_paragraph(
             canvas,
             paragraph,
-            paragraph.lines,
             language,
             base_face,
             is_plate or not paragraph_style.reliable,
@@ -92,7 +91,6 @@ def _renderable_paragraph(paragraph: TextParagraph) -> bool:
 def _draw_paragraph(
     canvas: Image.Image,
     paragraph: TextParagraph,
-    lines: list[TextLine],
     language: str,
     base_face: Face,
     is_plate: bool,
@@ -102,6 +100,7 @@ def _draw_paragraph(
     text = " ".join(paragraph.translated.split())
     if not text:
         return
+    lines = paragraph.lines
     rtl = language in RTL_LANGUAGES
     direction = "rtl" if rtl and _HAS_RAQM else None
     face = pick_font(language, bold=paragraph_style.bold, italic=paragraph_style.italic) or base_face
@@ -142,19 +141,21 @@ def _draw_paragraph(
         face,
         width,
         height,
-        height,
         stroke_width,
         direction,
     )
     if layout is None:
         return
 
-    draw_height = max(
-        height,
-        max((center + line_height / 2 for center, line_height in zip(layout.centers, layout.heights, strict=True)), default=height),
-    )
-    if abs(angle) > 1e-4:
-        draw_height = height
+    draw_height = height
+    if abs(angle) <= 1e-4:
+        draw_height = max(
+            draw_height,
+            max(
+                (center + line_height / 2 for center, line_height in zip(layout.centers, layout.heights, strict=True)),
+                default=height,
+            ),
+        )
     tile_width = math.ceil(width) + 2 * TILE_PAD
     tile_height = math.ceil(draw_height) + 2 * TILE_PAD
     tile = Image.new("RGBA", (tile_width, tile_height), (0, 0, 0, 0))
@@ -217,7 +218,6 @@ def _layout_paragraph(
     face: Face,
     width: float,
     height: float,
-    available_height: float,
     stroke_width: int,
     direction: str | None,
 ) -> _ParagraphLayout | None:
@@ -259,7 +259,7 @@ def _layout_paragraph(
         if any(item[0] > width / SQUEEZE_MIN_FACTOR + 0.5 for item in metrics):
             return False
         _, _, block_height = block_metrics(metrics)
-        return block_height <= available_height + 0.5
+        return block_height <= height + 0.5
 
     def mode_for(size: int) -> str | None:
         _, wrapped, metrics = build(size)
@@ -304,7 +304,7 @@ def _layout_paragraph(
         return None
     line_span, step, _ = block_metrics(metrics)
     if len(wrapped) > line_count:
-        maximum_lines = max(1, int((available_height - line_span) // step) + 1) if available_height >= line_span else 1
+        maximum_lines = max(1, int((height - line_span) // step) + 1) if height >= line_span else 1
         if maximum_lines < len(wrapped):
             wrapped = wrapped[:maximum_lines]
             metrics = metrics[:maximum_lines]
@@ -608,8 +608,9 @@ def _local_lines(
     v_mid = center_x * perp_x + center_y * perp_y
     result: list[tuple[float, float, float]] = []
     for line in lines:
-        along = [x * cos_a + y * sin_a for x, y in line.box.corners()]
-        across = [x * perp_x + y * perp_y for x, y in line.box.corners()]
+        corners = line.box.corners()
+        along = [x * cos_a + y * sin_a for x, y in corners]
+        across = [x * perp_x + y * perp_y for x, y in corners]
         left = min(along) - u_mid + width / 2
         right = max(along) - u_mid + width / 2
         center = (min(across) + max(across)) / 2 - v_mid + height / 2
@@ -634,9 +635,7 @@ def _alignment(local: Sequence[tuple[float, float, float]], heights: Sequence[fl
         return "center"
     if right_variation <= tolerance:
         return "right"
-    if left_variation <= tolerance:
-        return "left"
-    return "right" if rtl else "left"
+    return "left" if left_variation <= tolerance or not rtl else "right"
 
 
 def _paragraph_style(lines: Sequence[TextLine]) -> TextStyle:

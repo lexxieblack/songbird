@@ -7,7 +7,7 @@ import io
 import math
 import re
 import subprocess
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 import cv2
 import numpy as np
@@ -32,6 +32,11 @@ MAX_WORDS = 2000
 PAGE_SEGMENTATION = "3"
 SPARSE_SEGMENTATION = "11"
 PARAGRAPH_GAP_FACTOR = 1.8
+
+
+class _Boxed(Protocol):
+    @property
+    def box(self) -> Box: ...
 
 
 class _Run(NamedTuple):
@@ -293,10 +298,6 @@ def _prefer_deskewed(original: list[TextParagraph], deskewed: list[TextParagraph
     return _mean_confidence(deskewed) >= _mean_confidence(original) - 1.0
 
 
-def _confidence_score(paragraphs: list[TextParagraph]) -> float:
-    return sum(word.confidence for paragraph in paragraphs for line in paragraph.lines for word in line.words)
-
-
 def parse_tsv(tsv: str, page_height: int | None = None) -> list[TextParagraph]:
     """Group tesseract word rows into lines, columns, and paragraphs."""
     return _paragraphs_from_runs(_parse_runs(tsv, page_height))
@@ -364,10 +365,13 @@ def _paragraphs_from_runs(runs: list[_Run]) -> list[TextParagraph]:
     runs = _merge_line_fragments(runs)
     dense_runs = [run for run in runs if run.origin != 1]
     extra_runs = [run for run in runs if run.origin == 1]
-    paragraphs = _dense_paragraphs(dense_runs)
-    extras = _extra_paragraphs(extra_runs)
-    if extras:
-        paragraphs = sorted([*paragraphs, *extras], key=lambda paragraph: (paragraph.box.top, paragraph.box.left))
+    paragraphs = [*_dense_paragraphs(dense_runs), *_extra_paragraphs(extra_runs)]
+    if extra_runs:
+        paragraphs = [
+            paragraph
+            for column in _column_groups(paragraphs)
+            for paragraph in sorted(column, key=lambda item: (item.box.top, item.box.left))
+        ]
     return _cap_words(paragraphs, MAX_WORDS)
 
 
@@ -514,31 +518,31 @@ def _filter_outlier_words(words: list[TextWord]) -> list[TextWord]:
     return [word for word in words if word.box.height <= 2.2 * reference or (word.confidence >= 85 and len(word.text) > 2)]
 
 
-def _column_groups(runs: list[_Run]) -> list[list[_Run]]:
-    """Order runs by columns when they overlap vertically, and top-to-bottom otherwise."""
-    intervals = sorted(runs, key=lambda run: run.box.left)
-    clusters: list[list[_Run]] = []
-    current: list[_Run] = []
+def _column_groups[BoxedT: _Boxed](items: list[BoxedT]) -> list[list[BoxedT]]:
+    """Order items by columns when they overlap vertically, and top-to-bottom otherwise."""
+    intervals = sorted(items, key=lambda item: item.box.left)
+    clusters: list[list[BoxedT]] = []
+    current: list[BoxedT] = []
     right = float("-inf")
-    for run in intervals:
-        if current and run.box.left > right:
+    for item in intervals:
+        if current and item.box.left > right:
             clusters.append(current)
             current = []
             right = float("-inf")
-        current.append(run)
-        right = max(right, run.box.right)
+        current.append(item)
+        right = max(right, item.box.right)
     if current:
         clusters.append(current)
 
     bounds = [
         (
-            min(run.box.top for run in cluster),
-            max(run.box.bottom for run in cluster),
+            min(item.box.top for item in cluster),
+            max(item.box.bottom for item in cluster),
             cluster,
         )
         for cluster in clusters
     ]
-    components: list[tuple[float, float, list[list[_Run]]]] = []
+    components: list[tuple[float, float, list[list[BoxedT]]]] = []
     for top, bottom, cluster in sorted(bounds, key=lambda item: item[0]):
         if components and top < components[-1][1]:
             component_top, component_bottom, members = components[-1]
@@ -547,9 +551,9 @@ def _column_groups(runs: list[_Run]) -> list[list[_Run]]:
         else:
             components.append((top, bottom, [cluster]))
 
-    ordered: list[list[_Run]] = []
+    ordered: list[list[BoxedT]] = []
     for _, _, members in components:
-        for cluster in sorted(members, key=lambda runs_in_column: min(run.box.left for run in runs_in_column)):
+        for cluster in sorted(members, key=lambda column: min(item.box.left for item in column)):
             ordered.append(cluster)
     return ordered
 
@@ -586,18 +590,20 @@ def _starts_new_paragraph(previous: _Run, following: _Run, typical_height: float
     return overlap_y > max(2.0, 0.15 * min_height) and overlap_x < 0.5 * min_width
 
 
+def _paragraph_from_lines(lines: list[TextLine]) -> TextParagraph:
+    return TextParagraph(
+        lines=lines,
+        box=_lines_box(lines),
+        text=" ".join(join_lines([line.text for line in lines]).split()),
+    )
+
+
 def _make_paragraph(runs: list[_Run]) -> TextParagraph:
     lines = [
         TextLine(words=run.words, box=run.box, text=run.text, erase_box=_cover_box(run.box, run.words))
         for run in sorted(runs, key=lambda run: (run.box.top, run.box.left))
     ]
-    box = Box(
-        left=min(line.box.left for line in lines),
-        top=min(line.box.top for line in lines),
-        right=max(line.box.right for line in lines),
-        bottom=max(line.box.bottom for line in lines),
-    )
-    return TextParagraph(lines=lines, box=box, text=" ".join(join_lines([line.text for line in lines]).split()))
+    return _paragraph_from_lines(lines)
 
 
 def _cap_words(paragraphs: list[TextParagraph], limit: int) -> list[TextParagraph]:
@@ -612,25 +618,12 @@ def _cap_words(paragraphs: list[TextParagraph], limit: int) -> list[TextParagrap
             if kept + len(line.words) > limit:
                 logger.warning("OCR word limit reached", limit=limit, total=total)
                 if kept_lines:
-                    kept_lines_box = _lines_box(kept_lines)
-                    capped.append(
-                        TextParagraph(
-                            lines=kept_lines,
-                            box=kept_lines_box,
-                            text=" ".join(join_lines([item.text for item in kept_lines]).split()),
-                        )
-                    )
+                    capped.append(_paragraph_from_lines(kept_lines))
                 return capped
             kept += len(line.words)
             kept_lines.append(line)
         if kept_lines:
-            capped.append(
-                TextParagraph(
-                    lines=kept_lines,
-                    box=_lines_box(kept_lines),
-                    text=" ".join(join_lines([item.text for item in kept_lines]).split()),
-                )
-            )
+            capped.append(_paragraph_from_lines(kept_lines))
     return capped
 
 
@@ -718,7 +711,7 @@ def resolve_languages(configured: str, source_lang: str, binary: str) -> str:
         if requested is None:
             raise ImageTranslationError(f"I don't recognise '{source_lang}' as a language.")
         if available and requested not in available:
-            installed = ", ".join(sorted(code for code in available if code not in {"osd", "eu"})) or "none"
+            installed = ", ".join(sorted(code for code in available if code not in {"osd", "equ"})) or "none"
             raise ImageTranslationError(
                 f"The OCR language pack for {source_lang} ({requested}) is not installed. "
                 f"Installed packs: {installed}. Ask for it with /feedback."

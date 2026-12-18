@@ -106,7 +106,6 @@ def sample_glyphs(image: Image.Image, box: Box, *, allowed_box: Box | None = Non
         threshold = _otsu_threshold(distance, allowed)
         updated = allowed & (distance > threshold)
         if np.array_equal(updated, ink):
-            ink = updated
             break
         ink = updated
 
@@ -488,21 +487,3 @@ def _detect_outline(
         strong = upper & (projection >= 0.45)
         return 0.0, None, True, _as_color(np.median(pixels[strong], axis=0))
     return 0.0, None, False, None
-
-
-def _ring_residual(
-    sample: GlyphSample,
-    ring: npt.NDArray[np.bool_],
-    text_color: Color,
-) -> npt.NDArray[np.float32] | None:
-    if int(ring.sum()) < 3:
-        return None
-    pixels = sample.rgb[ring].astype(np.float32)
-    background = sample.background[ring]
-    ink_color = np.array(text_color, dtype=np.float32)
-    vector = ink_color - background
-    denominator = np.sum(vector * vector, axis=1)
-    denominator = np.where(denominator < 1.0, 1.0, denominator)
-    projection = np.sum((pixels - background) * vector, axis=1) / denominator
-    closest = background + np.clip(projection, 0.0, 1.0)[:, None] * vector
-    return np.asarray(np.linalg.norm(pixels - closest, axis=1), dtype=np.float32)
