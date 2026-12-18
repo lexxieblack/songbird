@@ -1,0 +1,110 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0a10">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0a10'/%3E%3Cpolyline points='4,16 9,16 12,8 16,24 20,12 23,16 28,16' fill='none' stroke='%23d93a5c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <title>{% block title %}Songbird{% endblock %} · Songbird</title>
+  <link rel="preload" as="font" type="font/woff2" href="{% static 'dashboard/fonts/archivo-latin.woff2' %}" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="{% static 'dashboard/fonts/plex-mono-latin.woff2' %}" crossorigin>
+  <link rel="stylesheet" href="{% static 'dashboard/app.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  {% if messages %}
+  <div class="toasts">
+    {% for message in messages %}
+      <div class="notice {{ message.tags }}" role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}">{{ message }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="shell">
+    <aside class="rail" aria-label="Dashboard navigation">
+      {% if nav.user %}<a class="brand" href="{% url 'guild_list' %}">Songbird<small>Dashboard</small></a>{% else %}<a class="brand" href="{% url 'landing' %}">Songbird<small>Dashboard</small></a>{% endif %}
+      {% if nav.user %}
+        {% if nav.guilds %}
+        <section class="rail-section">
+          <h2>Your servers</h2>
+          <ul class="guild-nav">
+            {% for guild in nav.guilds %}
+            <li>
+              <a href="{% url 'guild_overview' guild.id %}" {% if nav.guild.id == guild.id and nav.section == "overview" %}aria-current="page"{% endif %}>
+                {% if guild.icon_url %}<img class="avatar" src="{{ guild.icon_url }}" alt="" width="22" height="22" loading="lazy">{% else %}<span class="avatar avatar-fallback" aria-hidden="true">{{ guild.name|slice:":1"|upper }}</span>{% endif %}
+                <span class="guild-name">{{ guild.name }}</span>
+                {% if guild.is_admin %}<span class="tag">Admin</span>{% endif %}
+              </a>
+            </li>
+            {% endfor %}
+          </ul>
+        </section>
+        {% endif %}
+
+        {% if nav.guild %}
+        <section class="rail-section">
+          <h2>This server</h2>
+          <ul class="guild-nav">
+            <li>
+              <a href="{% url 'guild_overview' nav.guild.id %}" {% if nav.section == "overview" %}aria-current="page"{% endif %}>
+                {% if nav.guild.icon_url %}<img class="avatar" src="{{ nav.guild.icon_url }}" alt="" width="22" height="22">{% endif %}
+                <span>Overview</span>
+              </a>
+            </li>
+            {% if nav.is_admin %}
+            <li>
+              <a href="{% url 'guild_settings' nav.guild.id %}" {% if nav.section == "settings" %}aria-current="page"{% endif %}>
+                <span>Settings</span>
+                <span class="tag">Admin</span>
+              </a>
+            </li>
+            {% endif %}
+          </ul>
+        </section>
+        {% endif %}
+
+        <div class="user">
+          <a href="{% url 'me' %}" class="user-link" {% if nav.section == "me" %}aria-current="page"{% endif %}>
+            {% if nav.user.avatar %}<img class="avatar" src="https://cdn.discordapp.com/avatars/{{ nav.user.id }}/{{ nav.user.avatar }}.png?size=64" alt="" width="22" height="22">{% else %}<span class="avatar avatar-fallback" aria-hidden="true">{{ nav.user.global_name|default:nav.user.username|slice:":1"|upper }}</span>{% endif %}
+            <span>{{ nav.user.global_name|default:nav.user.username }}</span>
+          </a>
+          <form method="post" action="{% url 'account_logout' %}">
+            {% csrf_token %}
+            <button type="submit">Sign out</button>
+          </form>
+        </div>
+      {% endif %}
+    </aside>
+
+    <main id="content" class="main">
+      <div class="container">
+        <div class="page-content">
+          {% block content %}{% endblock %}
+        </div>
+
+        <footer class="footer" role="contentinfo">
+          <p>Songbird is an unofficial fan project. It is not affiliated with, endorsed by, or sponsored by CD Projekt Red or CD Projekt S.A. Cyberpunk 2077, Songbird, and all related names, characters, and marks are the property of their respective owners and are used here for non-commercial fan and educational purposes. Songbird is also not affiliated with or endorsed by Discord Inc.</p>
+          {% if footer_terms_url or footer_privacy_url or footer_source_url %}
+          <p>
+            {% if footer_terms_url %}<a href="{{ footer_terms_url }}" rel="noopener noreferrer" target="_blank">Terms of service</a>{% endif %}
+            {% if footer_privacy_url %}{% if footer_terms_url %} · {% endif %}<a href="{{ footer_privacy_url }}" rel="noopener noreferrer" target="_blank">Privacy policy</a>{% endif %}
+            {% if footer_source_url %}{% if footer_terms_url or footer_privacy_url %} · {% endif %}<a href="{{ footer_source_url }}" rel="noopener noreferrer" target="_blank">Source code</a>{% endif %}
+          </p>
+          {% endif %}
+        </footer>
+      </div>
+    </main>
+  </div>
+  <script>
+    (function () {
+      document.querySelectorAll(".notice.success").forEach(function (notice) {
+        window.setTimeout(function () {
+          notice.classList.add("notice-out");
+          window.setTimeout(function () { notice.remove(); }, 350);
+        }, 4500);
+      });
+    })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,249 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ nav.guild.name }}{% endblock %}
+{% block extra_head %}
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ" crossorigin="anonymous"></script>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ nav.guild.name }}</h1>
+    <p class="sub">{% if nav.is_admin %}Administrator view{% else %}Member view{% endif %}</p>
+  </div>
+  <nav class="seg" aria-label="Time period">
+    {% for key, label in periods %}
+    <a href="?period={{ key }}" {% if key == period_key %}aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+</div>
+
+<svg class="signal-strip" viewBox="0 0 600 44" preserveAspectRatio="none" aria-hidden="true">
+  <line x1="0" y1="22" x2="600" y2="22" stroke="currentColor" stroke-opacity="0.18" stroke-width="1"/>
+</svg>
+
+<section class="kpi-band" aria-label="Game activity key figures">
+  <div class="kpi"><div class="label">Matches</div><div class="value">{{ matches_total }}</div></div>
+  <div class="kpi"><div class="label">Finished</div><div class="value">{{ matches_finished }}</div></div>
+  <div class="kpi"><div class="label">Finish rate</div><div class="value">{% if finish_rate is not None %}{{ finish_rate }}%{% else %}—{% endif %}</div></div>
+  <div class="kpi"><div class="label">Players</div><div class="value">{{ players }}</div></div>
+</section>
+
+{% if not has_games %}
+<div class="notice">No games played in this period yet. Try <code>/games</code> in Discord to start one.</div>
+{% endif %}
+
+<div class="grid-2">
+  <section class="panel" aria-labelledby="chart-trend">
+    <h2 id="chart-trend">Matches per day</h2>
+    {% if has_games %}
+    <div style="position:relative;height:240px"><canvas id="matches-chart" role="img" aria-label="Matches per day over the last {{ period_days }} days"></canvas></div>
+    <details class="small muted" style="margin-top:10px"><summary>View matches per day as a table</summary>
+      <table class="data"><thead><tr><th scope="col">Day</th><th scope="col" class="num">Matches</th></tr></thead><tbody>
+        {% for label, value in period_rows %}<tr><td class="mono">{{ label }}</td><td class="num">{{ value }}</td></tr>{% endfor %}
+      </tbody></table>
+    </details>
+    {% else %}
+    <p class="muted">Nothing to chart yet.</p>
+    {% endif %}
+  </section>
+  <section class="panel" aria-labelledby="chart-kinds">
+    <h2 id="chart-kinds">Games played by kind</h2>
+    {% if has_games %}
+    <div style="position:relative;height:240px"><canvas id="kinds-chart" role="img" aria-label="Matches by game kind"></canvas></div>
+    <details class="small muted" style="margin-top:10px"><summary>View matches by game as a table</summary>
+      <table class="data"><thead><tr><th scope="col">Game</th><th scope="col" class="num">Matches</th></tr></thead><tbody>
+        {% for kind, value in kind_rows %}<tr><td>{{ kind }}</td><td class="num">{{ value }}</td></tr>{% endfor %}
+      </tbody></table>
+    </details>
+    {% else %}
+    <p class="muted">Nothing to chart yet.</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="panel" aria-labelledby="leaderboard-heading">
+    <h2 id="leaderboard-heading">Leaderboard</h2>
+    {% if leaders %}
+    <table class="data">
+      <thead><tr><th scope="col">Player</th><th class="num">Wins</th><th class="num">Losses</th><th class="num">Draws</th></tr></thead>
+      <tbody>
+        {% for row in leaders %}
+        <tr><td>{{ row.name }}</td><td class="num">{{ row.wins }}</td><td class="num">{{ row.losses }}</td><td class="num">{{ row.draws }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No finished games recorded in this server yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="your-stats-heading">
+    <h2 id="your-stats-heading">Your stats here</h2>
+    <div class="kpi-band" style="margin-bottom:12px">
+      <div class="kpi"><div class="label">Played</div><div class="value">{{ my_stats.played }}</div></div>
+      <div class="kpi"><div class="label">Wins</div><div class="value">{{ my_stats.wins }}</div></div>
+    </div>
+    <p class="muted small">
+      Favourite game: {% if my_stats.favourite %}{{ my_stats.favourite }}{% else %}not enough games yet{% endif %}.
+      Wallet balance: <span class="mono">{{ wallet.balance }}</span>.
+    </p>
+    <h3 style="margin-top:16px">Daily transmission</h3>
+    {% if daily.available %}
+      <p class="small">
+        Puzzle for <span class="mono">{{ daily.puzzle_date }}</span>:
+        {% if daily.played %}{% if daily.solved %}solved{% else %}played, not solved yet{% endif %},
+          streak <span class="mono">{{ daily.streak }}</span>{% else %}you have not played yet{% endif %}.
+      </p>
+    {% else %}
+      <p class="small muted">No Daily Transmission has been published yet.</p>
+    {% endif %}
+  </section>
+</div>
+
+{% if nav.is_admin %}
+<section class="panel" aria-labelledby="admin-heading">
+  <h2 id="admin-heading">Administrator view</h2>
+  <p class="muted small">Only administrators see these figures.</p>
+  <div class="kpi-band" style="margin:14px 0">
+    <div class="kpi"><div class="label">Messages</div><div class="value">{{ chat.total }}</div></div>
+    <div class="kpi"><div class="label">From members</div><div class="value">{{ chat.user_messages }}</div></div>
+    <div class="kpi"><div class="label">From Songbird</div><div class="value">{{ chat.model_messages }}</div></div>
+    <div class="kpi"><div class="label">Active authors</div><div class="value">{{ authors }}</div></div>
+  </div>
+  <div class="grid-2">
+    <div>
+      <h3>Chat volume per day</h3>
+      {% if chat.total %}
+      <div style="position:relative;height:200px"><canvas id="chat-chart" role="img" aria-label="Messages per day over the last {{ period_days }} days"></canvas></div>
+      <details class="small muted" style="margin-top:10px"><summary>View messages per day as a table</summary>
+        <table class="data"><thead><tr><th scope="col">Day</th><th scope="col" class="num">Messages</th></tr></thead><tbody>
+          {% for label, value in chat_rows %}<tr><td class="mono">{{ label }}</td><td class="num">{{ value }}</td></tr>{% endfor %}
+        </tbody></table>
+      </details>
+      {% else %}
+      <p class="muted">No guild chat messages in this period.</p>
+      {% endif %}
+    </div>
+    <div>
+      <h3>Moderation actions</h3>
+      {% if actions %}
+      <table class="data">
+        <thead><tr><th scope="col">Action</th><th class="num">Count</th></tr></thead>
+        <tbody>{% for row in actions %}<tr><td>{{ row.label }}</td><td class="num">{{ row.count }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}
+      <p class="muted">No moderation actions logged in this period.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <h3 style="margin-top:18px">Recent audit log</h3>
+  {% if recent %}
+  <table class="data">
+    <thead><tr><th scope="col">When</th><th scope="col">Action</th><th scope="col">Actor</th><th scope="col">Target</th><th scope="col">Channel</th></tr></thead>
+    <tbody>
+      {% for row in recent %}
+      <tr>
+        <td class="mono">{{ row.created_at|date:"Y-m-d H:i" }}</td>
+        <td>{{ row.action }}</td>
+        <td>{{ row.actor }}</td>
+        <td>{{ row.target }}</td>
+        <td>{{ row.channel }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No audit entries yet.</p>
+  {% endif %}
+
+  <h3 style="margin-top:18px">Current configuration</h3>
+  <table class="data">
+    <tbody>
+      <tr><td>Mention replies</td><td>{{ summary.mention_enabled|yesno:"On,Off" }}</td></tr>
+      <tr><td>Server chat replies</td><td>{{ summary.reply_enabled|yesno:"On,Off" }}</td></tr>
+      <tr><td>Member log channel</td><td>{{ summary.member_log|default:"Not set" }}</td></tr>
+      <tr><td>Message log channel</td><td>{{ summary.message_log|default:"Not set" }}</td></tr>
+      <tr><td>Voice log channel</td><td>{{ summary.voice_log|default:"Not set" }}</td></tr>
+      <tr><td>Auto-roles</td><td>{% for role in summary.auto_roles %}{{ role }}{% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}</td></tr>
+      <tr><td>Keep roles on rejoin</td><td>{{ summary.keep_roles|yesno:"On,Off" }}</td></tr>
+      <tr><td>Games</td><td>{{ summary.games_enabled|yesno:"Enabled,Disabled" }}</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:12px"><a class="btn secondary" href="{% url 'guild_settings' nav.guild.id %}">Open server settings</a></p>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{{ chart_data|json_script:"chart-data" }}
+{% if nav.is_admin %}{{ chat_chart|json_script:"chat-chart-data" }}{% endif %}
+<script>
+(function () {
+  const data = JSON.parse(document.getElementById("chart-data").textContent);
+  const styles = getComputedStyle(document.documentElement);
+  const signal = styles.getPropertyValue("--signal").trim() || "#d93a5c";
+  const cyan = styles.getPropertyValue("--cyan").trim() || "#6c9bd2";
+  const grid = "rgba(255,255,255,0.08)";
+  const text = "#a9a1bb";
+  function makeOptions(horizontal) {
+    const category = { grid: { display: false }, ticks: { color: text, maxRotation: 0, autoSkip: !horizontal } };
+    const value = { beginAtZero: true, grid: { color: grid }, ticks: { color: text, precision: 0 } };
+    return {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      indexAxis: horizontal ? "y" : "x",
+      plugins: { legend: { display: false } },
+      scales: horizontal ? { x: value, y: category } : { x: category, y: value }
+    };
+  }
+  function drawWaveform(values) {
+    const strip = document.querySelector(".signal-strip svg");
+    if (!strip || !values.length) return;
+    const max = Math.max(1, ...values);
+    const width = 600, height = 44, step = width / Math.max(1, values.length - 1);
+    const points = values.map((value, index) => {
+      const x = index * step;
+      const mid = height / 2;
+      const wave = 3 + (value / max) * (height / 2 - 4);
+      return x.toFixed(1) + "," + (mid - wave * (index % 2 ? 1 : -1)).toFixed(1);
+    });
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    line.setAttribute("points", points.join(" "));
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "currentColor");
+    line.setAttribute("stroke-width", "1.5");
+    strip.replaceChildren(line);
+  }
+  drawWaveform(data.period.values);
+  if (document.getElementById("matches-chart")) {
+    new Chart(document.getElementById("matches-chart"), {
+      type: "line",
+      data: { labels: data.period.labels, datasets: [{ label: "Matches", data: data.period.values, borderColor: signal, backgroundColor: "rgba(217,58,92,0.15)", borderWidth: 2, fill: true, tension: 0.25, pointRadius: 2 }] },
+      options: makeOptions(false)
+    });
+  }
+  if (document.getElementById("kinds-chart") && data.kinds.labels.length) {
+    const horizontal = data.kinds.labels.length > 6;
+    if (horizontal) {
+      const box = document.getElementById("kinds-chart").parentElement;
+      box.style.height = Math.max(240, data.kinds.labels.length * 28) + "px";
+    }
+    new Chart(document.getElementById("kinds-chart"), {
+      type: "bar",
+      data: { labels: data.kinds.labels, datasets: [{ label: "Matches", data: data.kinds.values, backgroundColor: cyan, borderRadius: 2 }] },
+      options: makeOptions(horizontal)
+    });
+  }
+  const chatEl = document.getElementById("chat-chart-data");
+  if (chatEl && document.getElementById("chat-chart")) {
+    const chat = JSON.parse(chatEl.textContent);
+    new Chart(document.getElementById("chat-chart"), {
+      type: "line",
+      data: { labels: chat.labels, datasets: [{ label: "Messages", data: chat.values, borderColor: cyan, backgroundColor: "rgba(108,155,210,0.15)", borderWidth: 2, fill: true, tension: 0.25, pointRadius: 2 }] },
+      options: makeOptions(false)
+    });
+  }
+})();
+</script>
+{% endblock %}

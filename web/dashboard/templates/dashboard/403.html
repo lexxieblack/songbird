@@ -1,0 +1,9 @@
+{% extends "dashboard/base.html" %}
+{% block title %}No access{% endblock %}
+{% block content %}
+<div class="page-head"><h1>No access to that server</h1></div>
+<div class="panel">
+  <p>You do not have access to that server on this dashboard. If Songbird is in the server, sign in again with Discord to refresh your permissions.</p>
+  <p><a class="btn secondary" href="{% url 'guild_list' %}">Back to your servers</a></p>
+</div>
+{% endblock %}

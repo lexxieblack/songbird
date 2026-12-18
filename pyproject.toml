@@ -34,6 +34,11 @@ dev = [
     "pytest-cov>=7.1.0",
     "respx>=0.23.1",
 ]
+web = [
+    "django>=6.1.4",
+    "django-allauth>=65.23.2",
+    "uvicorn>=0.58.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -67,12 +72,12 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["songbird"]
+known-first-party = ["songbird", "dashboard", "config"]
 
 [tool.mypy]
 python_version = "3.13"
 explicit_package_bases = true
-mypy_path = ["src"]
+mypy_path = ["src", "web"]
 strict = true
 warn_return_any = true
 warn_unused_configs = true
@@ -87,13 +92,16 @@ warn_no_return = true
 follow_imports = "silent"
 ignore_missing_imports = true
 
-# [[tool.mypy.overrides]]
-# module = ["discord.*", "litellm.*"]
-# ignore_missing_imports = true
+# Django and allauth ship no type stubs here, so their exports resolve to Any.
+[[tool.mypy.overrides]]
+module = ["django.*", "allauth.*", "asgiref.*", "dashboard.*", "config.*"]
+disallow_subclassing_any = false
+disallow_untyped_decorators = false
 [tool.pyright]
 # Editor-only type checking (mypy is the CI gate). Strict mode, minus the rules that
 # only fire because py-cord leaks Unknown into our code.
-include = ["src", "tests"]
+include = ["src", "tests", "web"]
+extraPaths = ["src", "web"]
 typeCheckingMode = "strict"
 reportMissingTypeStubs = "none"
 reportPrivateUsage = "none"
@@ -104,6 +112,7 @@ reportUnknownParameterType = "none"
 reportUnknownVariableType = "none"
 
 [tool.pytest.ini_options]
+pythonpath = ["web"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"

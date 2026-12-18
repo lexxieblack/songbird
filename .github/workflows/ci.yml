@@ -15,9 +15,9 @@ jobs:
           enable-cache: true
           python-version: "3.13"
       - run: uv sync --frozen
-      - run: uv run ruff check src tests
-      - run: uv run ruff format --check src tests
-      - run: uv run mypy src tests
+      - run: uv run ruff check src tests web
+      - run: uv run ruff format --check src tests web
+      - run: uv run mypy src tests web
 
   test:
     runs-on: ubuntu-latest

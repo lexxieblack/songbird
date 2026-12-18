@@ -1,0 +1,36 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Your servers{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Your servers</h1>
+    <p class="sub">Servers where you and Songbird are both members. Administrators see settings for their server.</p>
+  </div>
+</div>
+{% if nav.guilds %}
+<div class="panel">
+  <table class="data">
+    <thead><tr><th scope="col">Server</th><th scope="col">Access</th><th scope="col"></th></tr></thead>
+    <tbody>
+      {% for guild in nav.guilds %}
+      <tr>
+        <td>
+          <span class="guild-cell">
+            {% if guild.icon_url %}<img class="avatar" src="{{ guild.icon_url }}" alt="" width="22" height="22" loading="lazy">{% else %}<span class="avatar avatar-fallback" aria-hidden="true">{{ guild.name|slice:":1"|upper }}</span>{% endif %}
+            <span>{{ guild.name }}</span>
+          </span>
+        </td>
+        <td>{% if guild.is_admin %}Administrator{% else %}Member{% endif %}</td>
+        <td class="num"><a href="{% url 'guild_overview' guild.id %}">Open overview</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="panel">
+  <h2>No servers yet</h2>
+  <p class="muted">Songbird is not in any server you are a member of. Add Songbird to a server in Discord, then sign in again here.</p>
+</div>
+{% endif %}
+{% endblock %}

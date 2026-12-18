@@ -20,13 +20,13 @@ step() {
 }
 
 step "ruff check"
-uv run ruff check src tests
+uv run ruff check src tests web
 
 step "ruff format --check"
-uv run ruff format --check src tests
+uv run ruff format --check src tests web
 
 step "mypy"
-uv run mypy src tests
+uv run mypy src tests web
 
 if [ "$run_tests" -eq 1 ]; then
 	step "pytest"

@@ -8,6 +8,7 @@ from songbird.db.models.registry.guild_settings_ai import UpdateGuildSettingsAI
 from songbird.db.models.registry.guild_settings_netwatch import UpdateGuildSettingsNetWatch
 from songbird.db.models.registry.guild_settings_roles import UpdateGuildSettingsRoles
 from songbird.models.server_settings import ServerSettings
+from songbird.services.server_settings_validation import RoleFact, auto_roles_error
 from songbird.ui.custom_components import ConfirmView
 from songbird.ui.views.server_settings import ServerSettingsView, SettingsCategory
 from songbird.utils.permissions import missing_channel_permissions
@@ -24,23 +25,26 @@ def validate_auto_roles(guild: discord.Guild, role_ids: Sequence[int]) -> str | 
         return None
 
     me = guild.me
-    if not me.guild_permissions.manage_roles:
-        return "I need the Manage Roles permission to assign auto-roles. Grant it and try again."
+    if me is None:  # pyright: ignore[reportUnnecessaryComparison]
+        return "I'm not a member of this server."
 
-    roles = [guild.get_role(role_id) for role_id in role_ids]
-    if any(role is None for role in roles):
-        return "Some selected roles no longer exist. Reopen the panel and try again."
-
-    unassignable = [
-        role for role in roles if role is not None and (role.is_default() or role.managed or role.position >= me.top_role.position)
-    ]
-    if unassignable:
-        mentions = ", ".join(role.mention for role in unassignable)
-        return (
-            "Songbird cannot assign these roles because they are above its highest role or managed by an integration: "
-            f"{mentions}. Move them below Songbird's highest role or remove them."
-        )
-    return None
+    roles = {}
+    for role_id in role_ids:
+        role = guild.get_role(role_id)
+        if role is not None:
+            roles[role_id] = RoleFact(
+                id=role.id,
+                label=role.mention,
+                is_default=role.is_default(),
+                managed=role.managed,
+                position=role.position,
+            )
+    return auto_roles_error(
+        role_ids,
+        roles,
+        bot_can_manage_roles=me.guild_permissions.manage_roles,
+        bot_top_role_position=me.top_role.position,
+    )
 
 
 class ServerSettingsCog(BaseCog):

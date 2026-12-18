@@ -1,0 +1,15 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Forget all memories{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Forget all memories?</h1></div></div>
+<section class="panel">
+  <p>This deletes every fact Songbird has saved about you. It cannot be undone.</p>
+  <form method="post" class="stack">
+    {% csrf_token %}
+    <div>
+      <button class="btn danger" type="submit">Forget all memories</button>
+      <a class="btn secondary" href="{% url 'me' %}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Me{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Your Songbird</h1>
+    <p class="sub">Signed in as {{ discord_user.global_name|default:discord_user.username }}.</p>
+  </div>
+</div>
+
+{% if not has_account %}
+<div class="panel">
+  <h2>You have not used Songbird yet</h2>
+  <p class="muted">Talk to Songbird in Discord or run <code>/chat</code> there once, then come back to manage your settings, memories, and games wallet.</p>
+</div>
+{% else %}
+<div class="grid-2">
+  <section class="panel" aria-labelledby="chat-settings-heading">
+    <h2 id="chat-settings-heading">Chat settings</h2>
+    <form method="post" action="{% url 'me_settings' %}" class="stack">
+      {% csrf_token %}
+      {% for field in settings_form %}
+      <div class="check">
+        {{ field }}
+        {{ field.label_tag }}
+      </div>
+      {% endfor %}
+      <div><button class="btn" type="submit">Save chat settings</button></div>
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="wallet-heading">
+    <h2 id="wallet-heading">Games wallet</h2>
+    <div class="kpi-band" style="margin-bottom:12px">
+      <div class="kpi"><div class="label">Balance</div><div class="value">{{ wallet.balance }}</div></div>
+      <div class="kpi"><div class="label">Lifetime earned</div><div class="value">{{ wallet.lifetime_earned }}</div></div>
+    </div>
+    <p class="muted small">Last claim: {{ wallet.last_claim_on|default:"Never" }}</p>
+  </section>
+</div>
+
+<section class="panel" aria-labelledby="memory-heading">
+  <div class="page-head" style="margin-bottom:10px">
+    <h2 id="memory-heading">Memories</h2>
+    <div>
+      <a class="btn" href="{% url 'memory_create' %}">Add a memory</a>
+    </div>
+  </div>
+  <p class="muted small">Songbird uses these facts in chat when memory is on. You can edit or delete any of them.</p>
+  {% if memories %}
+    {% for memory in memories %}
+    <div class="memory-item">
+      <div>{{ memory.content }}<div class="muted small">Added {{ memory.created_at|date:"j M Y" }}</div></div>
+      <div class="actions">
+        <a class="btn secondary" href="{% url 'memory_edit' memory.id %}">Edit</a>
+        <form method="post" action="{% url 'memory_delete' memory.id %}">
+          {% csrf_token %}
+          <button class="btn danger" type="submit">Delete</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <p class="muted">No memories yet. Ask Songbird to remember something in chat, or add one here.</p>
+  {% endif %}
+  {% if memories %}
+  <p style="margin-top:14px"><a class="btn danger" href="{% url 'memory_forget' %}">Forget all memories</a></p>
+  {% endif %}
+</section>
+
+<section class="panel" aria-labelledby="ledger-heading">
+  <h2 id="ledger-heading">Wallet history</h2>
+  {% if ledger %}
+  <table class="data">
+    <thead><tr><th scope="col">When</th><th scope="col">Reason</th><th class="num">Change</th><th class="num">Balance after</th></tr></thead>
+    <tbody>
+      {% for entry in ledger %}
+      <tr>
+        <td class="mono">{{ entry.created_at|date:"Y-m-d H:i" }}</td>
+        <td>{{ entry.reason }}</td>
+        <td class="num">{{ entry.delta }}</td>
+        <td class="num">{{ entry.balance_after }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="small" style="margin-top:10px">
+    {% if ledger_has_prev %}<a href="?page={{ ledger_page|add:-1 }}">Newer</a>{% endif %}
+    {% if ledger_has_prev and ledger_has_next %} · {% endif %}
+    {% if ledger_has_next %}<a href="?page={{ ledger_page|add:1 }}">Older</a>{% endif %}
+  </p>
+  {% else %}
+  <p class="muted">No wallet activity yet. Play a game in Discord with <code>/games</code>.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

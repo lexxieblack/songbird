@@ -1,0 +1,10 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="hero">
+  <h1>Songbird, off the record.</h1>
+  <p>See how Songbird is doing in your servers, manage your chat settings and memories, and change server settings when you are an administrator.</p>
+  <p class="small muted">Sign in with Discord to see only what your permissions allow: your own settings, the servers you share with Songbird, and admin controls where you have them.</p>
+  <p><a class="btn" href="{% url 'discord_login' %}">Sign in with Discord</a></p>
+</div>
+{% endblock %}

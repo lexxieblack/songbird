@@ -296,6 +296,18 @@ class LinksSettings(RootModel[dict[str, _DomainMapping]]):
     pass
 
 
+class WebSettings(_ConfigModel):
+    enabled: bool = False
+    base_url: HttpUrlStr = "http://127.0.0.1:8000"
+    host: str = "127.0.0.1"
+    port: int = Field(default=8000, ge=1, le=65535)
+    oauth_client_id: str = ""
+    oauth_client_secret: str = ""
+    secret_key: str = ""
+    debug: bool = False
+    allowed_hosts: list[str] = Field(default_factory=list)
+
+
 class Settings(BaseSettings):
     """Main application settings."""
 
@@ -312,6 +324,7 @@ class Settings(BaseSettings):
     gif: GifSettings
     games: GamesSettings
     links: LinksSettings
+    web: WebSettings = WebSettings()
 
     model_config = SettingsConfigDict(
         extra="ignore",

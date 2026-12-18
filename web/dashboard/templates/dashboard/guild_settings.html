@@ -1,0 +1,44 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Settings · {{ nav.guild.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Server settings</h1>
+    <p class="sub">{{ nav.guild.name }} · visible to administrators only</p>
+  </div>
+</div>
+
+<nav class="tabs" aria-label="Settings sections">
+  <a href="?tab=ai" {% if tab == "ai" %}aria-current="page"{% endif %}>AI</a>
+  <a href="?tab=netwatch" {% if tab == "netwatch" %}aria-current="page"{% endif %}>NetWatch</a>
+  <a href="?tab=roles" {% if tab == "roles" %}aria-current="page"{% endif %}>Roles</a>
+</nav>
+
+<section class="panel">
+  <h2>{% if tab == "ai" %}AI settings{% elif tab == "netwatch" %}NetWatch settings{% else %}Role settings{% endif %}</h2>
+  <form method="post" class="stack" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="tab" value="{{ tab }}">
+    {% if form.non_field_errors %}<div class="form-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% for field in form %}
+      {% if field.field.widget.input_type == "checkbox" %}
+      <div class="check">
+        {{ field }}
+        {{ field.label_tag }}
+        {{ field.errors }}
+      </div>
+      {% else %}
+      <div class="field">
+        {{ field.label_tag }}
+        {{ field }}
+        {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+        {{ field.errors }}
+      </div>
+      {% endif %}
+    {% endfor %}
+    <div>
+      <button class="btn" type="submit">Save {% if tab == "ai" %}AI settings{% elif tab == "netwatch" %}NetWatch settings{% else %}role settings{% endif %}</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

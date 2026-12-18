@@ -16,6 +16,7 @@ AMBIENT_PREFIXES = (
     "TRANSLATION__",
     "GIF__",
     "GAMES__",
+    "WEB__",
     "DISCORD_TOKEN",
     "LINKS",
     "LOG_LEVEL",
