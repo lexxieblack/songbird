@@ -1,15 +1,20 @@
-"""`/help`, `/about` and `/feedback` user-visible behaviour."""
+"""`/help`, `/changelog`, `/about` and `/feedback` user-visible behaviour."""
 
+from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import MagicMock
 
 import discord
 import pytest
 
+from songbird import __version__
 from songbird.bot import SongbirdBot
+from songbird.changelog import ChangelogEntry
 from songbird.cogs.bot import BotCog
 from songbird.ui.modals.feedback import FeedbackModal
 from songbird.ui.views.about import AboutView
+from songbird.ui.views.changelog import ChangelogView
 from songbird.ui.views.help import HelpView
 from songbird.ui.views.support import SupportView
 from tests.cogs._support import invoke
@@ -35,6 +40,7 @@ def cog(fake_bot: SongbirdBot) -> BotCog:
     ("command", "kwargs", "view_cls"),
     [
         ("help", {"query": None}, HelpView),
+        ("changelog", {}, ChangelogView),
         ("about", {}, AboutView),
         ("support", {}, SupportView),
     ],
@@ -56,6 +62,51 @@ async def test_help_commands_respond_with_their_view(
     allowed_mentions = call["allowed_mentions"]
     assert isinstance(allowed_mentions, discord.AllowedMentions)
     assert allowed_mentions.everyone is False
+
+
+async def test_changelog_command_is_ephemeral(
+    cog: BotCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "changelog", fake_ctx)
+
+    call = ctx.respond_calls[0]
+    assert isinstance(call["view"], ChangelogView)
+    assert call["ephemeral"] is True
+
+
+def test_changelog_does_not_warn_when_the_current_version_is_listed(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bot: SongbirdBot,
+) -> None:
+    monkeypatch.setattr(
+        "songbird.cogs.bot.load_changelog",
+        lambda: (ChangelogEntry(version=__version__, released=date(2026, 12, 18), body="Notes"),),
+    )
+    logger = MagicMock()
+    monkeypatch.setattr("songbird.cogs.base.logger", logger)
+
+    BotCog(fake_bot)
+
+    logger.bind.return_value.warning.assert_not_called()
+
+
+def test_changelog_warns_when_the_current_version_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bot: SongbirdBot,
+) -> None:
+    monkeypatch.setattr(
+        "songbird.cogs.bot.load_changelog",
+        lambda: (ChangelogEntry(version="9.9.9", released=date(2026, 12, 18), body="Notes"),),
+    )
+    logger = MagicMock()
+    monkeypatch.setattr("songbird.cogs.base.logger", logger)
+
+    BotCog(fake_bot)
+
+    logger.bind.return_value.warning.assert_called_once_with("Current version missing from changelog", version=__version__)
 
 
 async def test_help_with_an_unknown_query_reports_no_match(

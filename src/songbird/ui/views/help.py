@@ -47,6 +47,7 @@ _EMOJI: dict[str, str] = {
     "translate": "🌍",
     "wolfram": "🐺",
     "about": "📋",
+    "changelog": "📜",
     "support": "💖",
     "feedback": "💌",
     "help": "❓",

@@ -39,6 +39,7 @@ EXPECTED = {
     "quickchat": _BOTH,
     "chat": _BOTH,
     "help": _BOTH,
+    "changelog": _BOTH,
     "about": _BOTH,
     "support": _BOTH,
     "feedback": _BOTH,

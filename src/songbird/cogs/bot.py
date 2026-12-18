@@ -3,9 +3,12 @@ from typing import TYPE_CHECKING
 import discord
 from discord.commands import AutocompleteContext
 
+from songbird import __version__
+from songbird.changelog import load_changelog
 from songbird.cogs.base import BOTH_APPS, BaseCog
 from songbird.ui.modals.feedback import FeedbackModal
 from songbird.ui.views.about import AboutView
+from songbird.ui.views.changelog import ChangelogView
 from songbird.ui.views.help import HelpView, build_docs, group_by_category, resolve
 from songbird.ui.views.support import SupportView
 
@@ -16,8 +19,11 @@ if TYPE_CHECKING:
 class BotCog(BaseCog):
     def __init__(self, bot: "SongbirdBot") -> None:
         super().__init__(bot)
+        self.changelog_entries = load_changelog()
+        if all(entry.version != __version__ for entry in self.changelog_entries):
+            self.logger.warning("Current version missing from changelog", version=__version__)
 
-        self.logger.debug("Tool handlers initialized")
+        self.logger.debug("Bot cog initialized")
 
     async def help_autocomplete(self, ctx: AutocompleteContext) -> list[discord.OptionChoice]:
         typed = str(ctx.value or "").lower()
@@ -48,6 +54,11 @@ class BotCog(BaseCog):
                 "No command or category matches that.", ephemeral=True, allowed_mentions=discord.AllowedMentions.none()
             )
             return
+        await ctx.respond(view=view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @discord.slash_command(name="changelog", description="See what changed in each release", **BOTH_APPS)
+    async def changelog(self, ctx: discord.ApplicationContext) -> None:
+        view = ChangelogView(self.changelog_entries, author_id=ctx.author.id)
         await ctx.respond(view=view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @discord.slash_command(name="about", description="Get information about the bot", **BOTH_APPS)

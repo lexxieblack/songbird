@@ -119,6 +119,7 @@ Configure passive AI chat, moderation logs, and roles for one server. AI mention
 | `/file` | Send text as a file attachment |
 | `/ping` | Bot latency check |
 | `/help` | Interactive help menu |
+| `/changelog` | Browse user-facing changes by release |
 | `/about` | Bot info with invite and source links |
 | `/support` | Tip jar for API and hosting costs |
 | `/feedback` | Send feedback |
