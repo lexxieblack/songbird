@@ -16,7 +16,7 @@
 
 <section class="panel">
   <h2>{% if tab == "ai" %}AI settings{% elif tab == "netwatch" %}NetWatch settings{% else %}Role settings{% endif %}</h2>
-  <form method="post" class="stack" novalidate>
+  <form method="post" class="stack" novalidate hx-boost="false">
     {% csrf_token %}
     <input type="hidden" name="tab" value="{{ tab }}">
     {% if form.non_field_errors %}<div class="form-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}

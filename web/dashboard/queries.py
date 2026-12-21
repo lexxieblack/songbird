@@ -155,6 +155,39 @@ def user_guild_stats(cursor: Any, guild_id: int, user_id: int) -> dict[str, Any]
     }
 
 
+def user_dossier(cursor: Any, user_id: int) -> dict[str, Any]:
+    """Account age plus global game record for the personal dossier card."""
+    cursor.execute("SELECT first_seen_at, last_seen_at FROM bot_user WHERE user_id = %s", [user_id])
+    seen = _one(cursor) or {"first_seen_at": None, "last_seen_at": None}
+    cursor.execute(
+        """
+        SELECT COALESCE(SUM(wins), 0) AS wins, COALESCE(SUM(losses), 0) AS losses,
+               COALESCE(SUM(draws), 0) AS draws
+        FROM game_stats WHERE user_id = %s AND guild_id IS NULL
+        """,
+        [user_id],
+    )
+    totals = _one(cursor) or {"wins": 0, "losses": 0, "draws": 0}
+    cursor.execute(
+        """
+        SELECT kind FROM game_stats
+        WHERE user_id = %s AND guild_id IS NULL
+        ORDER BY wins DESC, (wins + losses + draws) DESC LIMIT 1
+        """,
+        [user_id],
+    )
+    favourite = _one(cursor)
+    return {
+        "first_seen_at": seen["first_seen_at"],
+        "last_seen_at": seen["last_seen_at"],
+        "wins": int(totals["wins"]),
+        "losses": int(totals["losses"]),
+        "draws": int(totals["draws"]),
+        "played": int(totals["wins"]) + int(totals["losses"]) + int(totals["draws"]),
+        "favourite": favourite["kind"] if favourite else None,
+    }
+
+
 def wallet(cursor: Any, user_id: int) -> dict[str, Any]:
     cursor.execute(
         "SELECT balance, lifetime_earned, last_claim_on FROM game_wallet WHERE user_id = %s",

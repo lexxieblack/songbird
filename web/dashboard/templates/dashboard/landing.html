@@ -1,10 +1,20 @@
 {% extends "dashboard/base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<div class="hero">
-  <h1>Songbird, off the record.</h1>
-  <p>See how Songbird is doing in your servers, manage your chat settings and memories, and change server settings when you are an administrator.</p>
-  <p class="small muted">Sign in with Discord to see only what your permissions allow: your own settings, the servers you share with Songbird, and admin controls where you have them.</p>
-  <p><a class="btn" href="{% url 'discord_login' %}">Sign in with Discord</a></p>
-</div>
+<section class="landing">
+  <div class="signal-field" data-signal-field aria-hidden="true"></div>
+  <div class="landing-inner">
+    <h1 class="landing-title">Songbird,<br><span>off the record.</span></h1>
+    <p class="landing-lede">See how Songbird is doing in your servers, manage your chat settings and memories, and change server settings when you are an administrator.</p>
+    <p class="landing-actions">
+      <a class="btn btn-lg" href="{% url 'discord_login' %}" hx-boost="false">Sign in with Discord</a>
+    </p>
+    <p class="landing-note">Sign in with Discord to see only what your permissions allow: your own settings, the servers you share with Songbird, and admin controls where you have them.</p>
+  </div>
+  <ul class="landing-features" aria-label="What the dashboard shows">
+    <li><strong>Server signal</strong><span>Games, leaderboards, activity, and how the community is actually using Songbird.</span></li>
+    <li><strong>Your memories</strong><span>Review, edit, or forget what Songbird remembers, and tune how chat behaves for you.</span></li>
+    <li><strong>Admin controls</strong><span>Change AI, NetWatch, and role settings without digging through slash-command panels.</span></li>
+  </ul>
+</section>
 {% endblock %}

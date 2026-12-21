@@ -24,6 +24,11 @@ def request_access(request: Any) -> GuildAccess:
     return access
 
 
+def guild_hue(guild_id: int) -> int:
+    """Stable per-guild accent hue, independent of the icon or external lookups."""
+    return (guild_id * 37) % 360
+
+
 def login_required_async(view: Callable[..., Any]) -> Callable[..., Any]:
     @wraps(view)
     async def wrapper(request: Any, *args: Any, **kwargs: Any) -> HttpResponse:
@@ -102,7 +107,7 @@ async def build_nav(request: Any) -> dict[str, Any]:
             }
         )
     entries.sort(key=lambda entry: (not entry["is_admin"], entry["name"].lower()))
-    return {"guilds": entries, "user": user, "path": path, "section": section}
+    return {"guilds": entries, "user": user, "path": path, "section": section, "hue": 345}
 
 
 async def build_guild_nav(request: Any, guild_id: int, access: GuildAccess) -> dict[str, Any]:
@@ -115,6 +120,7 @@ async def build_guild_nav(request: Any, guild_id: int, access: GuildAccess) -> d
         "icon_url": f"https://cdn.discordapp.com/icons/{guild_id}/{icon}.png?size=128" if icon else None,
     }
     nav["is_admin"] = access.is_admin
+    nav["hue"] = guild_hue(guild_id)
     return nav
 
 

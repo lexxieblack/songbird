@@ -1,14 +1,13 @@
 {% extends "dashboard/base.html" %}
 {% block title %}{{ nav.guild.name }}{% endblock %}
-{% block extra_head %}
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ" crossorigin="anonymous"></script>
-{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div>
-    <h1>{{ nav.guild.name }}</h1>
-    <p class="sub">{% if nav.is_admin %}Administrator view{% else %}Member view{% endif %}</p>
+  <div class="guild-title">
+    {% if nav.guild.icon_url %}<img class="guild-emblem" src="{{ nav.guild.icon_url }}" alt="" width="44" height="44">{% else %}<span class="guild-emblem guild-emblem-fallback" aria-hidden="true">{{ nav.guild.name|slice:":1"|upper }}</span>{% endif %}
+    <div>
+      <h1>{{ nav.guild.name }}</h1>
+      <p class="sub">{% if nav.is_admin %}Administrator view{% else %}Member view{% endif %}</p>
+    </div>
   </div>
   <nav class="seg" aria-label="Time period">
     {% for key, label in periods %}
@@ -17,9 +16,7 @@
   </nav>
 </div>
 
-<svg class="signal-strip" viewBox="0 0 600 44" preserveAspectRatio="none" aria-hidden="true">
-  <line x1="0" y1="22" x2="600" y2="22" stroke="currentColor" stroke-opacity="0.18" stroke-width="1"/>
-</svg>
+<svg class="signal-strip" data-wave="overview" viewBox="0 0 600 44" preserveAspectRatio="none" aria-hidden="true"></svg>
 
 <section class="kpi-band" aria-label="Game activity key figures">
   <div class="kpi"><div class="label">Matches</div><div class="value">{{ matches_total }}</div></div>
@@ -29,7 +26,7 @@
 </section>
 
 {% if not has_games %}
-<div class="notice">No games played in this period yet. Try <code>/games</code> in Discord to start one.</div>
+<div class="inline-notice">No games played in this period yet. Try <code>/games</code> in Discord to start one.</div>
 {% endif %}
 
 <div class="grid-2">
@@ -52,7 +49,7 @@
     <div style="position:relative;height:240px"><canvas id="kinds-chart" role="img" aria-label="Matches by game kind"></canvas></div>
     <details class="small muted" style="margin-top:10px"><summary>View matches by game as a table</summary>
       <table class="data"><thead><tr><th scope="col">Game</th><th scope="col" class="num">Matches</th></tr></thead><tbody>
-        {% for kind, value in kind_rows %}<tr><td>{{ kind }}</td><td class="num">{{ value }}</td></tr>{% endfor %}
+        {% for row in kind_rows %}<tr><td><span class="swatch" style="background: {{ row.color }}"></span>{{ row.kind }}</td><td class="num">{{ row.count }}</td></tr>{% endfor %}
       </tbody></table>
     </details>
     {% else %}
@@ -69,7 +66,13 @@
       <thead><tr><th scope="col">Player</th><th class="num">Wins</th><th class="num">Losses</th><th class="num">Draws</th></tr></thead>
       <tbody>
         {% for row in leaders %}
-        <tr><td>{{ row.name }}</td><td class="num">{{ row.wins }}</td><td class="num">{{ row.losses }}</td><td class="num">{{ row.draws }}</td></tr>
+        <tr>
+          <td><span class="leader-cell">
+            {% if row.avatar %}<img class="avatar" src="{{ row.avatar }}" alt="" width="24" height="24" loading="lazy">{% else %}<span class="avatar avatar-fallback" aria-hidden="true">{{ row.name|slice:":1"|upper }}</span>{% endif %}
+            <span>{{ row.name }}</span>
+          </span></td>
+          <td class="num">{{ row.wins }}</td><td class="num">{{ row.losses }}</td><td class="num">{{ row.draws }}</td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
@@ -174,76 +177,6 @@
   <p style="margin-top:12px"><a class="btn secondary" href="{% url 'guild_settings' nav.guild.id %}">Open server settings</a></p>
 </section>
 {% endif %}
-{% endblock %}
-
-{% block scripts %}
 {{ chart_data|json_script:"chart-data" }}
 {% if nav.is_admin %}{{ chat_chart|json_script:"chat-chart-data" }}{% endif %}
-<script>
-(function () {
-  const data = JSON.parse(document.getElementById("chart-data").textContent);
-  const styles = getComputedStyle(document.documentElement);
-  const signal = styles.getPropertyValue("--signal").trim() || "#d93a5c";
-  const cyan = styles.getPropertyValue("--cyan").trim() || "#6c9bd2";
-  const grid = "rgba(255,255,255,0.08)";
-  const text = "#a9a1bb";
-  function makeOptions(horizontal) {
-    const category = { grid: { display: false }, ticks: { color: text, maxRotation: 0, autoSkip: !horizontal } };
-    const value = { beginAtZero: true, grid: { color: grid }, ticks: { color: text, precision: 0 } };
-    return {
-      responsive: true, maintainAspectRatio: false, animation: false,
-      indexAxis: horizontal ? "y" : "x",
-      plugins: { legend: { display: false } },
-      scales: horizontal ? { x: value, y: category } : { x: category, y: value }
-    };
-  }
-  function drawWaveform(values) {
-    const strip = document.querySelector(".signal-strip svg");
-    if (!strip || !values.length) return;
-    const max = Math.max(1, ...values);
-    const width = 600, height = 44, step = width / Math.max(1, values.length - 1);
-    const points = values.map((value, index) => {
-      const x = index * step;
-      const mid = height / 2;
-      const wave = 3 + (value / max) * (height / 2 - 4);
-      return x.toFixed(1) + "," + (mid - wave * (index % 2 ? 1 : -1)).toFixed(1);
-    });
-    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-    line.setAttribute("points", points.join(" "));
-    line.setAttribute("fill", "none");
-    line.setAttribute("stroke", "currentColor");
-    line.setAttribute("stroke-width", "1.5");
-    strip.replaceChildren(line);
-  }
-  drawWaveform(data.period.values);
-  if (document.getElementById("matches-chart")) {
-    new Chart(document.getElementById("matches-chart"), {
-      type: "line",
-      data: { labels: data.period.labels, datasets: [{ label: "Matches", data: data.period.values, borderColor: signal, backgroundColor: "rgba(217,58,92,0.15)", borderWidth: 2, fill: true, tension: 0.25, pointRadius: 2 }] },
-      options: makeOptions(false)
-    });
-  }
-  if (document.getElementById("kinds-chart") && data.kinds.labels.length) {
-    const horizontal = data.kinds.labels.length > 6;
-    if (horizontal) {
-      const box = document.getElementById("kinds-chart").parentElement;
-      box.style.height = Math.max(240, data.kinds.labels.length * 28) + "px";
-    }
-    new Chart(document.getElementById("kinds-chart"), {
-      type: "bar",
-      data: { labels: data.kinds.labels, datasets: [{ label: "Matches", data: data.kinds.values, backgroundColor: cyan, borderRadius: 2 }] },
-      options: makeOptions(horizontal)
-    });
-  }
-  const chatEl = document.getElementById("chat-chart-data");
-  if (chatEl && document.getElementById("chat-chart")) {
-    const chat = JSON.parse(chatEl.textContent);
-    new Chart(document.getElementById("chat-chart"), {
-      type: "line",
-      data: { labels: chat.labels, datasets: [{ label: "Messages", data: chat.values, borderColor: cyan, backgroundColor: "rgba(108,155,210,0.15)", borderWidth: 2, fill: true, tension: 0.25, pointRadius: 2 }] },
-      options: makeOptions(false)
-    });
-  }
-})();
-</script>
 {% endblock %}

@@ -41,6 +41,13 @@ def _seed(cursor: psycopg.Cursor) -> None:
         [uuid4(), USER_ID, GUILD_ID, uuid4(), OTHER_USER, GUILD_ID],
     )
     cursor.execute(
+        """
+        INSERT INTO game_stats (stat_id, user_id, kind, guild_id, wins, losses, draws)
+        VALUES (%s, %s, 'blackjack', NULL, 5, 2, 0)
+        """,
+        [uuid4(), USER_ID],
+    )
+    cursor.execute(
         "INSERT INTO game_wallet (user_id, balance, lifetime_earned) VALUES (%s, 420, 900)",
         [USER_ID],
     )
@@ -108,6 +115,10 @@ async def test_dashboard_queries(public_postgres_url: str, public_engine: AsyncE
 
             mine = queries.user_guild_stats(cursor, GUILD_ID, USER_ID)
             assert (mine["wins"], mine["losses"], mine["played"], mine["favourite"]) == (3, 1, 4, "connect4")
+
+            dossier = queries.user_dossier(cursor, USER_ID)
+            assert dossier["first_seen_at"] is not None
+            assert (dossier["wins"], dossier["losses"], dossier["played"], dossier["favourite"]) == (5, 2, 7, "blackjack")
 
             wallet = queries.wallet(cursor, USER_ID)
             assert wallet["balance"] == 420 and wallet["lifetime_earned"] == 900

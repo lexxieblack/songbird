@@ -14,10 +14,31 @@
   <p class="muted">Talk to Songbird in Discord or run <code>/chat</code> there once, then come back to manage your settings, memories, and games wallet.</p>
 </div>
 {% else %}
+<section class="dossier panel" aria-label="Your dossier">
+  <div class="dossier-id">
+    {% if discord_user.avatar %}<img class="dossier-avatar" src="https://cdn.discordapp.com/avatars/{{ discord_user.id }}/{{ discord_user.avatar }}.png?size=128" alt="" width="72" height="72">{% else %}<span class="dossier-avatar avatar-fallback" aria-hidden="true">{{ discord_user.global_name|default:discord_user.username|slice:":1"|upper }}</span>{% endif %}
+    <div>
+      <p class="dossier-kicker">Netrunner dossier</p>
+      <h1 class="dossier-name">{{ discord_user.global_name|default:discord_user.username }}</h1>
+      <p class="dossier-meta mono">
+        {% if dossier.first_seen_at %}Active since {{ dossier.first_seen_at|date:"j M Y" }}{% endif %}
+        {% if dossier.favourite %} · Favourite game {{ dossier.favourite }}{% endif %}
+      </p>
+    </div>
+  </div>
+  <dl class="dossier-stats">
+    <div><dt>Memories</dt><dd>{{ memories|length }}</dd></div>
+    <div><dt>Wallet</dt><dd>{{ wallet.balance }}</dd></div>
+    <div><dt>Games played</dt><dd>{{ dossier.played }}</dd></div>
+    <div><dt>Wins</dt><dd>{{ dossier.wins }}</dd></div>
+    <div><dt>Daily streak</dt><dd>{% if daily.available %}{{ daily.streak }}{% else %}—{% endif %}</dd></div>
+  </dl>
+</section>
+
 <div class="grid-2">
   <section class="panel" aria-labelledby="chat-settings-heading">
     <h2 id="chat-settings-heading">Chat settings</h2>
-    <form method="post" action="{% url 'me_settings' %}" class="stack">
+    <form method="post" action="{% url 'me_settings' %}" class="stack" hx-boost="false">
       {% csrf_token %}
       {% for field in settings_form %}
       <div class="check">
@@ -53,9 +74,9 @@
       <div>{{ memory.content }}<div class="muted small">Added {{ memory.created_at|date:"j M Y" }}</div></div>
       <div class="actions">
         <a class="btn secondary" href="{% url 'memory_edit' memory.id %}">Edit</a>
-        <form method="post" action="{% url 'memory_delete' memory.id %}">
+        <form method="post" action="{% url 'memory_delete' memory.id %}" hx-boost="false">
           {% csrf_token %}
-          <button class="btn danger" type="submit">Delete</button>
+          <button class="btn danger" type="submit" data-loading-label="Deleting…">Delete</button>
         </form>
       </div>
     </div>

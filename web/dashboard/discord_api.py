@@ -77,28 +77,48 @@ def bot_member(guild_id: int) -> dict[str, Any] | None:
     return value
 
 
-def member_names(guild_id: int, user_ids: Iterable[int]) -> dict[int, str]:
+def member_profiles(guild_id: int, user_ids: Iterable[int]) -> dict[int, dict[str, str]]:
+    """Display name and avatar URL for guild members, keyed by user id."""
     wanted = set(user_ids)
     if not wanted:
         return {}
 
-    def load() -> dict[int, str]:
+    def load() -> dict[int, dict[str, str]]:
         members = _get(f"/guilds/{guild_id}/members?limit=1000") or []
-        return {int(member["user"]["id"]): _display_name(member) for member in members if "user" in member}
+        return {int(member["user"]["id"]): _profile(member) for member in members if "user" in member}
 
-    names = _cached(f"members:{guild_id}", load)
-    found = {int(key): value for key, value in names.items() if int(key) in wanted} if names else {}
+    profiles = _cached(f"members:{guild_id}", load)
+    found = {int(key): value for key, value in profiles.items() if int(key) in wanted} if profiles else {}
 
     for user_id in wanted - found.keys():
         member = _cached(f"member:{guild_id}:{user_id}", lambda uid=user_id: _get(f"/guilds/{guild_id}/members/{uid}"))
         if member and "user" in member:
-            found[user_id] = _display_name(member)
+            found[user_id] = _profile(member)
     return found
+
+
+def member_names(guild_id: int, user_ids: Iterable[int]) -> dict[int, str]:
+    return {user_id: profile["name"] for user_id, profile in member_profiles(guild_id, user_ids).items()}
 
 
 def _display_name(member: dict[str, Any]) -> str:
     user = member.get("user", {})
     return str(member.get("nick") or user.get("global_name") or user.get("username") or "Unknown member")
+
+
+def _profile(member: dict[str, Any]) -> dict[str, str]:
+    user = member.get("user", {})
+    user_id = str(user.get("id") or "0")
+    avatar = user.get("avatar")
+    if avatar:
+        avatar_url = f"https://cdn.discordapp.com/avatars/{user_id}/{avatar}.png?size=64"
+    else:
+        try:
+            default_index = (int(user_id) >> 22) % 6
+        except ValueError:
+            default_index = 0
+        avatar_url = f"https://cdn.discordapp.com/embed/avatars/{default_index}.png"
+    return {"name": _display_name(member), "avatar": avatar_url}
 
 
 def _permissions(guild: dict[str, Any], roles: list[dict[str, Any]], member: dict[str, Any]) -> int:

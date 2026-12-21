@@ -4,7 +4,7 @@
 <div class="page-head"><div><h1>Forget all memories?</h1></div></div>
 <section class="panel">
   <p>This deletes every fact Songbird has saved about you. It cannot be undone.</p>
-  <form method="post" class="stack">
+  <form method="post" class="stack" hx-boost="false">
     {% csrf_token %}
     <div>
       <button class="btn danger" type="submit">Forget all memories</button>

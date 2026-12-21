@@ -1,5 +1,6 @@
 """Django views for the Songbird dashboard."""
 
+import zlib
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -34,6 +35,22 @@ logger = get_logger(__name__)
 
 PERIODS = {"7": 7, "30": 30, "90": 90}
 PERIOD_LABELS = {"7": "7 days", "30": "30 days", "90": "90 days"}
+KIND_PALETTE = (
+    "#d93a5c",
+    "#6c9bd2",
+    "#a27de0",
+    "#c99a3d",
+    "#4fa87a",
+    "#3fb8c4",
+    "#e883a7",
+    "#b6c95f",
+    "#e0814f",
+    "#7d8ba6",
+)
+
+
+def _kind_color(kind: str) -> str:
+    return KIND_PALETTE[zlib.crc32(kind.encode()) % len(KIND_PALETTE)]
 
 
 def _period(request: HttpRequest) -> tuple[str, int]:
@@ -54,7 +71,7 @@ def _day_series(since: datetime, rows: list[dict[str, Any]], key: str, days: int
 
 @require_http_methods(["GET"])
 def health(request: HttpRequest) -> HttpResponse:  # noqa: ARG001 - health check takes the request
-    return HttpResponse("ok", content_type="text/plain")
+    return HttpResponse(b"ok", content_type="text/plain")
 
 
 @require_http_methods(["GET"])
@@ -92,8 +109,12 @@ async def me(request: HttpRequest) -> HttpResponse:
         page = max(_page_param(request), 1)
         ledger, ledger_total = await services.run_query(queries.ledger_page, user_id, page, 50)
         wallet = await services.run_query(queries.wallet, user_id)
+        dossier = await services.run_query(queries.user_dossier, user_id)
+        daily = await services.run_query(queries.daily_status, user_id)
         context.update(
             {
+                "dossier": dossier,
+                "daily": daily,
                 "settings": user_settings,
                 "settings_form": UserSettingsForm(
                     initial={
@@ -260,20 +281,34 @@ async def guild_overview(request: HttpRequest, guild_id: int) -> HttpResponse:
     daily = await services.run_query(queries.daily_status, user_id)
     nav = await build_guild_nav(request, guild_id, access)
 
-    names = await sync_to_async(discord_api.member_names, thread_sensitive=True)(guild_id, [row["user_id"] for row in leaderboard])
-    leaders = [{**row, "name": names.get(int(row["user_id"]), f"User {row['user_id']}")} for row in leaderboard]
+    profiles = await sync_to_async(discord_api.member_profiles, thread_sensitive=True)(
+        guild_id, [row["user_id"] for row in leaderboard]
+    )
+    leaders = [
+        {
+            **row,
+            "name": profiles.get(int(row["user_id"]), {}).get("name", f"User {row['user_id']}"),
+            "avatar": profiles.get(int(row["user_id"]), {}).get("avatar"),
+        }
+        for row in leaderboard
+    ]
 
     top_kinds = activity["per_kind"][:10]
     other = sum(int(row["matches"]) for row in activity["per_kind"][10:])
     kind_labels = [str(row["kind"]) for row in top_kinds]
     kind_values = [int(row["matches"]) for row in top_kinds]
+    kind_colors = [_kind_color(kind) for kind in kind_labels]
     if other:
         kind_labels.append("Other")
         kind_values.append(other)
+        kind_colors.append("#7d8ba6")
 
     period_series = _day_series(since, activity["per_day"], "matches", days + 1)
     period_rows = [(label, value) for label, value in zip(period_series["labels"], period_series["values"], strict=True) if value]
-    kind_rows = list(zip(kind_labels, kind_values, strict=True))
+    kind_rows = [
+        {"kind": kind, "count": value, "color": color}
+        for kind, value, color in zip(kind_labels, kind_values, kind_colors, strict=True)
+    ]
     context: dict[str, Any] = {
         "nav": nav,
         "period_key": period_key,
@@ -292,7 +327,7 @@ async def guild_overview(request: HttpRequest, guild_id: int) -> HttpResponse:
         "daily": daily,
         "chart_data": {
             "period": {"labels": period_series["labels"], "values": period_series["values"]},
-            "kinds": {"labels": kind_labels, "values": kind_values},
+            "kinds": {"labels": kind_labels, "values": kind_values, "colors": kind_colors},
         },
         "period_rows": period_rows,
         "kind_rows": kind_rows,

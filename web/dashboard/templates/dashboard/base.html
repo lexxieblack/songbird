@@ -6,12 +6,17 @@
   <meta name="theme-color" content="#0b0a10">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0a10'/%3E%3Cpolyline points='4,16 9,16 12,8 16,24 20,12 23,16 28,16' fill='none' stroke='%23d93a5c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <title>{% block title %}Songbird{% endblock %} · Songbird</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="{% static 'dashboard/fonts/anta-latin.woff2' %}" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="{% static 'dashboard/fonts/archivo-latin.woff2' %}" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="{% static 'dashboard/fonts/plex-mono-latin.woff2' %}" crossorigin>
   <link rel="stylesheet" href="{% static 'dashboard/app.css' %}">
+  <script src="{% static 'dashboard/vendor/htmx.min.js' %}" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ" crossorigin="anonymous" defer></script>
+  <script src="{% static 'dashboard/app.js' %}" defer></script>
   {% block extra_head %}{% endblock %}
 </head>
-<body>
+<body hx-boost="true" style="--server-hue: {{ nav.hue|default:345 }}">
   <a class="skip-link" href="#content">Skip to content</a>
   {% if messages %}
   <div class="toasts">
@@ -68,7 +73,7 @@
             {% if nav.user.avatar %}<img class="avatar" src="https://cdn.discordapp.com/avatars/{{ nav.user.id }}/{{ nav.user.avatar }}.png?size=64" alt="" width="22" height="22">{% else %}<span class="avatar avatar-fallback" aria-hidden="true">{{ nav.user.global_name|default:nav.user.username|slice:":1"|upper }}</span>{% endif %}
             <span>{{ nav.user.global_name|default:nav.user.username }}</span>
           </a>
-          <form method="post" action="{% url 'account_logout' %}">
+          <form method="post" action="{% url 'account_logout' %}" hx-boost="false">
             {% csrf_token %}
             <button type="submit">Sign out</button>
           </form>
@@ -79,6 +84,14 @@
     <main id="content" class="main">
       <div class="container">
         <div class="page-content">
+          <div class="page-skeleton" aria-hidden="true">
+            <div class="sk sk-title"></div>
+            <div class="sk sk-band"></div>
+            <div class="sk-grid">
+              <div class="sk sk-panel"></div>
+              <div class="sk sk-panel"></div>
+            </div>
+          </div>
           {% block content %}{% endblock %}
         </div>
 
@@ -95,16 +108,6 @@
       </div>
     </main>
   </div>
-  <script>
-    (function () {
-      document.querySelectorAll(".notice.success").forEach(function (notice) {
-        window.setTimeout(function () {
-          notice.classList.add("notice-out");
-          window.setTimeout(function () { notice.remove(); }, 350);
-        }, 4500);
-      });
-    })();
-  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>
