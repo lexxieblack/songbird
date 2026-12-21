@@ -1,47 +1,99 @@
 from contextlib import suppress
 
+import discord
 from discord import AllowedMentions, DeletedReferencedMessage, DMChannel, HTTPException, Message, TextChannel, Thread
 
 from songbird.bot import SongbirdBot
+from songbird.db.models.chat.conversation import ConversationScope
 from songbird.listeners.common import send_messages
-from songbird.models.conversation import ConversationContext
-from songbird.services.container import create_guild_conversation_service, create_private_conversation_service, get_session
+from songbird.models.conversation import ChatResult, ChatSource, ConversationContext
+from songbird.ui.views.memory import MemoryButtonView
+from songbird.utils.discord import create_attachment_files
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
 
-async def _is_message_relevant(bot: SongbirdBot, message: Message) -> bool:
-    if message.author.bot or not message.content:
-        # Ignore own messages and empty messages
-        return False
-
-    is_dm = isinstance(message.channel, DMChannel)
-    is_guild = isinstance(message.channel, (TextChannel, Thread))
-
-    if is_dm:
-        return not await bot.services.management.check_user_banned(message.author.id)
-
-    if is_guild and bot.user and bot.user in message.mentions:
-        if message.guild is None:
-            return False
-        if await bot.services.management.check_guild_banned(message.guild.id):
-            await message.guild.leave()
-            return False
-        return not await bot.services.management.check_user_banned(message.author.id)
-
-    return False
-
-
-async def _get_reply_context(message: Message, user_message: str) -> str:
+async def _resolve_reference(message: Message) -> Message | DeletedReferencedMessage | None:
     if not message.reference:
-        return user_message
+        return None
 
     referred_message = message.reference.resolved
     if referred_message is None and message.reference.message_id is not None:
         # Not in the cache (e.g. the bot restarted); fetch it so the reply is not silently lost.
         with suppress(HTTPException):
             referred_message = await message.channel.fetch_message(message.reference.message_id)
+    return referred_message
+
+
+def _should_resolve_reference(bot: SongbirdBot, message: Message) -> bool:
+    """Cheap gate: only fetch a referenced message when it could actually be for Songbird."""
+    if message.author.bot or not (message.content.strip() or message.attachments):
+        return False
+
+    if isinstance(message.channel, DMChannel):
+        return True
+
+    if not isinstance(message.channel, (TextChannel, Thread)) or message.guild is None or bot.user is None:
+        return False
+
+    if bot.user in message.mentions:
+        return True
+
+    reference = message.reference
+    if reference is None:
+        return False
+
+    resolved = reference.resolved
+    if isinstance(resolved, Message):
+        return resolved.author.id == bot.user.id
+    # Unresolved messages need a fetch to learn the author. A deleted reference is
+    # unknown too, but is treated as irrelevant even after resolution, so do not fetch it.
+    return resolved is None
+
+
+async def _is_message_relevant(
+    bot: SongbirdBot,
+    message: Message,
+    reference: Message | DeletedReferencedMessage | None,
+) -> bool:
+    if message.author.bot or not (message.content.strip() or message.attachments):
+        # Ignore own messages and empty messages without attachments
+        return False
+
+    is_dm = isinstance(message.channel, DMChannel)
+    is_guild = isinstance(message.channel, (TextChannel, Thread))
+
+    if is_dm:
+        return not await bot.services.management.is_user_banned(message.author.id)
+
+    if not is_guild or message.guild is None or bot.user is None:
+        return False
+
+    mentioned = bot.user in message.mentions
+    is_reply_to_bot = isinstance(reference, Message) and reference.author.id == bot.user.id
+    if not mentioned and not is_reply_to_bot:
+        return False
+
+    if await bot.services.management.is_guild_banned(message.guild.id):
+        await message.guild.leave()
+        return False
+    if await bot.services.management.is_user_banned(message.author.id):
+        return False
+
+    settings = await bot.services.server_settings.get(message.guild.id)
+    if mentioned and settings.ai.mention_enabled:
+        return True
+    return is_reply_to_bot and settings.ai.reply_enabled
+
+
+async def _get_reply_context(
+    message: Message,
+    user_message: str,
+    referred_message: Message | DeletedReferencedMessage | None,
+) -> str:
+    if not message.reference:
+        return user_message
 
     user_message = (
         f"Message from {message.author.display_name} (ID: {message.author.id}, Username: {message.author.name}):"
@@ -65,8 +117,13 @@ async def _get_reply_context(message: Message, user_message: str) -> str:
     return user_message
 
 
-async def _handle_dm_message(bot: SongbirdBot, message: Message, user_message: str) -> str | None:
-    if not user_message.strip():
+async def _handle_dm_message(
+    bot: SongbirdBot,
+    message: Message,
+    user_message: str,
+    uploads: list[discord.Attachment],
+) -> ChatResult | None:
+    if not user_message.strip() and not uploads:
         return None
 
     logger.info(
@@ -76,36 +133,31 @@ async def _handle_dm_message(bot: SongbirdBot, message: Message, user_message: s
         display_name=message.author.display_name,
     )
 
-    async with get_session(bot.services) as session:
-        await message.channel.trigger_typing()
-        conversation_service = create_private_conversation_service(session, bot.services)
+    await message.channel.trigger_typing()
+    context = ConversationContext(
+        user_id=message.author.id,
+        username=message.author.name,
+        display_name=message.author.display_name,
+        channel_name=f"DM with {message.author.name}",
+        scope=ConversationScope.USER,
+        source=ChatSource.DM,
+    )
 
-        channel_name = f"DM with {message.author.name}"
-
-        logger.info(
-            "Calling chat service",
-            user_id=message.author.id,
-            username=message.author.name,
-            channel_name=channel_name,
-        )
-
-        context = ConversationContext(
-            user_id=message.author.id,
-            username=message.author.name,
-            display_name=message.author.display_name,
-            guild_name=message.guild.name if message.guild else None,
-            channel_name=channel_name,
-        )
-
-        try:
-            return await conversation_service.chat(key=message.author.id, message=user_message, context=context)
-        except Exception:
-            logger.exception("DM chat failed", user_id=message.author.id, username=message.author.name)
+    try:
+        return await bot.services.chat.reply(context=context, message=user_message, uploads=uploads)
+    except Exception:
+        logger.exception("DM chat failed", user_id=message.author.id, username=message.author.name)
     return None
 
 
-async def _handle_guild_message(bot: SongbirdBot, message: Message, user_message: str) -> str | None:
-    if not user_message.strip():
+async def _handle_guild_message(
+    bot: SongbirdBot,
+    message: Message,
+    user_message: str,
+    source: ChatSource,
+    uploads: list[discord.Attachment],
+) -> ChatResult | None:
+    if not user_message.strip() and not uploads:
         return None
 
     logger.info(
@@ -115,42 +167,33 @@ async def _handle_guild_message(bot: SongbirdBot, message: Message, user_message
         guild_name=message.guild.name if message.guild else None,
     )
 
-    async with get_session(bot.services) as session:
-        await message.channel.trigger_typing()
-        guild_conversation_service = create_guild_conversation_service(session, bot.services)
+    await message.channel.trigger_typing()
+    context = ConversationContext(
+        user_id=message.author.id,
+        username=message.author.name,
+        display_name=message.author.display_name,
+        guild_id=message.guild.id if message.guild else None,
+        guild_name=message.guild.name if message.guild else None,
+        channel_name=message.channel.name,  # type: ignore[union-attr]
+        scope=ConversationScope.GUILD,
+        source=source,
+    )
 
-        guild_channel_name = message.channel.name  # type: ignore[union-attr]
-
-        logger.info(
-            "Calling chat service",
-            user_id=message.author.id,
-            username=message.author.name,
-            channel_name=guild_channel_name,
-        )
-
-        context = ConversationContext(
-            user_id=message.author.id,
-            username=message.author.name,
-            display_name=message.author.display_name,
-            guild_name=message.guild.name if message.guild else None,
-            channel_name=guild_channel_name,
-        )
-
-        try:
-            return await guild_conversation_service.chat(
-                key=message.guild.id,  # type: ignore[union-attr]
-                message=user_message,
-                context=context,
-            )
-        except Exception:
-            logger.exception("Guild chat failed", user_id=message.author.id, username=message.author.name)
+    try:
+        return await bot.services.chat.reply(context=context, message=user_message, uploads=uploads)
+    except Exception:
+        logger.exception("Guild chat failed", user_id=message.author.id, username=message.author.name)
     return None
 
 
 def load_chat(bot: SongbirdBot) -> None:
     @bot.listen()
     async def on_message(message: Message) -> None:
-        if not await _is_message_relevant(bot, message):
+        if not _should_resolve_reference(bot, message):
+            return
+
+        reference = await _resolve_reference(message)
+        if not await _is_message_relevant(bot, message, reference):
             return
 
         logger.info("Message received", user_id=message.author.id, username=message.author.name, content=message.content)
@@ -160,22 +203,48 @@ def load_chat(bot: SongbirdBot) -> None:
             user_message = user_message.replace(f"<@{bot.user.id}>", bot.user.display_name)
             user_message = user_message.replace(f"<@!{bot.user.id}>", bot.user.display_name)
 
-        user_message = await _get_reply_context(message, user_message)
+        user_message = await _get_reply_context(message, user_message, reference)
+
+        uploads = list(message.attachments)
+        if isinstance(reference, Message) and bot.user is not None and reference.author.id != bot.user.id:
+            uploads.extend(reference.attachments)
 
         if isinstance(message.channel, DMChannel):
-            response = await _handle_dm_message(bot, message, user_message)
+            response = await _handle_dm_message(bot, message, user_message, uploads)
         else:
-            response = await _handle_guild_message(bot, message, user_message)
+            is_reply_to_bot = isinstance(reference, Message) and bot.user is not None and reference.author.id == bot.user.id
+            response = await _handle_guild_message(
+                bot,
+                message,
+                user_message,
+                ChatSource.REPLY if is_reply_to_bot else ChatSource.MENTION,
+                uploads,
+            )
 
-        if not response:
+        if not response or not response.text:
             logger.info("No response generated", user_id=message.author.id, username=message.author.name)
             await message.channel.send("My neural pathways got a bit scrambled.", allowed_mentions=AllowedMentions.none())
             return
 
-        logger.info("Response received", user_id=message.author.id, username=message.author.name, response_length=len(response))
+        logger.info(
+            "Response received",
+            user_id=message.author.id,
+            username=message.author.name,
+            response_length=len(response.text),
+        )
 
         try:
-            await send_messages(message.channel, response)
+            view = (
+                MemoryButtonView(response.memory_id, message.author.id, bot.services.memory)
+                if response.memory_id is not None
+                else None
+            )
+            await send_messages(
+                message.channel,
+                response.text,
+                files=create_attachment_files(response.attachments),
+                view=view,
+            )
             logger.info("Response sent successfully", user_id=message.author.id, username=message.author.name)
         except Exception:
             logger.exception("Response send failed", user_id=message.author.id, username=message.author.name)

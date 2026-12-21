@@ -22,7 +22,7 @@ def _listener(bot: SongbirdBot) -> Listener:
 
 
 def _install(bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch, *, banned: bool) -> tuple[Any, AsyncMock]:
-    monkeypatch.setattr(bot.services, "management", SimpleNamespace(check_guild_banned=AsyncMock(return_value=banned)))
+    monkeypatch.setattr(bot.services, "management", SimpleNamespace(is_guild_banned=AsyncMock(return_value=banned)))
     owner_message = AsyncMock()
     monkeypatch.setattr(bot, "message_owner", owner_message)
     management.load_guild_ban_listener(bot)
@@ -45,7 +45,7 @@ async def test_allowed_guild_is_not_left(fake_bot: SongbirdBot, monkeypatch: pyt
 
     await _listener(fake_bot)(guild)
 
-    service.check_guild_banned.assert_awaited_once_with(1)
+    service.is_guild_banned.assert_awaited_once_with(1)
     owner_message.assert_not_awaited()
     guild.leave.assert_not_awaited()
 

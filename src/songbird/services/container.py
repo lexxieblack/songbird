@@ -1,224 +1,184 @@
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+"""Application composition root."""
+
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from discord import Bot
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
-
-from songbird.repositories.chat.message import GuildMessageRepository, MessageRepository
-from songbird.repositories.chat.user_info import UserInfoRepository
-from songbird.repositories.feedback.thread import ThreadRepository
-from songbird.repositories.management.audit_log import AuditLogRepository
-from songbird.services.conversation import GuildConversationService
+from songbird.db.session import Database
+from songbird.games.registry import build_registry, validate_registry
+from songbird.games.words import load_word_lists
+from songbird.services.attachments import AttachmentLoader
+from songbird.services.blackwall import BlackwallService
+from songbird.services.bot_settings import BotSettingsService
+from songbird.services.chat import ChatService
 from songbird.services.currency import CurrencyService
 from songbird.services.feedback import FeedbackService
+from songbird.services.games.daily import DailyService
+from songbird.services.games.game import GameService
+from songbird.services.games.leaderboard import LeaderboardService
+from songbird.services.games.wallet import WalletService
 from songbird.services.gif import GifService
+from songbird.services.guilds import GuildService
 from songbird.services.image_translation import ImageTranslationService
 from songbird.services.link_fixer import LinkFixerService
 from songbird.services.llm import LLMService
+from songbird.services.management import ManagementService
+from songbird.services.member_roles import MemberRolesService
+from songbird.services.memory import MemoryService
+from songbird.services.search import SearchService
+from songbird.services.server_settings import ServerSettingsService
 from songbird.services.translation import TranslationService
+from songbird.services.user_settings import UserSettingsService
 from songbird.services.wolfram import WolframService
 from songbird.utils.logging import get_logger
+from songbird.utils.prompts import validate_prompts
 
 if TYPE_CHECKING:
     from songbird.config import Settings
-    from songbird.services.audit_log import AuditLogService
-    from songbird.services.blackwall import BlackwallService
-    from songbird.services.conversation import PrivateConversationService
-    from songbird.services.management import BanEnforcementService
-
 
 logger = get_logger(__name__)
 
 
+class Closeable(Protocol):
+    async def close(self) -> None: ...
+
+
 @dataclass
 class ServiceContainer:
-    engine: AsyncEngine
-    session_factory: async_sessionmaker[AsyncSession]
+    settings: "Settings"
+    db: Database
     llm: LLMService
     translation: TranslationService
     image_translation: ImageTranslationService
     link_fixer: LinkFixerService
     wolfram: WolframService
+    search: SearchService
     currency: CurrencyService
     gif: GifService
-    settings: "Settings"
-    blackwall: "BlackwallService"
-    management: "BanEnforcementService"
-
-
-class SessionFactoryProvider(Protocol):
-    session_factory: async_sessionmaker[AsyncSession]
+    chat: ChatService
+    attachments: AttachmentLoader
+    guilds: GuildService
+    user_settings: UserSettingsService
+    memory: MemoryService
+    member_roles: MemberRolesService
+    server_settings: ServerSettingsService
+    game: GameService
+    wallet: WalletService
+    leaderboard: LeaderboardService
+    daily: DailyService
+    management: ManagementService
+    blackwall: BlackwallService
+    bot_settings: BotSettingsService
+    feedback: FeedbackService
+    closeables: tuple[Closeable, ...]
 
 
 async def create_container(settings: "Settings") -> ServiceContainer:
-    """Create and initialise the service container with all dependencies.
-
-    Creates the database engine with connection pooling, session factory,
-    and all service instances wired up with their dependencies.
-
-    Args:
-        settings: Application settings containing database URL, API keys, and other configuration.
-
-    Returns:
-        A fully initialised ServiceContainer with all services ready to use.
-    """
+    """Create the engine, long-lived services, and their shared dependencies."""
     log = logger.bind(component="container")
     log.info("Creating service container")
 
-    # Create async database engine with connection pool settings
-    engine = create_async_engine(
-        settings.db.url,
-        echo=False,  # Set to True for SQL debugging
-        pool_size=5,
-        max_overflow=10,
-        pool_timeout=30,
-        pool_recycle=1800,  # Recycle connections after 30 minutes
-        pool_pre_ping=True,  # Enable connection health checks
+    validate_prompts(
+        [
+            settings.llm.persona_prompt_path,
+            settings.llm.summary_prompt_path,
+            settings.llm.quickchat_prompt_path,
+        ]
     )
+    load_word_lists(settings.games.answer_list, settings.games.allowed_list)
 
-    log.info("Database engine created", pool_size=5, max_overflow=10)
+    db = Database(settings.db)
+    log.info("Database engine created", pool_size=settings.db.pool_size, max_overflow=settings.db.max_overflow)
 
-    # Create session factory
-    session_factory = async_sessionmaker(
-        engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-        autoflush=False,
-        autocommit=False,
-    )
-
-    # Create service instances
-    llm_service = LLMService(settings, logger=log.bind(service="llm"))
-    translation_service = TranslationService(settings.translation, logger=log.bind(service="translation"))
-    image_translation_service = ImageTranslationService(
-        translation_service,
+    llm = LLMService(settings, logger=log.bind(service="llm"))
+    translation = TranslationService(settings.translation, logger=log.bind(service="translation"))
+    image_translation = ImageTranslationService(
+        translation,
         settings.translation,
         logger=log.bind(service="image_translation"),
     )
-    link_fixer_service = LinkFixerService(settings, logger=log.bind(service="link_fixer"))
-    wolfram_service = WolframService(settings, logger=log.bind(service="wolfram"))
-    currency_service = CurrencyService(logger=log.bind(service="currency"))
-    gif_service = GifService(settings.gif, logger=log.bind(service="gif"))
+    link_fixer = LinkFixerService(settings, logger=log.bind(service="link_fixer"))
+    wolfram = WolframService(settings, logger=log.bind(service="wolfram"))
+    search = SearchService(settings, logger=log.bind(service="search"))
+    currency = CurrencyService(logger=log.bind(service="currency"))
+    gif = GifService(settings.gif, logger=log.bind(service="gif"))
 
-    # Imported here to avoid a cycle: both modules import get_session from this one.
-    from songbird.services.blackwall import BlackwallService
-    from songbird.services.management import BanEnforcementService
+    user_settings = UserSettingsService(db, logger=log.bind(service="user_settings"))
+    memory = MemoryService(db, logger=log.bind(service="memory"))
+    attachments = AttachmentLoader(settings.llm, logger=log.bind(service="attachments"))
+    chat = ChatService(
+        db,
+        llm,
+        settings,
+        user_settings,
+        memory,
+        attachments,
+        logger=log.bind(service="chat"),
+    )
+    guilds = GuildService(db, logger=log.bind(service="guilds"))
+    member_roles = MemberRolesService(db)
+    server_settings = ServerSettingsService(db, logger=log.bind(service="server_settings"))
 
-    blackwall_service = BlackwallService(session_factory)
-    management_service = BanEnforcementService(session_factory)
+    registry = build_registry(settings.games)
+    validate_registry(registry, settings.games.disabled_games)
+    wallet = WalletService(db, settings.games, logger=log.bind(service="wallet"))
+    leaderboard = LeaderboardService(db, logger=log.bind(service="leaderboard"))
+    game = GameService(
+        db,
+        settings.games,
+        registry,
+        wallet,
+        leaderboard,
+        logger=log.bind(service="game"),
+    )
+    daily = DailyService(db, settings.games, wallet, logger=log.bind(service="daily"))
 
-    log.info("services_created")
+    management = ManagementService(db, games=game, logger=log.bind(service="management"))
+    blackwall = BlackwallService(db, logger=log.bind(service="blackwall"))
+    bot_settings = BotSettingsService(db, logger=log.bind(service="bot_settings"))
+    feedback = FeedbackService(db, settings, logger=log.bind(service="feedback"))
 
     container = ServiceContainer(
-        engine=engine,
-        session_factory=session_factory,
-        llm=llm_service,
-        translation=translation_service,
-        image_translation=image_translation_service,
-        link_fixer=link_fixer_service,
-        wolfram=wolfram_service,
-        currency=currency_service,
-        gif=gif_service,
         settings=settings,
-        blackwall=blackwall_service,
-        management=management_service,
+        db=db,
+        llm=llm,
+        translation=translation,
+        image_translation=image_translation,
+        link_fixer=link_fixer,
+        wolfram=wolfram,
+        search=search,
+        currency=currency,
+        gif=gif,
+        chat=chat,
+        attachments=attachments,
+        guilds=guilds,
+        user_settings=user_settings,
+        memory=memory,
+        member_roles=member_roles,
+        server_settings=server_settings,
+        game=game,
+        wallet=wallet,
+        leaderboard=leaderboard,
+        daily=daily,
+        management=management,
+        blackwall=blackwall,
+        bot_settings=bot_settings,
+        feedback=feedback,
+        closeables=(db, llm, translation, image_translation, link_fixer, wolfram, search, currency),
     )
 
     log.info("Service container ready")
-
     return container
 
 
 async def close_container(container: ServiceContainer) -> None:
-    """Close the service container and release all resources.
-
-    Disposes of the database engine connection pool and closes any HTTP clients held by services.
-
-    Args:
-        container: The service container to close.
-    """
+    """Close every owned resource, logging failures without masking shutdown."""
     log = logger.bind(component="container")
     log.info("Closing service container")
 
-    # Close HTTP clients in services that have them
-    for service in (container.link_fixer, container.translation, container.currency, container.wolfram):
-        try:
-            await service.close()
-        except Exception as e:
-            log.warning("Service close error", service=type(service).__name__, error=e)
-
-    # Dispose of database engine
-    try:
-        await container.engine.dispose()
-        log.debug("Databse engine disposed")
-    except Exception as e:
-        log.warning("Database engine dispose error", error=e)
+    results = await asyncio.gather(*(service.close() for service in container.closeables), return_exceptions=True)
+    for service, result in zip(container.closeables, results, strict=True):
+        if isinstance(result, Exception):
+            log.warning("Service close error", service=type(service).__name__, error=result)
 
     log.info("Service container closed")
-
-
-@asynccontextmanager
-async def get_session(provider: SessionFactoryProvider) -> AsyncGenerator[AsyncSession]:
-    """Context manager for obtaining a database session.
-
-    Provides a database session that automatically commits on success and rolls back on exception.
-    The session is closed when the context manager exits.
-
-    Args:
-        provider: Anything exposing a ``session_factory`` (the container or a service that holds one).
-
-    Yields:
-        An AsyncSession for database operations.
-
-    Example:
-        >>> async with get_session(container) as session:
-        >>>    repo = ConversationRepository(session)
-        >>>    messages = await repo.get_user_messages(user_id)
-    """
-    session = provider.session_factory()
-    try:
-        yield session
-        await session.commit()
-    except Exception:
-        await session.rollback()
-        raise
-    finally:
-        await session.close()
-
-
-def create_private_conversation_service(session: AsyncSession, container: ServiceContainer) -> "PrivateConversationService":
-    from songbird.services.conversation import PrivateConversationService
-
-    return PrivateConversationService(
-        llm=container.llm,
-        message_repo=MessageRepository(session),
-        user_info_repo=UserInfoRepository(session),
-        settings=container.settings,
-    )
-
-
-def create_guild_conversation_service(session: AsyncSession, container: ServiceContainer) -> "GuildConversationService":
-    return GuildConversationService(
-        llm=container.llm,
-        message_repo=GuildMessageRepository(session),
-        settings=container.settings,
-    )
-
-
-def create_feedback_service(session: AsyncSession, container: ServiceContainer, bot: Bot) -> "FeedbackService":
-    from songbird.services.feedback import FeedbackService
-
-    return FeedbackService(bot=bot, thread_repo=ThreadRepository(session), settings=container.settings)
-
-
-def create_audit_log_service(session: AsyncSession) -> "AuditLogService":
-    from songbird.services.audit_log import AuditLogService
-
-    return AuditLogService(audit_log_repository=AuditLogRepository(session))

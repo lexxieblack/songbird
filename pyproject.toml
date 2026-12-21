@@ -1,33 +1,35 @@
 [project]
 name = "songbird"
-version = "3.5.0"
+version = "4.0.0"
 description = "A Discord bot that embodies the persona of Song So Mi (Songbird) from Cyberpunk 2077, featuring AI-powered conversations, translation services, and computational knowledge queries."
 requires-python = ">=3.13"
 dependencies = [
     "py-cord>=2.8.1",
-    "sqlalchemy[asyncio]>=2.1.9",
+    "sqlalchemy[asyncio]>=2.1.10",
     "pycountry>=26.2.16",
     "pydantic>=2.14.4",
     "pydantic-settings[toml]>=2.16.4",
     "structlog>=26.1.0",
     "httpx>=0.29.0",
     "uuid7>=0.1.0",
-    "google-genai>=3.7.0",
+    "google-genai>=3.12.0",
     "tldextract>=5.4.0",
-    "psycopg>=3.3.9",
-    "psycopg-binary>=3.3.9",
+    "psycopg>=3.3.10",
+    "psycopg-binary>=3.3.10",
     "cachetools>=8.0.5",
     "pillow>=13.0.0",
-    "yt-dlp>=2026.11.23",
+    "yt-dlp>=2026.12.12",
     "imageio-ffmpeg>=0.8.2",
+    "numpy>=2.5.5",
+    "opencv-python-headless>=5.1.0.95",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
-    "mypy>=2.4.1",
-    "ruff>=0.17.6",
+    "mypy>=2.5.0",
+    "ruff>=0.17.8",
     "testcontainers[postgres]>=4.15.0",
     "pytest-cov>=7.1.0",
     "respx>=0.23.1",

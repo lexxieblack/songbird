@@ -89,6 +89,16 @@ async def test_unknown_currency_without_detail(service: CurrencyService, respx_m
         await service.get_rate("USD", "XXX")
 
 
+async def test_422_with_a_non_json_body_raises_currency_error(
+    service: CurrencyService,
+    respx_mock: respx.MockRouter,
+) -> None:
+    respx_mock.get(f"{BASE}/rate/USD/XXX").mock(return_value=httpx.Response(422, text="<html>oops</html>"))
+
+    with pytest.raises(CurrencyError, match="Unknown currency code"):
+        await service.get_rate("USD", "XXX")
+
+
 async def test_server_error_raises_currency_error(service: CurrencyService, respx_mock: respx.MockRouter) -> None:
     respx_mock.get(f"{BASE}/currencies").mock(return_value=httpx.Response(503))
 

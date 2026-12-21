@@ -3,12 +3,15 @@
 from types import SimpleNamespace
 from typing import Any, cast
 
+import discord
 import pytest
 from discord.commands import MessageCommand, SlashCommand
-from discord.ui import MediaGallery
+from discord.ui import ActionRow, MediaGallery, Section, Select, TextDisplay
 
+from songbird.cogs.base import BOTH_APPS
 from songbird.cogs.bot import BotCog
 from songbird.config import BotSettings
+from songbird.ui.custom_components import ForwardButton
 from songbird.ui.views.help import (
     CategoryMenuView,
     CommandMenuView,
@@ -44,6 +47,10 @@ class ManagementCog(_FakeCog):
     pass
 
 
+class GamesCog(_FakeCog):
+    pass
+
+
 def _with_cog[C: (SlashCommand, MessageCommand)](cmd: C, cog: Any) -> C:
     # SlashCommand validates through the cog property setter; context menus hold a plain attribute.
     if isinstance(cmd, SlashCommand):
@@ -54,33 +61,63 @@ def _with_cog[C: (SlashCommand, MessageCommand)](cmd: C, cog: Any) -> C:
 
 
 def _slash(
-    cog: object, name: str = "convert", description: str = "Convert between currencies", options: bool = True
+    cog: object,
+    name: str = "convert",
+    description: str = "Convert between currencies",
+    options: bool = True,
+    **command_kwargs: Any,
 ) -> SlashCommand:
+    kwargs = {**BOTH_APPS, **command_kwargs}
     if options:
 
         async def with_options(ctx: Any, amount: float, target: str) -> None:
             pass
 
-        cmd = SlashCommand(with_options, name=name, description=description)
+        cmd = SlashCommand(with_options, name=name, description=description, **kwargs)
     else:
 
         async def without_options(ctx: Any) -> None:
             pass
 
-        cmd = SlashCommand(without_options, name=name, description=description)
+        cmd = SlashCommand(without_options, name=name, description=description, **kwargs)
     return _with_cog(cmd, cog)
 
 
-def _message_command(cog: object) -> MessageCommand:
+def _message_command(cog: object, **command_kwargs: Any) -> MessageCommand:
     async def callback(ctx: Any, message: Any) -> None:
         pass
 
-    cmd = MessageCommand(callback, name="Translate")
+    cmd = MessageCommand(callback, name="Translate", **{**BOTH_APPS, **command_kwargs})
     return _with_cog(cmd, cog)
 
 
 def _items(view: Any) -> Any:
     return view.children[0].items
+
+
+def _subtitle(view: Any) -> str:
+    """The `-#` summary under the panel header."""
+    return cast(str, _items(view)[0].items[1].content)
+
+
+def _link_row(view: Any) -> Any:
+    return next(
+        item for item in _items(view) if isinstance(item, ActionRow) and getattr(item.children[0], "label", None) == "Add App"
+    )
+
+
+def _category_sections(view: Any) -> list[Any]:
+    """The category rows, told apart from the header by their forward button."""
+    return [item for item in _items(view) if isinstance(item, Section) and isinstance(item.accessory, ForwardButton)]
+
+
+def _jump_select(view: Any) -> Any:
+    return next(item.children[0] for item in _items(view) if isinstance(item, ActionRow) and isinstance(item.children[0], Select))
+
+
+def _body(view: Any) -> str:
+    """The content display a detail panel renders below its header."""
+    return next(item.content for item in _items(view)[1:] if isinstance(item, TextDisplay))
 
 
 def _bot(banner: str | None = "https://example.com/banner.png") -> Any:
@@ -126,12 +163,58 @@ def test_build_docs_describes_message_commands() -> None:
     assert doc.category.label == "Tools"
 
 
-def test_build_docs_adds_notes_examples_and_falls_back_to_category_emoji() -> None:
-    docs = build_docs([_slash(ToolsCog(), name="wolfram", description="Query Wolfram Alpha", options=False)])
-    doc = docs[0]
+def test_build_docs_adds_notes_and_examples() -> None:
+    doc = build_docs([_slash(ToolsCog(), name="wolfram", description="Query Wolfram Alpha", options=False)])[0]
 
     assert doc.emoji == "🐺"
     assert doc.examples == ["/wolfram query:integrate x^2 dx"]
+    assert doc.notes is None
+
+    chat = build_docs([_slash(LLMCog(), name="chat", description="Chat", options=False)])[0]
+    assert chat.notes is not None
+    assert "/user-settings" in chat.notes
+
+
+def test_build_docs_uses_the_games_category() -> None:
+    doc = build_docs([_slash(GamesCog(), name="games", description="Games hub", options=False)])[0]
+
+    assert doc.category.label == "Games"
+    assert doc.emoji == "🎮"
+    assert doc.notes is not None and "/games hub" in doc.notes
+
+
+def test_build_docs_falls_back_to_the_category_emoji() -> None:
+    doc = build_docs([_slash(ToolsCog(), name="ban-user", description="Ban a user", options=False)])[0]
+
+    assert doc.emoji == "🛠️"
+
+
+def test_build_docs_marks_integration_types() -> None:
+    server = _slash(
+        ToolsCog(),
+        name="blackwall",
+        description="Arm the channel",
+        options=False,
+        contexts={discord.InteractionContextType.guild},
+        integration_types={discord.IntegrationType.guild_install},
+    )
+    personal = _slash(
+        ToolsCog(),
+        name="user-settings",
+        description="Personal settings",
+        options=False,
+        integration_types={discord.IntegrationType.user_install},
+    )
+    both = _slash(ToolsCog(), name="ping", description="Ping", options=False)
+
+    assert [doc.integrations for doc in build_docs([server, personal, both])] == [
+        {discord.IntegrationType.guild_install},
+        {discord.IntegrationType.user_install},
+        {
+            discord.IntegrationType.guild_install,
+            discord.IntegrationType.user_install,
+        },
+    ]
 
 
 def test_group_by_category_keeps_registry_order() -> None:
@@ -168,33 +251,31 @@ async def test_root_view_lists_one_section_per_category() -> None:
     )
 
     view = HelpView(_bot(), docs)
-    items = _items(view)
 
-    assert "2 commands" in items[0].items[1].content
-    assert isinstance(items[2], MediaGallery)
-    assert [button.label for button in items[4].children] == ["Add App", "Source", "Issues", "Privacy", "Terms"]
-    categories = items[6:]
+    assert "2 commands" in _subtitle(view)
+    assert any(isinstance(item, MediaGallery) for item in _items(view))
+    assert [button.label for button in _link_row(view).children] == ["Add App", "Source", "Issues", "Privacy", "Terms"]
+    categories = _category_sections(view)
     assert [section.items[0].content.split("\n")[0] for section in categories] == ["🛠️ **Tools**", "🤖 **LLM**"]
-    assert isinstance(categories[0].accessory, type(categories[1].accessory))
+    assert all(isinstance(category.accessory, ForwardButton) for category in categories)
 
 
 async def test_root_view_skips_the_banner_when_unset() -> None:
     view = HelpView(_bot(banner=None), build_docs([_slash(ToolsCog(), name="ping", description="Ping", options=False)]))
 
-    items = _items(view)
-    assert not any(isinstance(item, MediaGallery) for item in items)
-    assert [button.label for button in items[2].children] == ["Add App", "Source", "Issues", "Privacy", "Terms"]
+    assert not any(isinstance(item, MediaGallery) for item in _items(view))
+    assert [button.label for button in _link_row(view).children] == ["Add App", "Source", "Issues", "Privacy", "Terms"]
 
 
 async def test_root_forward_button_opens_category_view() -> None:
     view = HelpView(_bot(), build_docs([_slash(ToolsCog(), name="ping", description="Ping", options=False)]))
     interaction = FakeInteraction()
 
-    await _items(view)[6].accessory.callback(as_interaction(interaction))
+    await _category_sections(view)[0].accessory.callback(as_interaction(interaction))
 
     edited = interaction.response.edits[0]["view"]
     assert isinstance(edited, CategoryMenuView)
-    assert "🛠️ Tools" in _items(edited)[0].items[1].content
+    assert "🛠️ Tools" in _subtitle(edited)
 
 
 async def test_category_view_lists_commands_and_jump_select() -> None:
@@ -207,13 +288,41 @@ async def test_category_view_lists_commands_and_jump_select() -> None:
     view = HelpView(_bot(), docs)
 
     tools = view.category_views["Tools"]
-    rows = _items(tools)[2:-2]
-    assert [row.items[0].content for row in rows] == ["🏓 **/ping** — Ping the bot"]
+    assert [section.items[0].content for section in _category_sections(tools)] == ["🏓 **/ping** 🏰 👤\n-# Ping the bot"]
+    assert isinstance(_items(tools)[-1], TextDisplay)
+    assert _items(tools)[-1].content == "-# 🏰 Server app · 👤 Personal app · both badges = both"
 
-    select_row = _items(tools)[-1]
-    options = select_row.children[0].options
+    options = _jump_select(tools).options
     assert [option.label for option in options] == ["Tools", "LLM"]
     assert [option.default for option in options] == [True, False]
+
+
+async def test_category_view_renders_single_integration_badges() -> None:
+    docs = build_docs(
+        [
+            _slash(
+                ToolsCog(),
+                name="blackwall",
+                description="Arm the channel",
+                options=False,
+                contexts={discord.InteractionContextType.guild},
+                integration_types={discord.IntegrationType.guild_install},
+            ),
+            _slash(
+                ToolsCog(),
+                name="user-settings",
+                description="Your settings",
+                options=False,
+                integration_types={discord.IntegrationType.user_install},
+            ),
+        ]
+    )
+    tools = HelpView(_bot(), docs).category_views["Tools"]
+
+    assert [section.items[0].content for section in _category_sections(tools)] == [
+        "🛡️ **/blackwall** 🏰\n-# Arm the channel",
+        "👤 **/user-settings** 👤\n-# Your settings",
+    ]
 
 
 async def test_category_select_jumps_to_another_category() -> None:
@@ -224,7 +333,7 @@ async def test_category_select_jumps_to_another_category() -> None:
         ]
     )
     root = HelpView(_bot(), docs)
-    select = _items(root.category_views["Tools"])[-1].children[0]
+    select = _jump_select(root.category_views["Tools"])
     interaction = FakeInteraction()
 
     select._selected_values = ["LLM"]
@@ -233,7 +342,7 @@ async def test_category_select_jumps_to_another_category() -> None:
 
     edited = interaction.response.edits[0]["view"]
     assert isinstance(edited, CategoryMenuView)
-    assert "🤖 LLM" in _items(edited)[0].items[1].content
+    assert "🤖 LLM" in _subtitle(edited)
 
 
 async def test_category_back_button_returns_to_root() -> None:
@@ -250,9 +359,10 @@ async def test_command_detail_renders_usage_options_examples_and_notes() -> None
     doc = docs[0]
 
     view = CommandMenuView(doc, HelpView(_bot(), docs))
-    body = _items(view)[2].content
+    body = _body(view)
 
     assert body.startswith("## 💱 /convert")
+    assert "### Availability\n🏰 Server app · 👤 Personal app" in body
     assert "### Usage\n`/convert <amount> <target>`" in body
     assert "### Options" in body
     assert "### Examples\n- /convert amount:100 from:USD to:EUR" in body
@@ -303,7 +413,7 @@ async def test_resolve_disambiguates_slash_and_message_menu() -> None:
 
 async def test_category_select_ignores_other_users() -> None:
     root = HelpView(_bot(), build_docs([_slash(ToolsCog(), name="ping", description="Ping", options=False)]))
-    select = _items(root.category_views["Tools"])[-1].children[0]
+    select = _jump_select(root.category_views["Tools"])
     interaction = FakeInteraction(permitted=False)
 
     select._selected_values = ["Tools"]

@@ -10,7 +10,7 @@ from songbird.utils import prompts
 
 
 def test_populates_caches() -> None:
-    prompts._prompt_cache["sentinel"] = "value"
+    prompts._prompt_cache["sentinel"] = ("value", None)
     link_fixer.CACHED_MESSAGES.add(1)
     blackwall._warn_cooldown[(1, 2)] = True
 

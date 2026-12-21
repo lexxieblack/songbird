@@ -1,9 +1,10 @@
-"""Minimal recording fake for discord.Interaction used by UI callback tests."""
+"""Recording fake for discord.Interaction, plus helpers for asserting on designer panels."""
 
 from types import SimpleNamespace
 from typing import Any, cast
 
 import discord
+from discord.ui import ActionRow, Button, Section
 
 
 class FakeResponse:
@@ -82,3 +83,54 @@ class FakeInteraction:
 
 def as_interaction(fake: FakeInteraction) -> discord.Interaction:
     return cast(discord.Interaction, fake)
+
+
+def container_of(view: object) -> Any:
+    """The container every panel here puts first in its DesignerView."""
+    return cast(Any, view).children[0]
+
+
+def select_after(view: object, label: str) -> Any:
+    """The select in the row under a `**Label**` display."""
+    items = container_of(view).items
+    index = next(index for index, item in enumerate(items) if getattr(item, "content", "").startswith(f"**{label}**"))
+    return items[index + 1].children[0]
+
+
+def toggle_in(view: object, label: str) -> Any:
+    """The toggle button of the section titled `**Label**`."""
+    return next(
+        item.accessory
+        for item in container_of(view).items
+        if isinstance(item, Section) and getattr(item.items[0], "content", "").startswith(f"**{label}**")
+    )
+
+
+def button_in(view: object, label: str) -> Any:
+    """The first button whose label starts with `label`, in a row or a section accessory."""
+    for item in container_of(view).items:
+        if isinstance(item, ActionRow):
+            for child in item.children:
+                if isinstance(child, Button) and (child.label or "").startswith(label):
+                    return child
+        accessory = getattr(item, "accessory", None)
+        if isinstance(accessory, Button) and (accessory.label or "").startswith(label):
+            return accessory
+    raise AssertionError(f"No button labelled {label!r}")
+
+
+def confirm_button(view: object) -> Any:
+    """The confirm button of a `ConfirmView`."""
+    row = next(item for item in container_of(view).items if isinstance(item, ActionRow))
+    return row.children[0]
+
+
+def header_subtitle(view: object) -> str:
+    """The subtitle line `generate_container` puts under a panel's title."""
+    header = cast(Any, container_of(view)).items[0]
+    return cast(str, cast(Any, header).items[1].content)
+
+
+async def noop(*_args: Any) -> None:
+    """Callback stub for a panel that requires one but never calls it in the test."""
+    return None

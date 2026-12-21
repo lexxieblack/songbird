@@ -7,14 +7,20 @@ from PIL import Image
 
 from songbird.config import TranslationSettings
 from songbird.models.image_translation import ImageTranslationError
+from songbird.models.ocr import Box, TextLine, TextParagraph, TextWord
 from songbird.models.translation import TranslationError
 from songbird.services.image_translation import ImageTranslationService
-from songbird.utils.ocr import TextBox
 
-_BOXES = [
-    TextBox(top=10, left=10, bottom=30, right=90, text="Hello"),
-    TextBox(top=40, left=10, bottom=60, right=90, text="world"),
-]
+
+def _paragraph(text: str, index: int) -> TextParagraph:
+    top = 10.0 + index * 30
+    box = Box(left=10.0, top=top, right=90.0, bottom=top + 20)
+    line = TextLine(words=[TextWord(text=text, box=box, confidence=95.0)], box=box, text=text)
+    return TextParagraph(lines=[line], box=box, text=text)
+
+
+def _paragraphs() -> list[TextParagraph]:
+    return [_paragraph("Hello", 0), _paragraph("world", 1)]
 
 
 class FakeTranslation:
@@ -53,8 +59,8 @@ def service(monkeypatch: pytest.MonkeyPatch) -> tuple[ImageTranslationService, F
     translation = FakeTranslation()
     instance = ImageTranslationService(cast(Any, translation), TranslationSettings(api_key="test-key"))
     monkeypatch.setattr("songbird.services.image_translation.images.load_image", lambda _data, _side: Image.new("RGB", (100, 80)))
-    monkeypatch.setattr("songbird.services.image_translation.ocr.read_text", lambda _image, _langs, _binary: list(_BOXES))
-    monkeypatch.setattr("songbird.services.image_translation.images.render", lambda _image, _boxes, _language: b"rendered")
+    monkeypatch.setattr("songbird.services.image_translation.ocr.read_text", lambda _image, _langs, _binary: _paragraphs())
+    monkeypatch.setattr("songbird.services.image_translation.images.render", lambda _image, _paragraphs, _language: b"rendered")
     monkeypatch.setattr(
         "songbird.services.image_translation.ocr.resolve_languages",
         lambda _configured, _source, _binary: "eng",
@@ -74,6 +80,101 @@ async def test_translate_sends_one_batched_request(
     assert result.image == b"rendered"
     assert result.source_name == "Japanese"
     assert result.target_name == "German"
+
+
+async def test_translate_sends_one_translation_per_paragraph(
+    service: tuple[ImageTranslationService, FakeTranslation],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance, translation = service
+    first_box = Box(left=10, top=10, right=90, bottom=30)
+    second_box = Box(left=10, top=40, right=90, bottom=60)
+    paragraph = TextParagraph(
+        lines=[
+            TextLine(words=[TextWord(text="Hello", box=first_box)], box=first_box, text="Hello"),
+            TextLine(words=[TextWord(text="world", box=second_box)], box=second_box, text="world"),
+        ],
+        box=Box(left=10, top=10, right=90, bottom=60),
+        text="Hello world",
+    )
+    monkeypatch.setattr("songbird.services.image_translation.ocr.read_text", lambda _image, _langs, _binary: [paragraph])
+    rendered: list[TextParagraph] = []
+
+    def fake_render(_image: Image.Image, paragraphs: list[TextParagraph], _language: str) -> bytes:
+        rendered.extend(paragraphs)
+        return b"rendered"
+
+    monkeypatch.setattr("songbird.services.image_translation.images.render", fake_render)
+
+    await instance.translate(b"image-bytes", "german")
+
+    assert translation.batches == [["Hello world"]]
+    assert paragraph.translated == "Hallo"
+    assert rendered == [paragraph]
+
+
+async def test_translate_refines_an_auto_language_to_one_pack(
+    service: tuple[ImageTranslationService, FakeTranslation],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance, translation = service
+    translation.src = "sv"
+    seen_languages: list[str] = []
+
+    def fake_read(_image: Image.Image, language_set: str, _binary: str) -> list[TextParagraph]:
+        seen_languages.append(language_set)
+        return [_paragraph("Swedish guess" if language_set == "swe" else "English guess", 0)]
+
+    monkeypatch.setattr("songbird.services.image_translation.ocr.resolve_languages", lambda *_args: "eng+swe")
+    monkeypatch.setattr("songbird.services.image_translation.ocr.read_text", fake_read)
+
+    result = await instance.translate(b"image-bytes", "german")
+
+    assert seen_languages == ["eng", "swe"]
+    assert translation.batches == [["English guess"], ["Swedish guess"]]
+    assert result.source_name == "Swedish"
+
+
+async def test_translate_skips_refinement_when_the_primary_pack_matches(
+    service: tuple[ImageTranslationService, FakeTranslation],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance, translation = service
+    translation.src = "en"
+    seen_languages: list[str] = []
+
+    def fake_read(_image: Image.Image, language_set: str, _binary: str) -> list[TextParagraph]:
+        seen_languages.append(language_set)
+        return [_paragraph("Hello world", 0)]
+
+    monkeypatch.setattr("songbird.services.image_translation.ocr.resolve_languages", lambda *_args: "eng+swe")
+    monkeypatch.setattr("songbird.services.image_translation.ocr.read_text", fake_read)
+
+    await instance.translate(b"image-bytes", "german")
+
+    assert seen_languages == ["eng"]
+    assert translation.batches == [["Hello world"]]
+
+
+async def test_translate_falls_back_to_the_full_language_set_when_primary_is_weak(
+    service: tuple[ImageTranslationService, FakeTranslation],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance, translation = service
+    translation.src = "ja"
+    seen_languages: list[str] = []
+
+    def fake_read(_image: Image.Image, language_set: str, _binary: str) -> list[TextParagraph]:
+        seen_languages.append(language_set)
+        return [] if language_set == "eng" else [_paragraph("Japanese guess", 0)]
+
+    monkeypatch.setattr("songbird.services.image_translation.ocr.resolve_languages", lambda *_args: "eng+jpn")
+    monkeypatch.setattr("songbird.services.image_translation.ocr.read_text", fake_read)
+
+    await instance.translate(b"image-bytes", "german")
+
+    assert seen_languages == ["eng", "eng+jpn", "jpn"]
+    assert translation.batches == [["Japanese guess"]]
 
 
 async def test_translate_uses_the_detected_source_language(
@@ -185,6 +286,28 @@ async def test_translate_url_rejects_non_image_content(
     respx_mock.get(URL).mock(return_value=httpx.Response(200, headers={"content-type": "text/html"}, content=b"<html></html>"))
 
     with pytest.raises(ImageTranslationError, match="not an image"):
+        await instance.translate_url(URL, "german")
+
+
+async def test_translate_url_reports_a_failed_download(
+    service: tuple[ImageTranslationService, FakeTranslation],
+    respx_mock: respx.MockRouter,
+) -> None:
+    instance, _ = service
+    respx_mock.get(URL).mock(return_value=httpx.Response(404))
+
+    with pytest.raises(ImageTranslationError, match="could not download"):
+        await instance.translate_url(URL, "german")
+
+
+async def test_translate_url_reports_a_network_error(
+    service: tuple[ImageTranslationService, FakeTranslation],
+    respx_mock: respx.MockRouter,
+) -> None:
+    instance, _ = service
+    respx_mock.get(URL).mock(side_effect=httpx.ConnectError("offline"))
+
+    with pytest.raises(ImageTranslationError, match="could not download"):
         await instance.translate_url(URL, "german")
 
 

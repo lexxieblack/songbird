@@ -102,5 +102,6 @@ def _check_domain_setting(url: str, links_settings: LinksSettings) -> bool:
     domain = domain_of(url)
     mapping = links_settings.root.get(domain)
     if mapping is None:
-        return False
-    return mapping.chat is True
+        # The service already falls back to "*" for swap/clean/follow; chat must match.
+        mapping = links_settings.root.get("*")
+    return mapping is not None and mapping.chat is True

@@ -19,3 +19,7 @@ class WolframError(SongbirdException):
 
 class GifError(SongbirdException):
     default_message = "GIF conversion failed"
+
+
+class SearchError(SongbirdException):
+    default_message = "Search failed"

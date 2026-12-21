@@ -59,6 +59,11 @@ def setup_logging(log_level: str = "INFO") -> structlog.BoundLogger:
         level=numeric_level,
     )
 
+    # httpx logs every outbound request at INFO, which floods the console with
+    # grounding HEADs and link/media fetches. Keep their own loggers quiet.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
     # Configure structlog processors
     structlog.configure(
         processors=[

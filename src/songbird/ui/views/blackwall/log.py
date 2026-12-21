@@ -4,6 +4,7 @@ from typing import Any
 from discord import Member, Message
 from discord.ui import Container, DesignerView, Section, TextDisplay, Thumbnail
 
+from songbird.ui.logs import _neutralize_fences, _role_mentions
 from songbird.utils.text import escape_markdown, format_code_block, humanize_timedelta, truncate_text
 
 
@@ -26,15 +27,14 @@ class BlackwallLogView(DesignerView):
         if member.joined_at:
             container.add_item(TextDisplay(f"**Joined Server:** {humanize_timedelta(datetime.now(UTC) - member.joined_at)}"))
         if len(member.roles) > 1:
-            container.add_item(
-                TextDisplay(f"**Roles:** {', '.join(role.mention for role in member.roles if role.id != member.guild.id)}")
-            )
+            container.add_item(TextDisplay(f"**Roles:** {_role_mentions(member)}"))
 
         container.add_separator()
 
         if message.content.strip():
             # A logged message shares a TextDisplay with the header and stops at 4000 characters.
-            container.add_item(TextDisplay(f"**Message:**\n{format_code_block(truncate_text(message.content, 1500))}"))
+            content = _neutralize_fences(truncate_text(message.content, 1500))
+            container.add_item(TextDisplay(f"**Message:**\n{format_code_block(content)}"))
 
         if message.attachments:
             files = "\n".join(f"- {escape_markdown(attachment.filename)}" for attachment in message.attachments)

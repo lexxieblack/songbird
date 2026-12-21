@@ -7,6 +7,7 @@ from structlog import BoundLogger
 
 from songbird.config import TranslationSettings
 from songbird.models.translation import TranslationError
+from songbird.utils.languages import find_language
 from songbird.utils.logging import get_logger
 
 _ENDPOINT = "https://translation.googleapis.com/language/translate/v2"
@@ -19,11 +20,8 @@ class TranslationService:
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(10.0))
 
     def get_language_code(self, language: str) -> str | None:
-        try:
-            lang_code = languages.lookup(language)
-            return lang_code.alpha_2  # type: ignore[no-any-return]
-        except (LookupError, AttributeError):
-            return None
+        code = getattr(find_language(language), "alpha_2", None)
+        return code if isinstance(code, str) else None
 
     def get_language_name(self, language: str) -> str:
         try:
@@ -56,13 +54,9 @@ class TranslationService:
         tl = self.get_language_code(target_lang)
         if not tl:
             self.logger.warning("Translation target language not supported", target_lang=target_lang)
-            return "Error: target language not supported", sl
+            raise TranslationError("That target language is not supported.")
 
-        try:
-            translations, detected = await self._request([text], tl, None if sl == "auto" else sl)
-        except TranslationError as e:
-            self.logger.exception("Failed to translate text", error=e)
-            return "Error: failed to translate text", sl
+        translations, detected = await self._request([text], tl, None if sl == "auto" else sl)
 
         self.logger.info(
             "Translation successful",

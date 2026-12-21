@@ -4,9 +4,7 @@ import discord
 from cachetools import TTLCache
 
 from songbird.bot import SongbirdBot
-from songbird.models.management.audit_log import AuditLogAction
-from songbird.models.management.blackwall import BlackwallPunishment
-from songbird.services.container import create_audit_log_service, get_session
+from songbird.db.models.management.blackwall import BlackwallPunishment, UpdateBlackwall
 from songbird.ui.views.blackwall.log import BlackwallLogView
 from songbird.utils.logging import get_logger
 
@@ -29,7 +27,7 @@ def load_blackwall_listener(bot: SongbirdBot) -> None:
         guild_id = message.guild.id
         channel_id = message.channel.id
 
-        blackwall = await bot.services.blackwall.get_blackwall(guild_id)
+        blackwall = await bot.services.blackwall.find(guild_id)
         if blackwall is None or blackwall.channel_id != channel_id:
             return
 
@@ -58,25 +56,58 @@ def load_blackwall_listener(bot: SongbirdBot) -> None:
 
         if punished:
             try:
-                await bot.services.blackwall.increment_blackwall(guild_id)
-
-                async with get_session(bot.services) as session:
-                    audit_log = create_audit_log_service(session)
-                    await audit_log.log(
-                        action=AuditLogAction(f"blackwall_{blackwall.punishment.value}"),
-                        target_id=author.id,
-                        guild_id=guild_id,
-                        channel_id=channel_id,
-                        metadata={"punishment": blackwall.punishment.value},
-                    )
+                await bot.services.blackwall.record_punishment(
+                    target_id=author.id,
+                    guild_id=guild_id,
+                    channel_id=channel_id,
+                    punishment=blackwall.punishment,
+                )
             except Exception:
                 # Bookkeeping failure must not leave the triggering message in the honeypot.
                 logger.exception(
                     "Blackwall: failed to record punishment", guild_id=guild_id, user_id=author.id, username=author.name
                 )
 
-        with contextlib.suppress(discord.HTTPException):
-            await message.delete()
+        with contextlib.suppress(discord.NotFound):
+            try:
+                await message.delete()
+            except discord.HTTPException:
+                logger.exception(
+                    "Blackwall: failed to delete the triggering message",
+                    guild_id=guild_id,
+                    channel_id=channel_id,
+                    user_id=author.id,
+                    username=author.name,
+                )
+
+    @bot.listen()
+    async def on_guild_channel_delete(channel: discord.abc.GuildChannel) -> None:
+        guild_id = channel.guild.id
+        try:
+            blackwall = await bot.services.blackwall.find(guild_id)
+            if blackwall is None:
+                return
+
+            updated = blackwall
+            if updated.channel_id == channel.id:
+                updated = await bot.services.blackwall.update(guild_id, UpdateBlackwall(channel_id=None))
+            if updated.log_channel_id == channel.id:
+                await bot.services.blackwall.update(guild_id, UpdateBlackwall(log_channel_id=None))
+        except Exception:
+            logger.exception("Failed to clear deleted blackwall channel", guild_id=guild_id, channel_id=channel.id)
+
+    @bot.listen()
+    async def on_guild_role_delete(role: discord.Role) -> None:
+        guild_id = role.guild.id
+        try:
+            blackwall = await bot.services.blackwall.find(guild_id)
+            if blackwall is None or role.id not in blackwall.whitelisted_roles:
+                return
+
+            remaining = tuple(role_id for role_id in blackwall.whitelisted_roles if role_id != role.id)
+            await bot.services.blackwall.update(guild_id, UpdateBlackwall(whitelisted_roles=remaining))
+        except Exception:
+            logger.exception("Failed to clear deleted blackwall role", guild_id=guild_id, role_id=role.id)
 
 
 async def _apply_punishment(author: discord.Member, guild: discord.Guild, punishment: BlackwallPunishment) -> bool:
@@ -109,13 +140,13 @@ async def _apply_punishment(author: discord.Member, guild: discord.Guild, punish
             return True
         return False
 
-    return False
+    return True
 
 
 async def _apply_warn(author: discord.Member, guild: discord.Guild) -> bool:
     cooldown_key = (guild.id, author.id)
     if cooldown_key in _warn_cooldown:
-        return True
+        return False
 
     # Record the cooldown before the DM, so a user with closed DMs is not retried on every message.
     _warn_cooldown[cooldown_key] = True

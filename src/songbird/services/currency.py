@@ -108,7 +108,10 @@ class CurrencyService:
             raise CurrencyError("Network error while querying the currency service.") from e
 
         if response.status_code == 422:
-            body = response.json()
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
             detail = body.get("message") if isinstance(body, dict) else None
             message = f"Unknown currency code: {detail}." if detail else "Unknown currency code."
             raise CurrencyError(message)

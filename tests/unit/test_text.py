@@ -1,4 +1,6 @@
 from datetime import timedelta
+from io import BytesIO
+from typing import cast
 
 import pytest
 from discord import File
@@ -13,6 +15,8 @@ from songbird.utils.text import (
     split_message,
     split_paragraph_to_sentences,
     split_text_to_paragraphs,
+    strip_attachment_fences,
+    strip_code_fence,
     truncate_text,
 )
 
@@ -135,6 +139,13 @@ def test_split_text_to_paragraphs_never_exceeds_the_limit() -> None:
     assert all(len(chunk) <= 2000 for chunk in chunks)
 
 
+def test_split_text_to_paragraphs_flushes_a_short_paragraph_before_a_long_one() -> None:
+    chunks = split_text_to_paragraphs("short\n\n" + "a" * 250, max_length=100)
+
+    assert chunks[0] == "short"
+    assert all(len(chunk) <= 100 for chunk in chunks)
+
+
 def test_split_message_empty_text() -> None:
     assert split_message("") == []
 
@@ -171,23 +182,48 @@ def test_split_message_keeps_small_codeblock_once() -> None:
     assert split_message("```python\nx = 1\n```") == ["```python\nx = 1\n```"]
 
 
-def test_split_message_attaches_large_codeblocks_as_files() -> None:
-    code = "\n".join(str(number) for number in range(10))
+@pytest.mark.parametrize(
+    ("language", "expected_filename"),
+    [("", "codeblock.txt"), ("python", "codeblock.py")],
+)
+def test_split_message_attaches_large_codeblocks_as_files(language: str, expected_filename: str) -> None:
+    code = "\n".join("x = 1" for _ in range(10))
 
-    chunks = split_message(f"```\n{code}\n```")
-    files = [chunk for chunk in chunks if isinstance(chunk, File)]
+    chunks = split_message(f"```{language}\n{code}\n```")
 
-    assert files
-    for file in files:
-        assert file.filename == "codeblock.txt"
+    assert [chunk.filename for chunk in chunks if isinstance(chunk, File)] == [expected_filename]
 
 
-def test_split_message_uses_a_real_extension_for_codebox_files() -> None:
+def test_split_message_sanitises_unknown_codeblock_language() -> None:
+    code = "\n".join("x = 1" for _ in range(10))
+
+    chunks = split_message(f"```../etc\n{code}\n```")
+
+    assert [chunk.filename for chunk in chunks if isinstance(chunk, File)] == ["codeblock.txt"]
+
+
+def test_split_message_file_content_excludes_the_fence() -> None:
     code = "\n".join("x = 1" for _ in range(10))
 
     chunks = split_message(f"```python\n{code}\n```")
 
-    assert [chunk.filename for chunk in chunks if isinstance(chunk, File)] == ["codeblock.py"]
+    file = cast(File, chunks[0])
+    assert cast(BytesIO, file.fp).getvalue().decode("utf-8") == code
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("```\nx = 1\n```", "x = 1"),
+        ("```python\nx = 1\n```", "x = 1"),
+        ("  ```python\nx = 1\n```\n", "x = 1"),
+        ("```\nx = 1\n```\ntrailing", "```\nx = 1\n```\ntrailing"),
+        ("no fence", "no fence"),
+        ("```inline```", "```inline```"),
+    ],
+)
+def test_strip_code_fence(text: str, expected: str) -> None:
+    assert strip_code_fence(text) == expected
 
 
 def test_split_message_keeps_small_codeblocks_out_of_the_prose_chunks() -> None:
@@ -216,3 +252,33 @@ def test_split_message_keeps_small_codeblocks_out_of_the_prose_chunks() -> None:
 )
 def test_humanize_timedelta(delta: timedelta, expected: str) -> None:
     assert humanize_timedelta(delta) == expected
+
+
+def test_strip_attachment_fences_drops_an_identical_block() -> None:
+    text = "Here you go.\n\n```python\nprint('hi')\n```"
+
+    assert strip_attachment_fences(text, ["print('hi')"]).strip() == "Here you go."
+
+
+def test_strip_attachment_fences_keeps_a_different_block() -> None:
+    text = "```python\nprint('bye')\n```"
+
+    assert strip_attachment_fences(text, ["print('hi')"]) == text
+
+
+def test_strip_attachment_fences_without_attachments_is_a_no_op() -> None:
+    text = "```python\nprint('hi')\n```"
+
+    assert strip_attachment_fences(text, []) == text
+
+
+def test_strip_attachment_fences_ignores_inline_code() -> None:
+    text = "Run ```install.sh``` first."
+
+    assert strip_attachment_fences(text, ["install.sh"]) == text
+
+
+def test_strip_attachment_fences_removes_only_the_matching_block() -> None:
+    text = "```\nkeep\n```\n\n```\nremove\n```"
+
+    assert strip_attachment_fences(text, ["remove"]).strip() == "```\nkeep\n```"

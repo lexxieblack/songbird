@@ -4,15 +4,19 @@ from typing import TYPE_CHECKING, Any
 from discord import (
     AppEmoji,
     ButtonStyle,
+    ChannelType,
     Color,
+    ComponentType,
     Forbidden,
     GuildEmoji,
     Interaction,
     NotFound,
     PartialEmoji,
+    SelectDefaultValue,
+    SelectDefaultValueType,
     SeparatorSpacingSize,
 )
-from discord.ui import ActionRow, BaseView, Button, Container, DesignerView, Section, TextDisplay, ViewItem
+from discord.ui import ActionRow, BaseView, Button, Container, DesignerView, Section, Select, TextDisplay, ViewItem
 
 from songbird.utils import emojis
 from songbird.utils.constants import SColor, Text
@@ -23,6 +27,9 @@ if TYPE_CHECKING:
     from songbird.config import SupportLink
 
 INVITE_LINK = "https://discord.com/oauth2/authorize?client_id="
+
+# ponytail: Discord caps a select at 25 values. A guild needing more would need paged selects.
+MAX_SELECT_VALUES = 25
 
 
 class BotLinkRow(ActionRow[Any]):
@@ -53,16 +60,76 @@ class SupportRow(ActionRow[Any]):
 
     def __init__(self, links: Sequence["SupportLink"]) -> None:
         super().__init__()
-        for link in links[:5]:  # shortcut: Discord caps a row at 5 buttons; extra links are ignored
+        for link in links:
             self.add_item(Button(label=link.label, url=link.url, style=ButtonStyle.url))
 
 
-class DeleteButton(Button[Any]):
-    def __init__(self) -> None:
-        super().__init__(label=Text.EMOJI_X)
+class ChannelSelect(Select[Any]):
+    """Shared text/news/thread channel picker with a clearable value."""
+
+    def __init__(
+        self,
+        placeholder: str,
+        current: int | None,
+        on_change: Callable[[Interaction, int | None], Any],
+        *,
+        channel_types: Sequence[ChannelType] | None = None,
+        min_values: int = 0,
+        author_id: int | None = None,
+    ) -> None:
+        super().__init__(
+            select_type=ComponentType.channel_select,
+            placeholder=placeholder,
+            min_values=min_values,
+            max_values=1,
+            channel_types=list(channel_types or [ChannelType.text, ChannelType.news]),
+            default_values=[SelectDefaultValue(id=current, type=SelectDefaultValueType.channel)] if current else [],
+        )
+        self._on_change = on_change
+        self._author_id = author_id
 
     async def callback(self, interaction: Interaction) -> None:
-        if not await can_interact(interaction):
+        if await can_interact(interaction, self._author_id):
+            values = self.values or []
+            await self._on_change(interaction, values[0].id if values else None)
+
+
+class MultiChannelSelect(Select[Any]):
+    """Shared multi-channel picker with multiple defaults and a clearable value."""
+
+    def __init__(
+        self,
+        placeholder: str,
+        current: Sequence[int],
+        on_change: Callable[[Interaction, list[int]], Any],
+        *,
+        channel_types: Sequence[ChannelType] | None = None,
+        max_values: int = MAX_SELECT_VALUES,
+        author_id: int | None = None,
+    ) -> None:
+        super().__init__(
+            select_type=ComponentType.channel_select,
+            placeholder=placeholder,
+            min_values=0,
+            max_values=max_values,
+            channel_types=list(channel_types or [ChannelType.text, ChannelType.news]),
+            default_values=[SelectDefaultValue(id=channel_id, type=SelectDefaultValueType.channel) for channel_id in current],
+        )
+        self._on_change = on_change
+        self._author_id = author_id
+
+    async def callback(self, interaction: Interaction) -> None:
+        if await can_interact(interaction, self._author_id):
+            await self._on_change(interaction, [channel.id for channel in self.values or []])
+
+
+class DeleteButton(Button[Any]):
+    def __init__(self, author_id: int | None = None) -> None:
+        super().__init__(label=Text.EMOJI_X)
+        self._author_id = author_id
+
+    async def callback(self, interaction: Interaction) -> None:
+        if not await can_interact(interaction, self._author_id):
             return
         await interaction.response.defer()
         await _delete_interaction_message(interaction)
@@ -104,12 +171,12 @@ class _DirectionalButton(Button[Any]):
 
 class BackButton(_DirectionalButton):
     def __init__(self, view: BaseView):
-        super().__init__(emoji=emojis.ARROW_LEFT, view=view)
+        super().__init__(emoji=emojis.PURPLE_ARROW_LEFT, view=view)
 
 
 class ForwardButton(_DirectionalButton):
     def __init__(self, view: BaseView):
-        super().__init__(emoji=emojis.ARROW_RIGHT, view=view)
+        super().__init__(emoji=emojis.PURPLE_ARROW_RIGHT, view=view)
 
 
 def generate_container(
@@ -117,14 +184,26 @@ def generate_container(
     components: Sequence[ViewItem[Any]],
     subtitle: str | None = None,
     color: Color = SColor.SONGBIRD,
+    delete_author_id: int | None = None,
+    *,
+    delete_button: bool = True,
 ) -> Container[Any]:
     container: Container[Any] = Container(color=color)
 
-    header: Section[Any] = Section(TextDisplay(title), accessory=DeleteButton())
-    if subtitle:
-        header.add_text(subtitle)
-
-    container.add_item(header)
+    if delete_button:
+        header: Section[Any] = Section(
+            TextDisplay(title),
+            accessory=DeleteButton(delete_author_id),
+        )
+        if subtitle:
+            header.add_text(subtitle)
+        container.add_item(header)
+    else:
+        # Discord requires every Section to carry an accessory, so a header with
+        # no delete button is plain text instead.
+        container.add_item(TextDisplay(title))
+        if subtitle:
+            container.add_item(TextDisplay(subtitle))
 
     if components:
         container.add_separator(divider=True, spacing=SeparatorSpacingSize.large)
@@ -133,6 +212,12 @@ def generate_container(
         container.add_item(component)
 
     return container
+
+
+def success_view(title: str, description: str | None = None) -> DesignerView:
+    view = DesignerView(timeout=60)
+    view.add_item(generate_container(title=f"## {title}", subtitle=description, components=[]))
+    return view
 
 
 def generate_back_container(
@@ -157,6 +242,41 @@ def generate_back_container(
         container.add_item(component)
 
     return container
+
+
+class ToggleButton(Button[Any]):
+    def __init__(
+        self,
+        enabled: bool,
+        on_change: Callable[[Interaction, bool], Any],
+        *,
+        author_id: int | None = None,
+    ) -> None:
+        super().__init__(
+            label="On" if enabled else "Off",
+            style=ButtonStyle.success if enabled else ButtonStyle.danger,
+        )
+        self._enabled = enabled
+        self._on_change = on_change
+        self._author_id = author_id
+
+    async def callback(self, interaction: Interaction) -> None:
+        if await can_interact(interaction, self._author_id):
+            await self._on_change(interaction, not self._enabled)
+
+
+def toggle_section(
+    label: str,
+    description: str,
+    enabled: bool,
+    on_change: Callable[[Interaction, bool], Any],
+    *,
+    author_id: int | None = None,
+) -> Section[Any]:
+    return Section(
+        TextDisplay(f"**{label}**\n{description}"),
+        accessory=ToggleButton(enabled, on_change, author_id=author_id),
+    )
 
 
 class _ConfirmActionButton(Button[Any]):
@@ -189,16 +309,38 @@ class ConfirmView(DesignerView):
             header.add_text(subtitle)
         container.add_item(header)
         container.add_separator(divider=True, spacing=SeparatorSpacingSize.large)
-        self.add_item(container)
 
-        self.add_item(
+        container.add_item(
             ActionRow(
                 _ConfirmActionButton(confirm_label, ButtonStyle.danger, confirm_callback),
                 _ConfirmActionButton(cancel_label, ButtonStyle.secondary, cancel_callback or _default_cancel),
             )
         )
+        self.add_item(container)
 
 
 async def _default_cancel(interaction: Interaction) -> None:
     await interaction.response.defer()
     await _delete_interaction_message(interaction)
+
+
+class CallbackButton(Button[Any]):
+    """A button that runs a caller-owned async callback after the owner check."""
+
+    def __init__(
+        self,
+        label: str,
+        callback_fn: Callable[[Interaction], Awaitable[None]],
+        *,
+        style: ButtonStyle = ButtonStyle.secondary,
+        author_id: int | None = None,
+        disabled: bool = False,
+        custom_id: str | None = None,
+    ) -> None:
+        super().__init__(label=label, style=style, disabled=disabled, custom_id=custom_id)
+        self._callback_fn = callback_fn
+        self._author_id = author_id
+
+    async def callback(self, interaction: Interaction) -> None:
+        if await can_interact(interaction, self._author_id):
+            await self._callback_fn(interaction)

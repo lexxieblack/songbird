@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Runs scripts/check.sh before a push. Enable once per clone:
+#   git config core.hooksPath .githooks
+# Skip a single push with: SKIP_PREPUSH=1 git push
+set -euo pipefail
+
+if [ "${SKIP_PREPUSH:-0}" = "1" ]; then
+	echo "pre-push: skipped (SKIP_PREPUSH=1)"
+	exit 0
+fi
+
+root="$(git rev-parse --show-toplevel)"
+exec "$root/scripts/check.sh"

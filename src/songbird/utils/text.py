@@ -56,6 +56,7 @@ def get_codeblock_language(text: str) -> str:
 
 _CODEBLOCK_RE = re.compile(r"(?s)(```[\s\S]*?```)")
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
+_WHOLE_FENCE_RE = re.compile(r"^\s*```[^\n]*\n(.*?)\n?```\s*$", re.DOTALL)
 
 # Real file extensions, so the attached code gets syntax highlighting.
 _CODE_FILE_EXTENSIONS = {
@@ -164,6 +165,12 @@ def split_text_to_paragraphs(text: str, max_length: int = 2000) -> list[str]:
     return chunks
 
 
+def strip_code_fence(text: str) -> str:
+    """Return the body of a single fenced block, or the text unchanged."""
+    match = _WHOLE_FENCE_RE.match(text)
+    return match.group(1) if match is not None else text
+
+
 def split_message(
     text: str,
     max_text_length: int = 2000,
@@ -184,14 +191,35 @@ def split_message(
         if is_codeblock(raw_chunk):
             if raw_chunk.count("\n") > max_codeblock_lines or len(raw_chunk) > max_codeblock_length:
                 language = get_codeblock_language(raw_chunk).lower()
-                extension = _CODE_FILE_EXTENSIONS.get(language, language or "txt")
-                final_chunks.append(create_file_text(raw_chunk, f"codeblock.{extension}"))
+                # Unknown tags are model output: only keep alphanumeric extensions, never path separators.
+                extension = _CODE_FILE_EXTENSIONS.get(language) or (language if language.isalnum() else "txt")
+                final_chunks.append(create_file_text(strip_code_fence(raw_chunk), f"codeblock.{extension}"))
             else:
                 final_chunks.append(raw_chunk)
         else:
             final_chunks.extend(split_text_to_paragraphs(raw_chunk, max_length=max_text_length))
 
     return final_chunks
+
+
+def strip_attachment_fences(text: str, contents: list[str]) -> str:
+    """Drop a fenced block whose body is byte-identical to an attached file."""
+    if not text or not contents:
+        return text
+
+    bodies = {content.strip() for content in contents}
+    if not bodies:
+        return text
+
+    def replace(match: re.Match[str]) -> str:
+        block = match.group(0)
+        body = block[3:-3]
+        if "\n" not in body:
+            return block
+        body = body.split("\n", 1)[1]
+        return "" if body.strip() in bodies else block
+
+    return _CODEBLOCK_RE.sub(replace, text)
 
 
 def humanize_timedelta(td: timedelta) -> str:

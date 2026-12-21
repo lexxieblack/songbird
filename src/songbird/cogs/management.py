@@ -1,3 +1,4 @@
+import contextlib
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -6,14 +7,11 @@ import structlog
 from discord.ext import commands
 
 from songbird.cogs.base import BaseCog
-from songbird.models.management.exceptions import (
-    GuildBanAlreadyExistsError,
-    GuildBanNotFoundError,
-    UserBanAlreadyExistsError,
-    UserBanNotFoundError,
-)
-from songbird.models.management.guild_ban import GuildBan
-from songbird.models.management.user_ban import UserBan
+from songbird.db.models.management.bot_settings import BotSettings, BotStatus, UpdateBotSettings
+from songbird.db.models.management.exceptions import GuildBanAlreadyExistsError, UserBanAlreadyExistsError
+from songbird.db.models.management.guild_ban import GuildBan
+from songbird.db.models.management.user_ban import UserBan
+from songbird.ui.views.bot_settings import BotSettingsView
 
 if TYPE_CHECKING:
     from songbird.bot import SongbirdBot
@@ -59,7 +57,7 @@ class ManagementCog(BaseCog):
             return
 
         try:
-            await self.services.management.ban_user(uid, reason)
+            await self.services.management.ban_user(actor_id=ctx.author.id, user_id=uid, reason=reason)
         except UserBanAlreadyExistsError:
             await self.send_error(ctx, "User already banned.")
             return
@@ -83,9 +81,7 @@ class ManagementCog(BaseCog):
             await self.send_error(ctx, "Invalid user ID.")
             return
 
-        try:
-            await self.services.management.unban_user(uid)
-        except UserBanNotFoundError:
+        if not await self.services.management.unban_user(actor_id=ctx.author.id, user_id=uid):
             await self.send_error(ctx, "User not found in ban list.")
             return
 
@@ -141,10 +137,15 @@ class ManagementCog(BaseCog):
             return
 
         try:
-            await self.services.management.ban_guild(gid, reason)
+            await self.services.management.ban_guild(actor_id=ctx.author.id, guild_id=gid, reason=reason)
         except GuildBanAlreadyExistsError:
             await self.send_error(ctx, "Guild already banned.")
             return
+
+        guild = self.bot.get_guild(gid)
+        if guild is not None:
+            with contextlib.suppress(discord.HTTPException, discord.Forbidden):
+                await guild.leave()
 
         parts = [f"Guild **{gid}** banned."]
         if reason:
@@ -165,9 +166,7 @@ class ManagementCog(BaseCog):
             await self.send_error(ctx, "Invalid guild ID.")
             return
 
-        try:
-            await self.services.management.unban_guild(gid)
-        except GuildBanNotFoundError:
+        if not await self.services.management.unban_guild(actor_id=ctx.author.id, guild_id=gid):
             await self.send_error(ctx, "Guild not found in ban list.")
             return
 
@@ -181,6 +180,52 @@ class ManagementCog(BaseCog):
     ) -> None:
         await ctx.defer(ephemeral=True)
         await self._send_ban_list(ctx, await self.services.management.list_guild_bans(), "guild")
+
+    @discord.slash_command(name="bot-settings", description="View or change the bot's status and status message")
+    @commands.is_owner()
+    async def settings_panel(self, ctx: discord.ApplicationContext) -> None:
+        await ctx.defer(ephemeral=True)
+
+        try:
+            stored = await self.services.bot_settings.ensure(self.settings.bot.status, self.settings.bot.activity)
+        except Exception as e:
+            self.logger.exception("Failed to load bot settings", error=e)
+            await self.send_error(ctx, "Failed to load bot settings.")
+            return
+
+        async def on_change_status(interaction: discord.Interaction, status: BotStatus) -> None:
+            await interaction.response.defer()
+
+            try:
+                updated = await self.services.bot_settings.update(UpdateBotSettings(status=status))
+            except Exception as e:
+                self.logger.exception("Failed to update bot status", status=status.value, error=e)
+                await interaction.followup.send("Failed to update status.", ephemeral=True)
+                return
+
+            await self.bot.apply_presence(updated.status.value, updated.activity)
+            await interaction.edit_original_response(view=_render(updated))
+
+        async def on_submit_activity(interaction: discord.Interaction, activity: str | None) -> None:
+            try:
+                updated = await self.services.bot_settings.update(UpdateBotSettings(activity=activity))
+            except Exception as e:
+                self.logger.exception("Failed to update bot status message", error=e)
+                await interaction.response.send_message("Failed to update the status message.", ephemeral=True)
+                return
+
+            await self.bot.apply_presence(updated.status.value, updated.activity)
+            await interaction.response.edit_message(view=_render(updated))
+
+        def _render(config: BotSettings) -> BotSettingsView:
+            return BotSettingsView(
+                status=config.status,
+                activity=config.activity,
+                on_change_status=on_change_status,
+                on_submit_activity=on_submit_activity,
+            )
+
+        await ctx.respond(view=_render(stored), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
 
 def setup(bot: "SongbirdBot") -> None:

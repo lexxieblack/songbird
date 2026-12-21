@@ -1,7 +1,6 @@
 """Blackwall honeypot listener: gating, punishments, cooldown, audit logging."""
 
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
@@ -11,9 +10,8 @@ import discord
 import pytest
 
 from songbird.bot import SongbirdBot
+from songbird.db.models.management.blackwall import BlackwallPunishment, UpdateBlackwall
 from songbird.listeners import blackwall as blackwall_module
-from songbird.models.management.audit_log import AuditLogAction
-from songbird.models.management.blackwall import BlackwallPunishment
 from songbird.ui.views.blackwall.log import BlackwallLogView
 from tests.support.discord import make_channel, make_guild, make_member, make_message
 
@@ -22,13 +20,12 @@ pytestmark = pytest.mark.discord
 Listener = Callable[..., Awaitable[None]]
 
 
-@asynccontextmanager
-async def _session(_services: object) -> AsyncGenerator[object]:
-    yield object()
-
-
 def _listener(bot: SongbirdBot) -> Listener:
     return cast(Listener, vars(bot)["listeners"][0])
+
+
+def _listener_named(bot: SongbirdBot, name: str) -> Listener:
+    return next(cast(Listener, listener) for listener in vars(bot)["listeners"] if listener.__name__ == name)
 
 
 def _blackwall(**overrides: Any) -> SimpleNamespace:
@@ -47,14 +44,11 @@ def _install(
     monkeypatch: pytest.MonkeyPatch, bot: SongbirdBot, blackwall: SimpleNamespace
 ) -> tuple[SimpleNamespace, SimpleNamespace]:
     service = SimpleNamespace(
-        get_blackwall=AsyncMock(return_value=blackwall),
-        increment_blackwall=AsyncMock(),
+        find=AsyncMock(return_value=blackwall),
+        record_punishment=AsyncMock(),
     )
-    audit = SimpleNamespace(log=AsyncMock())
     monkeypatch.setattr(bot.services, "blackwall", service)
-    monkeypatch.setattr(blackwall_module, "get_session", _session)
-    monkeypatch.setattr(blackwall_module, "create_audit_log_service", lambda *_, **__: audit)
-    return service, audit
+    return service, service
 
 
 def _response(status: int, reason: str) -> Any:
@@ -111,7 +105,7 @@ async def test_bot_message_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest
 
     await _listener(fake_bot)(message)
 
-    service.get_blackwall.assert_not_awaited()
+    service.find.assert_not_awaited()
     member.ban.assert_not_awaited()
 
 
@@ -123,7 +117,7 @@ async def test_non_member_author_is_ignored(fake_bot: SongbirdBot, monkeypatch: 
 
     await _listener(fake_bot)(message)
 
-    service.get_blackwall.assert_not_awaited()
+    service.find.assert_not_awaited()
 
 
 async def test_message_outside_guild_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -134,13 +128,13 @@ async def test_message_outside_guild_is_ignored(fake_bot: SongbirdBot, monkeypat
 
     await _listener(fake_bot)(message)
 
-    service.get_blackwall.assert_not_awaited()
+    service.find.assert_not_awaited()
 
 
 async def test_unconfigured_guild_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     member = _member()
     service, _ = _install(monkeypatch, fake_bot, _blackwall())
-    service.get_blackwall.return_value = None
+    service.find.return_value = None
     message = _trigger_message(member)
     blackwall_module.load_blackwall_listener(fake_bot)
 
@@ -187,7 +181,7 @@ async def test_whitelisted_role_is_ignored(fake_bot: SongbirdBot, monkeypatch: p
 async def test_ban_punishes_increments_and_audits(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     ban = AsyncMock()
     member = _member(ban=ban)
-    service, audit = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.BAN))
+    service, _ = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.BAN))
     message = _trigger_message(member)
     blackwall_module.load_blackwall_listener(fake_bot)
 
@@ -196,52 +190,51 @@ async def test_ban_punishes_increments_and_audits(fake_bot: SongbirdBot, monkeyp
     ban.assert_awaited_once()
     assert ban.await_args is not None
     assert ban.await_args.kwargs["delete_message_seconds"] == 86400
-    service.increment_blackwall.assert_awaited_once_with(1)
-    audit.log.assert_awaited_once()
-    assert audit.log.await_args is not None
-    assert audit.log.await_args.kwargs["action"] is AuditLogAction.BLACKWALL_BAN
-    assert audit.log.await_args.kwargs["target_id"] == 9
-    assert audit.log.await_args.kwargs["guild_id"] == 1
-    assert audit.log.await_args.kwargs["channel_id"] == 2
-    assert audit.log.await_args.kwargs["metadata"] == {"punishment": "ban"}
+    service.record_punishment.assert_awaited_once_with(
+        target_id=9,
+        guild_id=1,
+        channel_id=2,
+        punishment=BlackwallPunishment.BAN,
+    )
     message.delete.assert_awaited_once()
 
 
 async def test_kick_punishes_member(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     kick = AsyncMock()
     member = _member(kick=kick)
-    service, audit = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.KICK))
+    service, _ = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.KICK))
     message = _trigger_message(member)
     blackwall_module.load_blackwall_listener(fake_bot)
 
     await _listener(fake_bot)(message)
 
     kick.assert_awaited_once()
-    service.increment_blackwall.assert_awaited_once_with(1)
-    audit.log.assert_awaited_once()
-    assert audit.log.await_args is not None
-    assert audit.log.await_args.kwargs["action"] is AuditLogAction.BLACKWALL_KICK
+    service.record_punishment.assert_awaited_once_with(
+        target_id=9,
+        guild_id=1,
+        channel_id=2,
+        punishment=BlackwallPunishment.KICK,
+    )
 
 
 async def test_kick_forbidden_does_not_count_as_punished(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     kick = AsyncMock(side_effect=_forbidden())
     member = _member(kick=kick)
-    service, audit = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.KICK))
+    service, _ = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.KICK))
     message = _trigger_message(member)
     blackwall_module.load_blackwall_listener(fake_bot)
 
     await _listener(fake_bot)(message)
 
     kick.assert_awaited_once()
-    service.increment_blackwall.assert_not_awaited()
-    audit.log.assert_not_awaited()
+    service.record_punishment.assert_not_awaited()
     message.delete.assert_awaited_once()
 
 
 async def test_warn_dms_once_then_respects_cooldown(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     send = AsyncMock()
     member = _member(send=send)
-    service, audit = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.WARN))
+    service, _ = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.WARN))
     message = _trigger_message(member)
     blackwall_module.load_blackwall_listener(fake_bot)
 
@@ -253,14 +246,14 @@ async def test_warn_dms_once_then_respects_cooldown(fake_bot: SongbirdBot, monke
     assert "Warning from Test Guild" in send.await_args.args[0]
     assert "unauthorised bots" in send.await_args.args[0]
     assert (1, 9) in blackwall_module._warn_cooldown
-    assert service.increment_blackwall.await_count == 2
-    assert audit.log.await_args is not None
-    assert audit.log.await_args.kwargs["action"] is AuditLogAction.BLACKWALL_WARN
+    service.record_punishment.assert_awaited_once()
+    assert service.record_punishment.await_args is not None
+    assert service.record_punishment.await_args.kwargs["punishment"] is BlackwallPunishment.WARN
 
 
 async def test_log_punishment_only_deletes_message(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     member = _member()
-    service, audit = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.LOG))
+    service, _ = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.LOG))
     message = _trigger_message(member)
     blackwall_module.load_blackwall_listener(fake_bot)
 
@@ -269,8 +262,12 @@ async def test_log_punishment_only_deletes_message(fake_bot: SongbirdBot, monkey
     member.ban.assert_not_awaited()
     member.kick.assert_not_awaited()
     member.send.assert_not_awaited()
-    service.increment_blackwall.assert_not_awaited()
-    audit.log.assert_not_awaited()
+    service.record_punishment.assert_awaited_once_with(
+        target_id=9,
+        guild_id=1,
+        channel_id=2,
+        punishment=BlackwallPunishment.LOG,
+    )
     message.delete.assert_awaited_once()
 
 
@@ -317,61 +314,80 @@ async def test_message_delete_http_error_is_suppressed(fake_bot: SongbirdBot, mo
     member.ban.assert_awaited_once()
 
 
-async def test_warn_forbidden_returns_false_but_sets_cooldown() -> None:
-    send = AsyncMock(side_effect=_forbidden())
-    author = _member(send=send)
+@pytest.mark.parametrize(
+    ("punishment", "error"),
+    [
+        (BlackwallPunishment.WARN, _forbidden()),
+        (BlackwallPunishment.WARN, _http_error()),
+        (BlackwallPunishment.KICK, _http_error()),
+        (BlackwallPunishment.BAN, _forbidden()),
+        (BlackwallPunishment.BAN, _http_error()),
+    ],
+)
+async def test_failed_punishment_returns_false(punishment: BlackwallPunishment, error: discord.HTTPException) -> None:
+    send = AsyncMock(side_effect=error)
+    author = _member(send=send, kick=AsyncMock(side_effect=error), ban=AsyncMock(side_effect=error))
     guild = make_guild(id=1)
     guild.name = "Test Guild"
 
-    assert await blackwall_module._apply_punishment(author, guild, BlackwallPunishment.WARN) is False
-    assert (1, 9) in blackwall_module._warn_cooldown
+    assert await blackwall_module._apply_punishment(author, guild, punishment) is False
 
-    # The failed DM is not retried on the next message.
-    assert await blackwall_module._apply_punishment(author, guild, BlackwallPunishment.WARN) is True
-    send.assert_awaited_once()
-
-
-async def test_warn_http_error_returns_false() -> None:
-    send = AsyncMock(side_effect=_http_error())
-    author = _member(send=send)
-    guild = make_guild(id=1)
-
-    assert await blackwall_module._apply_punishment(author, guild, BlackwallPunishment.WARN) is False
-    assert (guild.id, 9) in blackwall_module._warn_cooldown
+    if punishment is BlackwallPunishment.WARN:
+        # The failed DM is not retried on the next message.
+        assert await blackwall_module._apply_punishment(author, guild, punishment) is False
+        send.assert_awaited_once()
+    elif punishment is BlackwallPunishment.KICK:
+        author.kick.assert_awaited_once()
+    else:
+        author.ban.assert_awaited_once()
 
 
 async def test_audit_failure_still_deletes_the_message(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     member = _member()
-    service, audit = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.BAN))
-    audit.log.side_effect = RuntimeError("db down")
+    service, _ = _install(monkeypatch, fake_bot, _blackwall(punishment=BlackwallPunishment.BAN))
+    service.record_punishment.side_effect = RuntimeError("db down")
     message = _trigger_message(member)
     blackwall_module.load_blackwall_listener(fake_bot)
 
     await _listener(fake_bot)(message)
 
-    service.increment_blackwall.assert_awaited_once_with(1)
+    service.record_punishment.assert_awaited_once()
     message.delete.assert_awaited_once()
 
 
-async def test_kick_http_error_returns_false() -> None:
-    kick = AsyncMock(side_effect=_http_error())
-    author = _member(kick=kick)
-    guild = make_guild(id=1)
+async def test_deleted_channel_clears_blackwall_config(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    blackwall = _blackwall(channel_id=2, log_channel_id=5)
+    service = SimpleNamespace(find=AsyncMock(return_value=blackwall), update=AsyncMock(return_value=blackwall))
+    monkeypatch.setattr(fake_bot.services, "blackwall", service)
+    blackwall_module.load_blackwall_listener(fake_bot)
+    channel = make_channel(id=2)
+    channel.guild = make_guild(id=1)
 
-    assert await blackwall_module._apply_punishment(author, guild, BlackwallPunishment.KICK) is False
+    await _listener_named(fake_bot, "on_guild_channel_delete")(channel)
 
-
-async def test_ban_forbidden_returns_false() -> None:
-    ban = AsyncMock(side_effect=_forbidden())
-    author = _member(ban=ban)
-    guild = make_guild(id=1)
-
-    assert await blackwall_module._apply_punishment(author, guild, BlackwallPunishment.BAN) is False
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(channel_id=None))
 
 
-async def test_ban_http_error_returns_false() -> None:
-    ban = AsyncMock(side_effect=_http_error())
-    author = _member(ban=ban)
-    guild = make_guild(id=1)
+async def test_deleted_log_channel_clears_log_setting(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    blackwall = _blackwall(channel_id=2, log_channel_id=5)
+    service = SimpleNamespace(find=AsyncMock(return_value=blackwall), update=AsyncMock(return_value=blackwall))
+    monkeypatch.setattr(fake_bot.services, "blackwall", service)
+    blackwall_module.load_blackwall_listener(fake_bot)
+    channel = make_channel(id=5)
+    channel.guild = make_guild(id=1)
 
-    assert await blackwall_module._apply_punishment(author, guild, BlackwallPunishment.BAN) is False
+    await _listener_named(fake_bot, "on_guild_channel_delete")(channel)
+
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(log_channel_id=None))
+
+
+async def test_deleted_role_clears_blackwall_whitelist(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    blackwall = _blackwall(whitelisted_roles=[7, 8])
+    service = SimpleNamespace(find=AsyncMock(return_value=blackwall), update=AsyncMock(return_value=blackwall))
+    monkeypatch.setattr(fake_bot.services, "blackwall", service)
+    blackwall_module.load_blackwall_listener(fake_bot)
+    role = SimpleNamespace(id=7, guild=make_guild(id=1))
+
+    await _listener_named(fake_bot, "on_guild_role_delete")(role)
+
+    service.update.assert_awaited_once_with(1, UpdateBlackwall(whitelisted_roles=(8,)))

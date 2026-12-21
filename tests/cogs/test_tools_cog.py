@@ -18,9 +18,13 @@ from songbird.bot import SongbirdBot
 from songbird.cogs.tools import ToolsCog
 from songbird.commands.tools.currency import CurrencyHandler
 from songbird.models.currency import ConversionResult, Currency, CurrencyError
-from songbird.models.exception import GifError
+from songbird.models.exception import GifError, SearchError
+from songbird.models.image_translation import ImageTranslationError, ImageTranslationResult
+from songbird.models.translation import TranslationError
+from songbird.services.search import SearchResult
 from songbird.ui.modals.file import FileModal
 from songbird.ui.modals.translate import TranslateMessageModal, TranslateModal
+from songbird.ui.views.sources import SourceLinksView
 from songbird.ui.views.translate import TranslateView
 from tests.cogs._support import invoke
 from tests.support.discord import FakeCtx, make_message
@@ -72,6 +76,24 @@ class FakeTranslate:
         return self.result
 
 
+class FakeImageTranslate:
+    def __init__(self, result: ImageTranslationResult | None = None) -> None:
+        self.result = result or ImageTranslationResult(image=b"png-bytes", source_name="English", target_name="German")
+        self.error: Exception | None = None
+        self.calls: list[dict[str, Any]] = []
+
+    async def translate_image_with_meta(
+        self,
+        data: bytes,
+        target_lang: str,
+        source_lang: str | None = None,
+    ) -> ImageTranslationResult:
+        if self.error is not None:
+            raise self.error
+        self.calls.append({"data": data, "target_lang": target_lang, "source_lang": source_lang})
+        return self.result
+
+
 class FakeWolfram:
     def __init__(self, result: File | None) -> None:
         self.result = result
@@ -103,6 +125,7 @@ class FakeGif:
         self.error: Exception | None = None
         self.links: list[tuple[str, int, int, int]] = []
         self.files: list[tuple[bytes, int, int, int]] = []
+        self.images: list[tuple[bytes, int]] = []
 
     async def from_link(self, link: str, start: int, duration: int, max_bytes: int) -> bytes:
         if self.error is not None:
@@ -114,6 +137,12 @@ class FakeGif:
         if self.error is not None:
             raise self.error
         self.files.append((data, start, duration, max_bytes))
+        return b"GIF89a"
+
+    async def from_image(self, data: bytes, max_bytes: int) -> bytes:
+        if self.error is not None:
+            raise self.error
+        self.images.append((data, max_bytes))
         return b"GIF89a"
 
 
@@ -206,15 +235,127 @@ async def test_translate_failure_sends_error(
     assert ctx.last_embed.description == "Translation failed."
 
 
-async def test_translate_message_and_file_send_modals(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+async def test_translate_with_image_sends_the_translated_image(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    monkeypatch.setattr(cog, "translate_handler", handler)
     ctx = _fake(fake_ctx)
-    message = make_message()
+    attachment = _attachment()
 
-    await invoke(cog, "translate_message", fake_ctx, message=message)
-    await invoke(cog, "file", fake_ctx)
+    await invoke(cog, "translate", fake_ctx, image=attachment, to_lang="de", from_lang=None)
+
+    assert ctx.defer_calls == [{}]
+    assert handler.calls == [{"data": b"png", "target_lang": "de", "source_lang": None}]
+    method, kwargs = ctx.followup.calls[0]
+    assert method == "send"
+    assert kwargs["content"] == "**English > German**"
+    assert isinstance(kwargs["file"], File)
+    assert isinstance(kwargs["allowed_mentions"], discord.AllowedMentions)
+
+
+async def test_translate_with_image_reports_image_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    handler.error = ImageTranslationError("I could not find any text in that image.")
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "translate", fake_ctx, image=_attachment(), to_lang="de", from_lang=None)
+
+    assert ctx.defer_calls == [{}]
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "I could not find any text in that image."
+    assert ctx.followup.calls == []
+
+
+async def test_translate_rejects_text_and_an_image_together(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "translate", fake_ctx, text="hello", image=_attachment(), to_lang="de", from_lang=None)
+
+    assert handler.calls == []
+    assert ctx.defer_calls == []
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Give me either text or an uploaded image, not both."
+
+
+async def test_translate_rejects_a_non_image_attachment(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+
+    attachment = _attachment(content_type="text/plain", filename="notes.txt")
+    await invoke(cog, "translate", fake_ctx, image=attachment, to_lang="de", from_lang=None)
+
+    assert handler.calls == []
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "That attachment isn't an image."
+
+
+async def test_translate_with_image_is_rate_limited(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeImageTranslate()
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+    cast(Any, ctx.author).id = 42
+
+    await invoke(cog, "translate", fake_ctx, image=_attachment(), to_lang="de", from_lang=None)
+    second = FakeCtx()
+    cast(Any, second.author).id = 42
+
+    with pytest.raises(commands.CommandOnCooldown):
+        await invoke(cog, "translate", cast(Any, second), image=_attachment(), to_lang="de", from_lang=None)
+
+
+async def test_translate_message_opens_the_message_modal(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "translate_message", fake_ctx, message=make_message())
 
     assert isinstance(ctx.sent_modals[0], TranslateMessageModal)
-    assert isinstance(ctx.sent_modals[1], FileModal)
+
+
+async def test_file_opens_the_file_modal(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "file", fake_ctx)
+
+    assert isinstance(ctx.sent_modals[0], FileModal)
+
+
+async def test_translate_shows_the_translation_error_message(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeTranslate()
+    handler.error = TranslationError("Unsupported target language.")
+    monkeypatch.setattr(cog, "translate_handler", handler)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "translate", fake_ctx, text="hello", to_lang="xx", from_lang=None)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Unsupported target language."
 
 
 async def test_wolfram_rejects_empty_query(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
@@ -278,6 +419,24 @@ async def test_convert_sends_formatted_embed(
     assert embed.description.startswith("**10 USD = 9.1 EUR**")
 
 
+async def test_convert_reports_a_failed_send(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeCurrencyService(_conversion())
+    monkeypatch.setattr(cog, "currency_handler", CurrencyHandler(cast(Any, service)))
+    ctx = _fake(fake_ctx)
+    send = _capture_send(ctx)
+    response = cast(Any, SimpleNamespace(status=400, reason="Bad Request"))
+    send.side_effect = discord.HTTPException(response=response, message="too large")
+
+    await invoke(cog, "convert", fake_ctx, amount=1.0, from_="usd", to_="eur")
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "I couldn't send the conversion. Please try again."
+
+
 async def test_convert_rejects_zero_amount(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
     ctx = _fake(fake_ctx)
 
@@ -308,7 +467,7 @@ async def test_fix_sends_formatted_links(
     cog: ToolsCog,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
-    handler = FakeFix(["https://example.com/a"])
+    handler = FakeFix(["https://example.com/a", "https://example.com/b"])
     monkeypatch.setattr(cog.services, "link_fixer", handler)
 
     def extract(_url: str) -> SimpleNamespace:
@@ -320,8 +479,9 @@ async def test_fix_sends_formatted_links(
     await invoke(cog, "fix", fake_ctx, link="https://example.com/a")
 
     assert handler.links == ["https://example.com/a"]
+    assert send.await_count == 1
     assert send.await_args is not None
-    assert send.await_args.args[0] == "[example.com](https://example.com/a)"
+    assert send.await_args.args[0] == ("[example.com](https://example.com/a)\n[example.com](https://example.com/b)")
 
 
 async def test_fix_rejects_empty_link(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
@@ -348,6 +508,22 @@ async def test_fix_rejects_non_url(
     assert ctx.last_embed.description == "Please provide a valid http(s) link."
     assert handler.links == []
     assert ctx.defer_calls == []
+
+
+async def test_fix_reports_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    handler = FakeFix([])
+    handler.error = RuntimeError("boom")
+    monkeypatch.setattr(cog.services, "link_fixer", handler)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "fix", fake_ctx, link="https://example.com/a")
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Link fixing failed."
 
 
 async def test_ping_reports_latency(cog: ToolsCog, fake_bot: SongbirdBot, fake_ctx: discord.ApplicationContext) -> None:
@@ -382,11 +558,17 @@ async def test_currency_autocomplete_swallows_errors(
     assert await cog.currency_autocomplete(cast(AutocompleteContext, SimpleNamespace(value="usd"))) == []
 
 
-def _attachment() -> discord.Attachment:
+def _attachment(content_type: str = "image/png", filename: str = "image.png") -> discord.Attachment:
     # MagicMock(spec=...) passes isinstance checks, so the cog sees a real Attachment.
     return cast(
         discord.Attachment,
-        MagicMock(spec=discord.Attachment, read=AsyncMock(return_value=b"png"), size=3, content_type="image/png"),
+        MagicMock(
+            spec=discord.Attachment,
+            read=AsyncMock(return_value=b"png"),
+            size=3,
+            content_type=content_type,
+            filename=filename,
+        ),
     )
 
 
@@ -481,24 +663,25 @@ def _with_filesize_limit(ctx: FakeCtx, limit: int = 25 * 1024 * 1024) -> None:
     cast(Any, ctx.guild).filesize_limit = limit
 
 
-async def test_gif_requires_exactly_one_source(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"link": None, "video": None},
+        {"link": "https://x.com/user/status/1", "video": _video_attachment()},
+    ],
+    ids=["neither", "both"],
+)
+async def test_gif_requires_exactly_one_source(
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+    kwargs: dict[str, Any],
+) -> None:
     ctx = _fake(fake_ctx)
 
-    await invoke(cog, "gif", fake_ctx, link=None, video=None, start=0, duration=None)
-    assert ctx.last_embed is not None
-    assert ctx.last_embed.description == "Give me either a link or an uploaded video, not both."
+    await invoke(cog, "gif", fake_ctx, start=0, duration=None, **kwargs)
 
-    await invoke(
-        cog,
-        "gif",
-        fake_ctx,
-        link="https://x.com/user/status/1",
-        video=_video_attachment(),
-        start=0,
-        duration=None,
-    )
     assert ctx.last_embed is not None
-    assert ctx.last_embed.description == "Give me either a link or an uploaded video, not both."
+    assert ctx.last_embed.description == "Give me either a link or an uploaded file, not both."
     assert ctx.defer_calls == []
 
 
@@ -533,6 +716,25 @@ async def test_gif_sends_a_link_as_an_inline_gif(
     assert kwargs["allowed_mentions"].everyone is False
 
 
+async def test_gif_reports_a_failed_send(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeGif()
+    monkeypatch.setattr(cog.services, "gif", service)
+    ctx = _fake(fake_ctx)
+    _with_filesize_limit(ctx)
+    send = _capture_send(ctx)
+    response = cast(Any, SimpleNamespace(status=413, reason="Payload Too Large"))
+    send.side_effect = discord.HTTPException(response=response, message="too large")
+
+    await invoke(cog, "gif", fake_ctx, link="https://x.com/user/status/1", video=None, start=0, duration=None)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "I couldn't send the GIF. Please try again."
+
+
 async def test_gif_converts_an_uploaded_attachment(
     monkeypatch: pytest.MonkeyPatch,
     cog: ToolsCog,
@@ -549,8 +751,15 @@ async def test_gif_converts_an_uploaded_attachment(
     assert ctx.followup.calls[0][1]["file"].filename == "songbird.gif"
 
 
-async def test_gif_rejects_a_non_video_attachment(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+async def test_gif_converts_an_uploaded_image_to_a_one_frame_gif(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeGif()
+    monkeypatch.setattr(cog.services, "gif", service)
     ctx = _fake(fake_ctx)
+    _with_filesize_limit(ctx)
 
     await invoke(
         cog,
@@ -558,12 +767,30 @@ async def test_gif_rejects_a_non_video_attachment(cog: ToolsCog, fake_ctx: disco
         fake_ctx,
         link=None,
         video=_video_attachment(content_type="image/png", filename="screenshot.png"),
+        start=3,
+        duration=30,
+    )
+
+    assert service.images == [(b"video", cog.settings.gif.max_output_bytes)]
+    assert service.files == []
+    assert ctx.followup.calls[0][1]["file"].filename == "songbird.gif"
+
+
+async def test_gif_rejects_an_unsupported_attachment(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(
+        cog,
+        "gif",
+        fake_ctx,
+        link=None,
+        video=_video_attachment(content_type="application/pdf", filename="notes.pdf"),
         start=0,
         duration=None,
     )
 
     assert ctx.last_embed is not None
-    assert ctx.last_embed.description == "That attachment isn't a video."
+    assert ctx.last_embed.description == "That attachment isn't a video or an image."
     assert ctx.defer_calls == []
 
 
@@ -583,3 +810,157 @@ async def test_gif_reports_a_conversion_error(
     assert ctx.last_embed is not None
     assert ctx.last_embed.description == "That video is larger than the limit."
     assert ctx.followup.calls == []
+
+
+async def test_gif_rejects_an_oversized_upload(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+    video = _video_attachment(size=cog.settings.gif.max_source_bytes + 1)
+
+    await invoke(cog, "gif", fake_ctx, link=None, video=video, start=0, duration=None)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "That video is larger than the limit."
+    assert ctx.defer_calls == []
+
+
+async def test_gif_is_rate_limited(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    monkeypatch.setattr(cog.services, "gif", FakeGif())
+    first = _fake(fake_ctx)
+    cast(Any, first.author).id = 42
+    _with_filesize_limit(first)
+
+    await invoke(cog, "gif", fake_ctx, link="https://x.com/user/status/1", video=None, start=0, duration=None)
+
+    second = FakeCtx()
+    cast(Any, second.author).id = 42
+    with pytest.raises(commands.CommandOnCooldown):
+        await invoke(cog, "gif", cast(Any, second), link="https://x.com/user/status/1", video=None, start=0, duration=None)
+
+
+class FakeSearch:
+    def __init__(self, results: list[SearchResult] | None = None) -> None:
+        self.results = results or []
+        self.error: Exception | None = None
+        self.calls: list[tuple[str, str | None]] = []
+
+    async def search(self, query: str, *, site: str | None = None) -> list[SearchResult]:
+        if self.error is not None:
+            raise self.error
+        self.calls.append((query, site))
+        return self.results
+
+
+def _search_results() -> list[SearchResult]:
+    return [
+        SearchResult(title="Jaina Proudmoore", url="https://www.wowhead.com/jaina", description="A page about Jaina."),
+        SearchResult(title="Jaina - WoW", url="https://www.wowhead.com/npc=1", description="NPC entry."),
+        SearchResult(title="Jaina lore", url="https://warcraft.wiki.gg/jaina", description="Wiki page."),
+    ]
+
+
+async def test_search_shows_the_top_result_and_buttons_for_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeSearch(_search_results())
+    monkeypatch.setattr(cog.services, "search", service)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="wowhead jaina proudmoore", site=None)
+
+    assert ctx.defer_calls == [{}]
+    assert service.calls == [("wowhead jaina proudmoore", None)]
+    content = ctx.followup.calls[0][1]["content"]
+    assert content == "**Jaina Proudmoore**\nA page about Jaina.\n<https://www.wowhead.com/jaina>"
+    view = ctx.followup.calls[0][1]["view"]
+    assert isinstance(view, SourceLinksView)
+    assert len(view.children) == 2
+    assert ctx.followup.calls[0][1]["allowed_mentions"].everyone is False
+
+
+async def test_search_sends_one_result_without_a_view(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    monkeypatch.setattr(cog.services, "search", FakeSearch(_search_results()[:1]))
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    assert "view" not in ctx.followup.calls[0][1]
+
+
+async def test_search_reports_no_results(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    monkeypatch.setattr(cog.services, "search", FakeSearch())
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "No results for that query."
+
+
+async def test_search_reports_no_results_on_the_requested_site(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    monkeypatch.setattr(cog.services, "search", FakeSearch())
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site="https://www.wowhead.com")
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "No results on wowhead.com."
+
+
+async def test_search_reports_an_unavailable_service(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    service = FakeSearch()
+    service.error = SearchError("Brave returned 429")
+    monkeypatch.setattr(cog.services, "search", service)
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Search is unavailable right now."
+
+
+async def test_search_rejects_an_empty_query(cog: ToolsCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="   ", site=None)
+
+    assert ctx.defer_calls == []
+    assert ctx.last_embed is not None
+    assert ctx.last_embed.description == "Please provide something to search for."
+
+
+async def test_search_is_on_cooldown_per_user(
+    monkeypatch: pytest.MonkeyPatch,
+    cog: ToolsCog,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    monkeypatch.setattr(cog.services, "search", FakeSearch(_search_results()))
+    ctx = _fake(fake_ctx)
+
+    await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    with pytest.raises(commands.CommandOnCooldown):
+        await invoke(cog, "search", fake_ctx, query="jaina", site=None)
+
+    assert len(ctx.defer_calls) == 1

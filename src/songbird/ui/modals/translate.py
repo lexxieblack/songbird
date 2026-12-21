@@ -4,6 +4,7 @@ from discord import AllowedMentions, Attachment, HTTPException, InputTextStyle, 
 from discord.ui import DesignerModal, InputText, Label
 
 from songbird.models.image_translation import ImageTranslationError, ImageTranslationResult
+from songbird.models.translation import TranslationError
 from songbird.ui.views.translate import TranslateView, image_translation_reply
 from songbird.utils.logging import get_logger
 
@@ -39,7 +40,11 @@ class TranslateModal(DesignerModal):
         source_language = (self.source_language.value or "").strip() or "auto"
         target_language = (self.target_language.value or "").strip() or "english"
         text = (self.text.value or "").strip()
-        source_name, target_name, translated_text = await self.translate_callback(text, target_language, source_language)
+        try:
+            source_name, target_name, translated_text = await self.translate_callback(text, target_language, source_language)
+        except TranslationError as e:
+            await interaction.followup.send(str(e), ephemeral=True, allowed_mentions=AllowedMentions.none())
+            return
 
         view = TranslateView(source_name, target_name, translated_text)
         await interaction.followup.send(view=view, allowed_mentions=AllowedMentions.none())
@@ -92,7 +97,11 @@ class TranslateMessageModal(DesignerModal):
             return
 
         await interaction.response.defer()
-        source_name, target_name, translated_text = await self.translate_callback(self.text, target_language)
+        try:
+            source_name, target_name, translated_text = await self.translate_callback(self.text, target_language)
+        except TranslationError as e:
+            await interaction.followup.send(str(e), ephemeral=True, allowed_mentions=AllowedMentions.none())
+            return
 
         view = TranslateView(source_name, target_name, translated_text)
         await interaction.followup.send(view=view, allowed_mentions=AllowedMentions.none())

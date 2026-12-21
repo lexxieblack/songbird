@@ -1,8 +1,8 @@
 from discord import Bot, InputTextStyle, Interaction
 from discord.ui import DesignerModal, InputText, Label
 
-from songbird.models.feedback.exceptions import NotForumChannel, ThreadNotFoundError
-from songbird.services.container import ServiceContainer, create_feedback_service, get_session
+from songbird.db.models.feedback.exceptions import FeedbackChannelNotFoundError, NotForumChannel
+from songbird.services.container import ServiceContainer
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -32,14 +32,16 @@ class FeedbackModal(DesignerModal):
         # Acknowledge within the 3s window; thread creation and the DB can be slow.
         await interaction.response.defer(ephemeral=True)
 
-        # The modal outlives the command's request scope, so it needs its own session.
-        async with get_session(self.services) as session:
-            feedback_service = create_feedback_service(session, self.services, self.bot)
-            try:
-                delivered = await feedback_service.send_feedback(interaction.user.id, interaction.user.name, text)
-            except (NotForumChannel, ThreadNotFoundError):
-                await interaction.followup.send("Error: feedback channel not set up properly", ephemeral=True)
-                return
+        try:
+            delivered = await self.services.feedback.send(
+                self.bot,
+                user_id=interaction.user.id,
+                user_name=interaction.user.name,
+                message=text,
+            )
+        except (NotForumChannel, FeedbackChannelNotFoundError):
+            await interaction.followup.send("Error: feedback channel not set up properly", ephemeral=True)
+            return
 
         if delivered:
             await interaction.followup.send("Feedback sent successfully!", ephemeral=True)

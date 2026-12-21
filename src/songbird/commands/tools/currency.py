@@ -61,4 +61,6 @@ def _format_amount(value: Decimal) -> str:
 
 
 def _format_rate(value: Decimal) -> str:
-    return f"{value:,.4f}".rstrip("0").rstrip(".")
+    # A rate below 0.0001 would round to "0" with the normal four decimals.
+    decimals = 8 if value != 0 and abs(value) < Decimal("0.0001") else 4
+    return f"{value:,.{decimals}f}".rstrip("0").rstrip(".")

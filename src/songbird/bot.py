@@ -5,6 +5,7 @@ import structlog
 from discord.ext import commands
 
 from songbird.services.container import ServiceContainer, close_container
+from songbird.ui.games import RENDERERS, validate_renderers
 
 if TYPE_CHECKING:
     from songbird.config import Settings
@@ -46,6 +47,8 @@ class SongbirdBot(discord.Bot):
         intents.typing = True
         intents.message_content = True
         intents.guilds = True
+        intents.moderation = True
+        intents.voice_states = True
 
         # Initialise parent class with intents
         debug_guilds = [settings.bot.debug_guild_id] if settings.bot.debug_guild_id else None
@@ -53,17 +56,26 @@ class SongbirdBot(discord.Bot):
             intents=intents,
             owner_id=settings.bot.owner_id,
             debug_guilds=debug_guilds,
-            default_command_integration_types=[discord.IntegrationType.user_install],
+            default_command_integration_types={
+                discord.IntegrationType.guild_install,
+                discord.IntegrationType.user_install,
+            },
         )  # type: ignore[no-untyped-call]
 
         # Store settings and services
         self.settings = settings
         self.services = services
+        validate_renderers(services.game.kinds(), RENDERERS)
 
         # Initialise logger
         self.logger = logger.bind(component="bot")
 
         self.logger.info("Bot initialized", owner_id=settings.bot.owner_id)
+
+    async def apply_presence(self, status: str, activity: str | None) -> None:
+        custom_activity = discord.CustomActivity(name=activity) if activity is not None else None
+        await self.change_presence(status=discord.Status[status], activity=custom_activity)
+        self.logger.debug("Bot presence set", status=status, activity=activity)
 
     async def on_ready(self) -> None:
         bot_name = self.user.name if self.user else "Unknown"
@@ -71,12 +83,20 @@ class SongbirdBot(discord.Bot):
 
         self.app_info = await self.application_info()
 
-        custom_activity = discord.CustomActivity(name=self.settings.bot.activity)
-        await self.change_presence(status=discord.Status[self.settings.bot.status], activity=custom_activity)
-        self.logger.debug("Bot presence set", activity=custom_activity)
+        try:
+            stored = await self.services.bot_settings.ensure(self.settings.bot.status, self.settings.bot.activity)
+        except Exception:
+            self.logger.exception("Bot settings load failed, using config defaults")
+            stored = None
 
-        # Startup guild ban sweep
-        banned_ids = await self.services.management.get_banned_guild_ids()
+        await self.apply_presence(
+            stored.status.value if stored else self.settings.bot.status,
+            stored.activity if stored else self.settings.bot.activity,
+        )
+
+        # Reconcile the guild registry, then leave banned guilds.
+        await self.services.guilds.sync({guild.id for guild in self.guilds})
+        banned_ids = await self.services.management.banned_guild_ids()
         for guild in self.guilds:
             if guild.id in banned_ids:
                 self.logger.info("Leaving banned guild on startup", guild_id=guild.id, guild_name=guild.name)

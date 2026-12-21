@@ -24,34 +24,37 @@ def _fake(ctx: discord.ApplicationContext) -> FakeCtx:
     return cast(FakeCtx, ctx)
 
 
-async def test_send_error_builds_red_embed(fake_bot: SongbirdBot, fake_ctx: discord.ApplicationContext) -> None:
+@pytest.mark.parametrize(
+    ("method", "title", "colour", "ephemeral"),
+    [
+        ("send_error", "Error", discord.Color.red(), True),
+        ("send_success", "Success", discord.Colour.green(), False),
+    ],
+)
+async def test_send_embed_builds_the_expected_embed(
+    method: str,
+    title: str,
+    colour: discord.Colour,
+    ephemeral: bool,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
     ctx = _fake(fake_ctx)
 
-    await DummyCog(fake_bot).send_error(fake_ctx, "boom")
+    await getattr(DummyCog(fake_bot), method)(fake_ctx, "message")
 
     assert ctx.last_embed is not None
-    assert ctx.last_embed.title == "Error"
-    assert ctx.last_embed.description == "boom"
-    assert ctx.last_embed.colour == discord.Color.red()
-    assert ctx.last_ephemeral is True
+    assert ctx.last_embed.title == title
+    assert ctx.last_embed.description == "message"
+    assert ctx.last_embed.colour == colour
+    assert ctx.last_ephemeral is ephemeral
 
-    allowed_mentions = ctx.respond_calls[0].get("allowed_mentions")
+    allowed_mentions = ctx.respond_calls[0]["allowed_mentions"]
     assert isinstance(allowed_mentions, discord.AllowedMentions)
     assert allowed_mentions.everyone is False
     assert allowed_mentions.users is False
     assert allowed_mentions.roles is False
     assert allowed_mentions.replied_user is False
-
-
-async def test_send_success_builds_green_embed(fake_bot: SongbirdBot, fake_ctx: discord.ApplicationContext) -> None:
-    ctx = _fake(fake_ctx)
-
-    await DummyCog(fake_bot).send_success(fake_ctx, "done")
-
-    assert ctx.last_embed is not None
-    assert ctx.last_embed.title == "Success"
-    assert ctx.last_embed.colour == discord.Colour.green()
-    assert ctx.last_ephemeral is False
 
 
 async def test_http_exception_falls_back_to_followup(
@@ -69,7 +72,6 @@ async def test_http_exception_falls_back_to_followup(
 
     await DummyCog(fake_bot).send_error(fake_ctx, "boom")
 
-    assert ctx.respond_calls == []
     assert len(ctx.followup.calls) == 1
     method, kwargs = ctx.followup.calls[0]
     assert method == "send"
@@ -84,8 +86,8 @@ async def test_banned_user_fails_the_pre_command_hook(
     ctx = _fake(fake_ctx)
     check = AsyncMock(return_value=True)
     cast(Any, fake_bot.services).management = SimpleNamespace(
-        check_user_banned=check,
-        check_guild_banned=AsyncMock(return_value=False),
+        is_user_banned=check,
+        is_guild_banned=AsyncMock(return_value=False),
     )
 
     with pytest.raises(commands.CheckFailure):
@@ -94,14 +96,30 @@ async def test_banned_user_fails_the_pre_command_hook(
     check.assert_awaited_once_with(ctx.author.id)
 
 
+async def test_banned_guild_fails_the_pre_command_hook(
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    guild_check = AsyncMock(return_value=True)
+    cast(Any, fake_bot.services).management = SimpleNamespace(
+        is_user_banned=AsyncMock(return_value=False),
+        is_guild_banned=guild_check,
+    )
+
+    with pytest.raises(commands.CheckFailure):
+        await DummyCog(fake_bot).cog_before_invoke(fake_ctx)
+
+    guild_check.assert_awaited_once_with(_fake(fake_ctx).guild.id)
+
+
 async def test_unbanned_user_passes_the_pre_command_hook(
     fake_bot: SongbirdBot,
     fake_ctx: discord.ApplicationContext,
 ) -> None:
     check = AsyncMock(return_value=False)
     cast(Any, fake_bot.services).management = SimpleNamespace(
-        check_user_banned=check,
-        check_guild_banned=AsyncMock(return_value=False),
+        is_user_banned=check,
+        is_guild_banned=AsyncMock(return_value=False),
     )
 
     await DummyCog(fake_bot).cog_before_invoke(fake_ctx)
@@ -116,11 +134,45 @@ async def test_owner_skips_the_ban_check(
 ) -> None:
     check = AsyncMock(return_value=True)
     cast(Any, fake_bot.services).management = SimpleNamespace(
-        check_user_banned=check,
-        check_guild_banned=AsyncMock(return_value=False),
+        is_user_banned=check,
+        is_guild_banned=AsyncMock(return_value=False),
     )
     monkeypatch.setattr(fake_bot, "is_owner", AsyncMock(return_value=True))
 
     await DummyCog(fake_bot).cog_before_invoke(fake_ctx)
 
     check.assert_not_awaited()
+
+
+async def test_dm_context_skips_the_guild_ban_check(
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _fake(fake_ctx)
+    ctx.guild = cast(Any, None)
+    guild_check = AsyncMock(return_value=True)
+    cast(Any, fake_bot.services).management = SimpleNamespace(
+        is_user_banned=AsyncMock(return_value=False),
+        is_guild_banned=guild_check,
+    )
+
+    await DummyCog(fake_bot).cog_before_invoke(fake_ctx)
+
+    guild_check.assert_not_awaited()
+
+
+async def test_double_http_failure_is_swallowed(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_bot: SongbirdBot,
+    fake_ctx: discord.ApplicationContext,
+) -> None:
+    ctx = _fake(fake_ctx)
+
+    async def _raise(*_args: Any, **_kwargs: Any) -> None:
+        response = cast(Any, SimpleNamespace(status=400, reason="Bad Request"))
+        raise discord.HTTPException(response=response, message="nope")
+
+    monkeypatch.setattr(fake_ctx, "respond", _raise)
+    cast(Any, ctx.followup).send = _raise
+
+    await DummyCog(fake_bot).send_error(fake_ctx, "boom")

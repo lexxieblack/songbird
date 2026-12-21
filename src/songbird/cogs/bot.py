@@ -3,9 +3,12 @@ from typing import TYPE_CHECKING
 import discord
 from discord.commands import AutocompleteContext
 
-from songbird.cogs.base import BaseCog
+from songbird import __version__
+from songbird.changelog import load_changelog
+from songbird.cogs.base import BOTH_APPS, BaseCog
 from songbird.ui.modals.feedback import FeedbackModal
 from songbird.ui.views.about import AboutView
+from songbird.ui.views.changelog import ChangelogView
 from songbird.ui.views.help import HelpView, build_docs, group_by_category, resolve
 from songbird.ui.views.support import SupportView
 
@@ -16,8 +19,11 @@ if TYPE_CHECKING:
 class BotCog(BaseCog):
     def __init__(self, bot: "SongbirdBot") -> None:
         super().__init__(bot)
+        self.changelog_entries = load_changelog()
+        if all(entry.version != __version__ for entry in self.changelog_entries):
+            self.logger.warning("Current version missing from changelog", version=__version__)
 
-        self.logger.debug("Tool handlers initialized")
+        self.logger.debug("Bot cog initialized")
 
     async def help_autocomplete(self, ctx: AutocompleteContext) -> list[discord.OptionChoice]:
         typed = str(ctx.value or "").lower()
@@ -29,7 +35,7 @@ class BotCog(BaseCog):
         choices += [discord.OptionChoice(name=doc.label, value=doc.name) for doc in docs]
         return [choice for choice in choices if typed in choice.name.lower()][:25]
 
-    @discord.slash_command(name="help", description="Browse all bot commands")
+    @discord.slash_command(name="help", description="Browse all bot commands", **BOTH_APPS)
     async def help(
         self,
         ctx: discord.ApplicationContext,
@@ -50,16 +56,21 @@ class BotCog(BaseCog):
             return
         await ctx.respond(view=view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
-    @discord.slash_command(name="about", description="Get information about the bot")
+    @discord.slash_command(name="changelog", description="See what changed in each release", **BOTH_APPS)
+    async def changelog(self, ctx: discord.ApplicationContext) -> None:
+        view = ChangelogView(self.changelog_entries, author_id=ctx.author.id)
+        await ctx.respond(view=view, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @discord.slash_command(name="about", description="Get information about the bot", **BOTH_APPS)
     async def about(self, ctx: discord.ApplicationContext) -> None:
         main_view = AboutView(self.bot)
         await ctx.respond(view=main_view, allowed_mentions=discord.AllowedMentions.none())
 
-    @discord.slash_command(name="support", description="Support Songbird with a tip")
+    @discord.slash_command(name="support", description="Support Songbird with a tip", **BOTH_APPS)
     async def support(self, ctx: discord.ApplicationContext) -> None:
         await ctx.respond(view=SupportView(self.bot), allowed_mentions=discord.AllowedMentions.none())
 
-    @discord.slash_command(name="feedback", description="Send feedback to the bot owner")
+    @discord.slash_command(name="feedback", description="Send feedback to the bot owner", **BOTH_APPS)
     async def feedback(self, ctx: discord.ApplicationContext) -> None:
         if self.settings.bot.feedback_channel_id is None:
             await ctx.respond("Feedback is disabled.", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
