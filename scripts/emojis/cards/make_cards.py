@@ -4,9 +4,9 @@ Faces are suitless: one giant rank on a charcoal card. Backs come in three
 motifs so one can be picked by eye. Everything is drawn at 4x and downsampled,
 because 128px leaves little room for antialiasing.
 
-    uv run scripts/make_cards.py
-    uv run scripts/make_cards.py --only A,K,back --no-sheet
-    uv run scripts/make_cards.py --texture paper.png --font theme.ttf
+    uv run scripts/emojis/cards/make_cards.py
+    uv run scripts/emojis/cards/make_cards.py --only A,K,back --no-sheet
+    uv run scripts/emojis/cards/make_cards.py --texture paper.png --font theme.ttf
 
 GIF transparency is one bit, so there is no soft drop shadow: the card carries
 depth with a slight scale-up during the flip instead.
@@ -50,8 +50,11 @@ FLIP_MS = 250
 HOLD_MS = 340
 EMOJI_LIMIT = 256 * 1024
 
+HERE = Path(__file__).resolve().parent
+DEFAULT_OUT = str(HERE / "output")
+
 FONTS = (
-    ("scripts/assets/fonts/Anta-Regular.ttf", 0),
+    (str(HERE.parent / "assets/fonts/Anta-Regular.ttf"), 0),
     ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
     ("/System/Library/Fonts/Helvetica.ttc", 1),
     ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
@@ -423,7 +426,7 @@ def _build(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", default="scripts/assets/cards", help="output directory")
+    parser.add_argument("--out", default=DEFAULT_OUT, help="output directory")
     parser.add_argument("--only", default="", help="comma list of ranks plus 'back', e.g. A,K,back")
     parser.add_argument("--font", default="", help="bold TTF/TTC to draw the ranks")
     parser.add_argument("--texture", default="", help="optional paper texture blended over the card body")
