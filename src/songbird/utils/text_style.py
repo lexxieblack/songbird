@@ -276,7 +276,8 @@ def _drop_specks(mask: npt.NDArray[np.bool_]) -> npt.NDArray[np.bool_]:
     areas = stats[:, cv2.CC_STAT_AREA]
     keep = areas >= 2
     keep[0] = False
-    return np.asarray(keep[labels], dtype=bool)
+    index = np.asarray(labels, dtype=np.intp)
+    return np.asarray(keep[index], dtype=np.bool_)
 
 
 def _as_color(values: npt.NDArray[np.floating]) -> Color:
