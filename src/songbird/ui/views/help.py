@@ -46,6 +46,7 @@ _EMOJI: dict[str, str] = {
     "summary": "📝",
     "translate": "🌍",
     "wolfram": "🐺",
+    "search": "🔍",
     "about": "📋",
     "changelog": "📜",
     "support": "💖",
@@ -77,6 +78,7 @@ _NOTES: dict[str, str] = {
         "so whitelist roles that need legitimate access."
     ),
     "summary": "Paste long text or a URL and get a short version back.",
+    "search": "Finds web pages with Brave Search; no AI model in the path.",
     "user-settings": (
         "Your memory, chat visibility, web search, and data controls. Requires a personal install; "
         "it works in servers too, with replies forced private where the server restricts external apps."
@@ -96,6 +98,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "quickchat": ["/quickchat question:What is the capital of Norway?"],
     "convert": ["/convert amount:100 from:USD to:EUR"],
     "translate": ["/translate text:Good morning to_lang:ja"],
+    "search": ["/search query:wowhead jaina proudmoore"],
     "fix": ["/fix link:https://x.com/Songbird/status/123"],
     "wolfram": ["/wolfram query:integrate x^2 dx"],
 }

@@ -4,6 +4,7 @@ from datetime import date
 
 import pytest
 
+from songbird import __version__
 from songbird.changelog import (
     ChangelogEntry,
     ChangelogParseError,
@@ -43,11 +44,11 @@ def test_parse_changelog_rejects_malformed_input(text: str, message: str) -> Non
         parse_changelog(text)
 
 
-def test_packaged_changelog_starts_with_the_4_0_rewrite() -> None:
+def test_packaged_changelog_starts_with_the_current_version() -> None:
     entries = load_changelog()
 
-    assert entries[0].version == "4.0.0"
-    assert entries[0].released == date(2026, 12, 18)
+    assert entries[0].version == __version__
+    assert entries[0].released == date(2026, 12, 21)
     assert entries[0].body
 
 

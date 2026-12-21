@@ -1,4 +1,4 @@
-## 4.0.0 — 2026-12-18
+## 4.0.0 — 2026-12-21
 
 Songbird's 4.0 rewrite brings one shared conversation, personal controls, and a full games hub together.
 
@@ -16,6 +16,7 @@ Songbird's 4.0 rewrite brings one shared conversation, personal controls, and a 
 - **`/search`** finds web pages with titles, snippets, and follow-up links without an AI model in the path.
 - **Link fixing.** Social media links are rewritten for proper embeds, tracking parameters are stripped, and a Restore button puts the original embed back.
 - **`/help`** is now an interactive browser for every command, its options, and examples.
+- **`/changelog`** shows what changed in each release.
 
 ### Personal and server settings
 - **`/user-settings`** brings together chat visibility, search, memory, conversation reset, last-message deletion, JSON export, and full data erasure in one personal panel.
