@@ -84,14 +84,7 @@
     <main id="content" class="main">
       <div class="container">
         <div class="page-content">
-          <div class="page-skeleton" aria-hidden="true">
-            <div class="sk sk-title"></div>
-            <div class="sk sk-band"></div>
-            <div class="sk-grid">
-              <div class="sk sk-panel"></div>
-              <div class="sk sk-panel"></div>
-            </div>
-          </div>
+          <div class="page-skeleton" aria-hidden="true"></div>
           {% block content %}{% endblock %}
         </div>
 
@@ -108,6 +101,38 @@
       </div>
     </main>
   </div>
+
+  <template id="skeleton-overview">
+    <div class="sk-head"><div class="sk sk-emblem"></div><div class="sk-lines"><div class="sk sk-title"></div><div class="sk sk-sub"></div></div><div class="sk sk-seg"></div></div>
+    <div class="sk sk-strip"></div>
+    <div class="sk sk-band"></div>
+    <div class="sk-grid"><div class="sk sk-panel"></div><div class="sk sk-panel"></div></div>
+    <div class="sk-grid"><div class="sk sk-panel sk-short"></div><div class="sk sk-panel sk-short"></div></div>
+    <div class="sk sk-block"></div>
+  </template>
+  <template id="skeleton-me">
+    <div class="sk-head"><div class="sk-lines"><div class="sk sk-title"></div><div class="sk sk-sub"></div></div></div>
+    <div class="sk sk-dossier"></div>
+    <div class="sk-grid"><div class="sk sk-panel sk-short"></div><div class="sk sk-panel sk-short"></div></div>
+    <div class="sk sk-block"></div>
+  </template>
+  <template id="skeleton-settings">
+    <div class="sk-head"><div class="sk-lines"><div class="sk sk-title"></div><div class="sk sk-sub"></div></div></div>
+    <div class="sk-tabs"><div class="sk sk-tab"></div><div class="sk sk-tab"></div><div class="sk sk-tab"></div></div>
+    <div class="sk sk-panel sk-form"></div>
+  </template>
+  <template id="skeleton-guild-list">
+    <div class="sk-head"><div class="sk-lines"><div class="sk sk-title"></div><div class="sk sk-sub"></div></div></div>
+    <div class="sk sk-block"></div>
+  </template>
+  <template id="skeleton-form">
+    <div class="sk-head"><div class="sk-lines"><div class="sk sk-title"></div></div></div>
+    <div class="sk sk-panel sk-form"></div>
+  </template>
+  <template id="skeleton-default">
+    <div class="sk-head"><div class="sk-lines"><div class="sk sk-title"></div><div class="sk sk-sub"></div></div></div>
+    <div class="sk sk-block"></div>
+  </template>
   {% block scripts %}{% endblock %}
 </body>
 </html>

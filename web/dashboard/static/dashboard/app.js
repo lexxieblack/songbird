@@ -340,6 +340,32 @@
     initCharts();
   }
 
+  function skeletonForPath(rawPath) {
+    let path = String(rawPath || "").split("?")[0].split("#")[0];
+    try {
+      path = new URL(path, window.location.origin).pathname;
+    } catch (error) {
+      // Keep the raw path.
+    }
+    if (/^\/guilds\/\d+\/settings\/?$/.test(path)) return "skeleton-settings";
+    if (/^\/guilds\/\d+\/?$/.test(path)) return "skeleton-overview";
+    if (/^\/guilds\/?$/.test(path)) return "skeleton-guild-list";
+    if (/^\/me\/memory\//.test(path)) return "skeleton-form";
+    if (/^\/me\/?$/.test(path)) return "skeleton-me";
+    return "skeleton-default";
+  }
+
+  function prepareSkeleton(detail) {
+    const el = detail && detail.elt;
+    let path = detail && detail.requestConfig && detail.requestConfig.path;
+    if (!path && el && el.getAttribute) {
+      path = el.getAttribute("href") || el.getAttribute("action") || "";
+    }
+    const template = document.getElementById(skeletonForPath(path));
+    const skeleton = document.querySelector(".page-skeleton");
+    if (template && skeleton) skeleton.innerHTML = template.innerHTML;
+  }
+
   function setLoading(active) {
     const body = document.body;
     if (active) {
@@ -357,7 +383,8 @@
     }
   }
 
-  document.addEventListener("htmx:beforeRequest", function () {
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    prepareSkeleton(event.detail);
     setLoading(true);
   });
   document.addEventListener("htmx:afterRequest", function () {
