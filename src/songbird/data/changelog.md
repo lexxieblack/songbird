@@ -1,3 +1,8 @@
+## 4.0.1 — 2026-12-25
+
+### Fixed
+- Passive guild chat now requires an actual mention, so replies to Songbird without one no longer trigger a response.
+
 ## 4.0.0 — 2026-12-21
 
 Songbird's 4.0 rewrite brings one shared conversation, personal controls, and a full games hub together.
