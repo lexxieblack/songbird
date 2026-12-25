@@ -25,3 +25,5 @@ skills-lock.json
 .coverage
 coverage.xml
 htmlcov/
+
+scripts/emojis/**/output/
