@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 
 INVITE_LINK = "https://discord.com/oauth2/authorize?client_id="
 
-# ponytail: Discord caps a select at 25 values. A guild needing more would need paged selects.
 MAX_SELECT_VALUES = 25
 
 

@@ -87,14 +87,6 @@ class DailyStatus(BaseModel):
     bonus: int = 0
 
 
-class DailyLeaderboardSeed(BaseModel):
-    user_id: int
-    last_solved: date
-    last_streak: int
-    total_solved: int
-    last_finished_at: datetime | None
-
-
 class DailyLeaderboardRow(BaseModel):
     user_id: int
     current_streak: int

@@ -188,6 +188,39 @@ async def test_leaderboard_ranks_current_streaks_and_filters_users(db: Database)
     assert [row.user_id for row in filtered] == [2, 3]
 
 
+async def test_leaderboard_breaks_ties_and_pages_in_sql(db: Database) -> None:
+    harness = make_harness(db)
+    today = harness.daily.today()
+    yesterday = today - timedelta(days=1)
+    now = datetime.now(UTC)
+
+    async with db.session() as repos:
+        for user_id in (1, 2, 3, 4):
+            await repos.users.ensure(user_id)
+
+        await repos.daily_plays.lock(4, today)
+        await repos.daily_plays.update(4, today, guesses=["CRANE"], solved=True, finished_at=now, streak_after=5)
+
+        await repos.daily_plays.lock(1, today)
+        await repos.daily_plays.update(1, today, guesses=["CRANE"], solved=True, finished_at=now, streak_after=3)
+
+        await repos.daily_plays.lock(2, today)
+        await repos.daily_plays.update(
+            2, today, guesses=["CRANE"], solved=True, finished_at=now - timedelta(minutes=1), streak_after=3
+        )
+
+        await repos.daily_plays.lock(3, yesterday)
+        await repos.daily_plays.update(
+            3, yesterday, guesses=["CRANE"], solved=True, finished_at=now - timedelta(days=1), streak_after=3
+        )
+
+    first_page = await harness.daily.leaderboard(limit=2, offset=0)
+    second_page = await harness.daily.leaderboard(limit=2, offset=2)
+
+    assert [row.user_id for row in first_page] == [4, 2]
+    assert [row.user_id for row in second_page] == [1, 3]
+
+
 async def test_double_submit_settles_and_pays_once(db: Database) -> None:
     harness = make_harness(db)
     today = harness.daily.today()

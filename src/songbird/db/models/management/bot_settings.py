@@ -25,8 +25,6 @@ class BotStatus(StrEnum):
     INVISIBLE = "invisible"
 
 
-# shortcut: custom status only; other activity types need an activity_type column
-# and a stream URL for streaming, so they are a later additive migration.
 # updated_at is set by the bot_settings_set_updated_at trigger in the migration.
 bot_settings_table = Table(
     "bot_settings",

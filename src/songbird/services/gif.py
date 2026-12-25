@@ -52,7 +52,6 @@ class GifService:
         self.logger = logger or get_logger(__name__)
         self.ffmpeg_path = _bundled_ffmpeg()
         # One job at a time: GIF encoding pegs a core, and the Pi has four.
-        # shortcut: serial conversions; widen to a small pool if throughput matters.
         self._semaphore = asyncio.Semaphore(1)
 
     async def from_link(self, url: str, start: int, duration: int, max_bytes: int) -> bytes:
@@ -99,8 +98,6 @@ class GifService:
         """Runs in a worker thread: yt-dlp is synchronous."""
 
         def section(_info: dict[str, Any], _ydl: Any) -> list[dict[str, Any]]:
-            # shortcut: cuts land on keyframes, so `start` can be a second or two early.
-            # Re-encode the cut (force_keyframes_at_cuts) if frame-exact starts matter.
             return [{"start_time": start, "end_time": start + duration}]
 
         def limit(status: dict[str, Any]) -> None:
@@ -159,7 +156,6 @@ class GifService:
 
     def _ladder(self) -> list[tuple[int, int]]:
         side, fps = self.settings.max_side, self.settings.fps
-        # shortcut: three fixed rungs, floor at side // 2; add rungs below that if noisy footage still overshoots.
         return [
             (side, fps),
             (int(side * 0.75), max(8, int(fps * 0.8))),

@@ -42,8 +42,6 @@ class MemoryService:
 
         async with self.db.session() as repos:
             await repos.users.ensure(user_id)
-            # ponytail: count+insert is not atomic; a rare concurrent pair can briefly reach 26.
-            # A DB trigger would enforce the cap if that ever matters.
             if await repos.user_memory.count(user_id) >= MEMORY_LIMIT:
                 raise MemoryLimitError()
             return await repos.user_memory.create(CreateUserMemory(user_id=user_id, content=content, source=source))

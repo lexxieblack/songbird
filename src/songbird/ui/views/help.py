@@ -282,7 +282,6 @@ class CategoryMenuView(DesignerView):
         self, groups: list[CategoryGroup], group: CategoryGroup, back_view: BaseView, author_id: int | None = None
     ) -> None:
         super().__init__()
-        # shortcut: one page per category; paginate if a category passes ~10 rows (Discord caps 40 components).
         components: list[Any] = [
             Section(
                 TextDisplay(_command_row(doc)),
