@@ -71,8 +71,7 @@ async def _is_message_relevant(
         return False
 
     mentioned = bot.user in message.mentions
-    is_reply_to_bot = isinstance(reference, Message) and reference.author.id == bot.user.id
-    if not mentioned and not is_reply_to_bot:
+    if not mentioned:
         return False
 
     if await bot.services.management.is_guild_banned(message.guild.id):
@@ -82,7 +81,9 @@ async def _is_message_relevant(
         return False
 
     settings = await bot.services.server_settings.get(message.guild.id)
-    if mentioned and settings.ai.mention_enabled:
+    inline_mention = f"<@{bot.user.id}>" in message.content or f"<@!{bot.user.id}>" in message.content
+    is_reply_to_bot = isinstance(reference, Message) and reference.author.id == bot.user.id
+    if inline_mention and settings.ai.mention_enabled:
         return True
     return is_reply_to_bot and settings.ai.reply_enabled
 

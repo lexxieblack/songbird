@@ -48,7 +48,7 @@ def test_packaged_changelog_starts_with_the_current_version() -> None:
     entries = load_changelog()
 
     assert entries[0].version == __version__
-    assert entries[0].released == date(2026, 12, 21)
+    assert entries[0].released == date(2026, 12, 25)
     assert entries[0].body
 
 

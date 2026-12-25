@@ -4,9 +4,9 @@ Faces are suitless: one giant rank on a charcoal card. Backs come in three
 motifs so one can be picked by eye. Everything is drawn at 4x and downsampled,
 because 128px leaves little room for antialiasing.
 
-    uv run scripts/make_cards.py
-    uv run scripts/make_cards.py --only A,K,back --no-sheet
-    uv run scripts/make_cards.py --texture paper.png --font theme.ttf
+    uv run scripts/emojis/cards/make_cards.py
+    uv run scripts/emojis/cards/make_cards.py --only A,K,back --no-sheet
+    uv run scripts/emojis/cards/make_cards.py --texture paper.png --font theme.ttf
 
 GIF transparency is one bit, so there is no soft drop shadow: the card carries
 depth with a slight scale-up during the flip instead.
@@ -16,9 +16,13 @@ from __future__ import annotations
 
 import argparse
 import math
+import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common import EMOJI_LIMIT, fit_font, save_gif
 
 RANKS = ("A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K")
 BACKS = ("s", "lattice", "rings")
@@ -48,10 +52,11 @@ RISE_MS = 500
 BEAT_MS = 160
 FLIP_MS = 250
 HOLD_MS = 340
-EMOJI_LIMIT = 256 * 1024
+HERE = Path(__file__).resolve().parent
+DEFAULT_OUT = str(HERE / "output")
 
 FONTS = (
-    ("scripts/assets/fonts/Anta-Regular.ttf", 0),
+    (str(HERE.parent / "assets/fonts/Anta-Regular.ttf"), 0),
     ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
     ("/System/Library/Fonts/Helvetica.ttc", 1),
     ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
@@ -96,17 +101,6 @@ def _grain(size: tuple[int, int]) -> Image.Image:
     return Image.merge("RGBA", (noise, noise, noise, alpha))
 
 
-def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_w: int, max_h: int, face: tuple[str, int]) -> ImageFont.FreeTypeFont:
-    size = max_h
-    while size > 8:
-        font = ImageFont.truetype(face[0], size, index=face[1])
-        left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
-        if right - left <= max_w and bottom - top <= max_h:
-            return font
-        size -= max(1, size // 16)
-    return ImageFont.truetype(face[0], 8, index=face[1])
-
-
 def _body(fill: tuple[int, int, int, int], texture: Image.Image | None) -> Image.Image:
     size = (CARD[0] * SS, CARD[1] * SS)
     layer = Image.new("RGBA", size, (0, 0, 0, 0))
@@ -145,7 +139,7 @@ def _face_card(rank: str, font_face: tuple[str, int], texture: Image.Image | Non
 
     draw = ImageDraw.Draw(card)
     width, height = card.size
-    font = _fit_font(draw, rank, int(width * 0.80), int(height * 0.66), font_face)
+    font = fit_font(draw, rank, int(width * 0.80), int(height * 0.66), font_face)
     draw.text((width / 2, height / 2), rank, font=font, fill=FACE_INK, anchor="mm")
     return card
 
@@ -156,7 +150,7 @@ def _back_motif(kind: str, size: tuple[int, int], font_face: tuple[str, int]) ->
     width, height = size
 
     if kind == "s":
-        font = _fit_font(draw, "S", int(width * 0.82), int(height * 0.86), font_face)
+        font = fit_font(draw, "S", int(width * 0.82), int(height * 0.86), font_face)
         draw.text((width / 2, height / 2), "S", font=font, fill=(*PINK, 46), anchor="mm")
     elif kind == "lattice":
         step = _px(9)
@@ -257,66 +251,6 @@ def _back_frames(back: Image.Image, fps: int) -> list[Image.Image]:
     return frames
 
 
-SENTINEL = (0, 255, 0)  # nothing in the card art is green
-
-
-def _global_palette(frames: list[Image.Image]) -> Image.Image:
-    """One palette for every frame, with index 255 reserved for transparency.
-
-    Per-frame palettes make Pillow re-quantise on save, which reassigns the
-    transparency index and can punch holes in the card.
-    """
-    montage = Image.new("RGB", (CANVAS * 2, CANVAS))
-    montage.paste(frames[0].convert("RGB"), (0, 0))
-    montage.paste(frames[-1].convert("RGB"), (CANVAS, 0))
-    colours = montage.quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).getpalette("RGB")
-
-    palette = Image.new("P", (1, 1))
-    palette.putpalette([*colours[: 255 * 3], *SENTINEL])
-    return palette
-
-
-def _gif_frame(frame: Image.Image, palette: Image.Image) -> Image.Image:
-    alpha = frame.getchannel("A").point(lambda a: 255 if a >= 128 else 0)
-    flat = frame.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE)
-    flat.paste(255, mask=alpha.point(lambda a: 255 if a == 0 else 0))
-    return flat
-
-
-def _verify(path: Path) -> None:
-    """Catch the two regressions that are invisible in a size report: a remapped
-    transparency index (card goes blank) and a wrong canvas."""
-    with Image.open(path) as gif:
-        if gif.size != (CANVAS, CANVAS):
-            raise SystemExit(f"{path.name}: expected {CANVAS}x{CANVAS}, got {gif.size}")
-        gif.seek(gif.n_frames - 1)
-        alpha = gif.convert("RGBA").getchannel("A")
-        if alpha.getbbox() is None:
-            raise SystemExit(f"{path.name}: last frame is fully transparent")
-        if alpha.getextrema() == (255, 255):
-            raise SystemExit(f"{path.name}: no transparency survived encoding")
-
-
-def _save_gif(frames: list[Image.Image], path: Path, fps: int, loop: int) -> int:
-    palette = _global_palette(frames)
-    paletted = [_gif_frame(frame, palette) for frame in frames]
-    save_kwargs: dict[str, object] = {
-        "save_all": True,
-        "append_images": paletted[1:],
-        "duration": round(1000 / fps),
-        "transparency": 255,
-        "disposal": 2,
-        "optimize": True,
-    }
-    # No Netscape block at all means "play once and hold" to compliant viewers.
-    if loop >= 0:
-        save_kwargs["loop"] = loop
-
-    paletted[0].save(path, **save_kwargs)
-    _verify(path)
-    return path.stat().st_size
-
-
 def _save_png(frame: Image.Image, path: Path) -> int:
     frame.save(path, optimize=True)
     return path.stat().st_size
@@ -335,7 +269,7 @@ def _sheet(tiles: list[tuple[str, Image.Image]], path: Path, font_face: tuple[st
     rows = math.ceil(len(tiles) / columns)
     sheet = Image.new("RGB", (columns * cell_w, rows * cell_h), (28, 26, 34))
     draw = ImageDraw.Draw(sheet)
-    label_font = _fit_font(draw, "10", round(96 * SCALE), max(8, round(18 * SCALE)), font_face)
+    label_font = fit_font(draw, "10", round(96 * SCALE), max(8, round(18 * SCALE)), font_face)
 
     for index, (label, frame) in enumerate(tiles):
         column, row = index % columns, index // columns
@@ -386,7 +320,7 @@ def _build(args: argparse.Namespace) -> int:
     for rank in faces:
         frames = _face_frames(back, _face_card(rank, font_face, texture), args.fps)
         path = out / f"card_{rank}.gif"
-        sizes.append((path.name, _save_gif(frames, path, args.fps, args.loop)))
+        sizes.append((path.name, save_gif(frames, path, args.fps, args.loop, CANVAS)))
         static = out / f"card_{rank}_static.png"
         sizes.append((static.name, _save_png(frames[-1], static)))
         tiles.append((rank, frames[-1]))
@@ -396,7 +330,7 @@ def _build(args: argparse.Namespace) -> int:
             frames = _back_frames(_back_card(kind, font_face, texture), args.fps)
             gif_path = out / f"card_back_{kind}.gif"
             png_path = out / f"card_back_{kind}_static.png"
-            sizes.append((gif_path.name, _save_gif(frames, gif_path, args.fps, args.loop)))
+            sizes.append((gif_path.name, save_gif(frames, gif_path, args.fps, args.loop, CANVAS)))
             sizes.append((png_path.name, _save_png(frames[-1], png_path)))
             tiles.append((f"back {kind}", frames[-1]))
 
@@ -423,7 +357,7 @@ def _build(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", default="scripts/assets/cards", help="output directory")
+    parser.add_argument("--out", default=DEFAULT_OUT, help="output directory")
     parser.add_argument("--only", default="", help="comma list of ranks plus 'back', e.g. A,K,back")
     parser.add_argument("--font", default="", help="bold TTF/TTC to draw the ranks")
     parser.add_argument("--texture", default="", help="optional paper texture blended over the card body")
