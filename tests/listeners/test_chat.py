@@ -92,6 +92,11 @@ def _guild_message(content: str = "hello", *, mentions: list[Any] | None = None)
     return message, guild, send
 
 
+def _mention(bot: SongbirdBot, text: str = "hello") -> str:
+    assert bot.user is not None
+    return f"<@{bot.user.id}> {text}"
+
+
 async def test_bot_message_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     handler = _install_handler(fake_bot, monkeypatch)
     message, send = _dm_message()
@@ -146,7 +151,7 @@ async def test_mention_includes_attachments_from_a_referenced_user_message(
     handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch)
     _server_settings(fake_bot, monkeypatch)
-    message, _, _ = _guild_message("what is this?", mentions=[fake_bot.user])
+    message, _, _ = _guild_message(_mention(fake_bot, "what is this?"), mentions=[fake_bot.user])
     referenced = _referenced_message(999)
     reference_attachment = SimpleNamespace(filename="photo.png")
     cast(Any, referenced).attachments = [reference_attachment]
@@ -169,6 +174,7 @@ async def test_reply_ignores_attachments_on_a_bot_reference(fake_bot: SongbirdBo
     referenced = _referenced_message(fake_bot.user.id)
     cast(Any, referenced).attachments = [SimpleNamespace(filename="reply.txt")]
     cast(Any, message).reference = SimpleNamespace(resolved=referenced, message_id=99)
+    cast(Any, message).mentions = [fake_bot.user]
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
@@ -216,7 +222,7 @@ async def test_banned_user_dm_is_ignored(fake_bot: SongbirdBot, monkeypatch: pyt
 async def test_banned_user_mention_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch, user_banned=True)
-    message, _, send = _guild_message("hello", mentions=[fake_bot.user])
+    message, _, send = _guild_message(_mention(fake_bot), mentions=[fake_bot.user])
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
@@ -241,7 +247,7 @@ async def test_guild_message_without_mention_is_ignored(fake_bot: SongbirdBot, m
 async def test_guild_message_mentioning_bot_gets_guild_chat(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     handler = _install_handler(fake_bot, monkeypatch, response="a reply")
     _management(fake_bot, monkeypatch)
-    message, _, send = _guild_message("hello", mentions=[fake_bot.user])
+    message, _, send = _guild_message(_mention(fake_bot), mentions=[fake_bot.user])
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
@@ -268,7 +274,7 @@ async def test_mention_toggle_off_ignores_mentions(fake_bot: SongbirdBot, monkey
     handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch)
     _server_settings(fake_bot, monkeypatch, mention=False, reply=True)
-    message, _, send = _guild_message("hello", mentions=[fake_bot.user])
+    message, _, send = _guild_message(_mention(fake_bot), mentions=[fake_bot.user])
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
@@ -284,6 +290,7 @@ async def test_reply_to_bot_works_without_a_mention(fake_bot: SongbirdBot, monke
     message, _, send = _guild_message("hello")
     assert fake_bot.user is not None
     _reply_to(message, fake_bot.user.id)
+    cast(Any, message).mentions = [fake_bot.user]
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
@@ -294,6 +301,21 @@ async def test_reply_to_bot_works_without_a_mention(fake_bot: SongbirdBot, monke
     send.assert_awaited_once()
 
 
+async def test_reply_to_bot_without_a_mention_is_ignored(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    handler = _install_handler(fake_bot, monkeypatch)
+    _management(fake_bot, monkeypatch)
+    _server_settings(fake_bot, monkeypatch, mention=True, reply=True)
+    message, _, send = _guild_message("hello")
+    assert fake_bot.user is not None
+    _reply_to(message, fake_bot.user.id)
+    chat.load_chat(fake_bot)
+
+    await _listener(fake_bot)(message)
+
+    handler.reply.assert_not_awaited()
+    send.assert_not_awaited()
+
+
 async def test_reply_toggle_off_ignores_replies(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch)
@@ -301,6 +323,7 @@ async def test_reply_toggle_off_ignores_replies(fake_bot: SongbirdBot, monkeypat
     message, _, send = _guild_message("hello")
     assert fake_bot.user is not None
     _reply_to(message, fake_bot.user.id)
+    cast(Any, message).mentions = [fake_bot.user]
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
@@ -366,7 +389,7 @@ async def test_mention_still_works_when_reply_toggle_is_off(
     handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch)
     _server_settings(fake_bot, monkeypatch, mention=True, reply=False)
-    message, _, send = _guild_message("hello", mentions=[fake_bot.user])
+    message, _, send = _guild_message(_mention(fake_bot), mentions=[fake_bot.user])
     assert fake_bot.user is not None
     _reply_to(message, fake_bot.user.id)
     chat.load_chat(fake_bot)
@@ -394,7 +417,7 @@ async def test_mention_is_replaced_with_bot_display_name(fake_bot: SongbirdBot, 
 async def test_banned_guild_is_left_on_mention(fake_bot: SongbirdBot, monkeypatch: pytest.MonkeyPatch) -> None:
     handler = _install_handler(fake_bot, monkeypatch)
     _management(fake_bot, monkeypatch, guild_banned=True)
-    message, guild, send = _guild_message("hello", mentions=[fake_bot.user])
+    message, guild, send = _guild_message(_mention(fake_bot), mentions=[fake_bot.user])
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
@@ -436,7 +459,7 @@ async def test_guild_handler_exception_falls_back_to_error_message(fake_bot: Son
     handler = _install_handler(fake_bot, monkeypatch)
     handler.reply.side_effect = RuntimeError("llm down")
     _management(fake_bot, monkeypatch)
-    message, _, send = _guild_message("hello", mentions=[fake_bot.user])
+    message, _, send = _guild_message(_mention(fake_bot), mentions=[fake_bot.user])
     chat.load_chat(fake_bot)
 
     await _listener(fake_bot)(message)
