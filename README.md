@@ -59,7 +59,7 @@ Your personal panel, split into Overview, AI, and Data. Requires a personal inst
 ### Games and eddies (`/games`)
 The shared games framework is live: a global **eddies** wallet, a once-per-day claim, lobbies and direct challenges, per-game stats, ELO leaderboards, and a per-server games toggle. Individual games appear in the hub as they ship. Pressing **Play** on a two-player game asks for the wager first, or for the starting number on a free table. The host can **Kick** a joiner from an open lobby: their stake is refunded, and they cannot rejoin that table. Game state is stored in PostgreSQL, so a table survives a restart, and every match is escrowed and settled atomically. The hub and every lobby carry a **How to play** button that opens a rules panel with a game picker, and the public daily post carries one too.
 
-- `/games hub` opens the hub and wallet.
+- `/games hub` opens the hub and wallet, paging through games with **Previous** and **Next** when the list grows.
 - `/games howto [game]` explains any game's rules, with the same picker.
 - `/games wallet` shows your balance and recent transactions.
 - `/games claim` grants the daily amount.
