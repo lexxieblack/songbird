@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 
 INVITE_LINK = "https://discord.com/oauth2/authorize?client_id="
 
-# ponytail: Discord caps a select at 25 values. A guild needing more would need paged selects.
 MAX_SELECT_VALUES = 25
 
 
@@ -171,12 +170,12 @@ class _DirectionalButton(Button[Any]):
 
 class BackButton(_DirectionalButton):
     def __init__(self, view: BaseView):
-        super().__init__(emoji=emojis.PURPLE_ARROW_LEFT, view=view)
+        super().__init__(emoji=emojis.ARROW_LEFT, view=view)
 
 
 class ForwardButton(_DirectionalButton):
     def __init__(self, view: BaseView):
-        super().__init__(emoji=emojis.PURPLE_ARROW_RIGHT, view=view)
+        super().__init__(emoji=emojis.ARROW_RIGHT, view=view)
 
 
 def generate_container(

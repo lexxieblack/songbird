@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 from uuid import UUID
 
 import structlog
-from discord import ButtonStyle, Color, HTTPException, Interaction, PartialEmoji, SelectOption
+from discord import ButtonStyle, Client, Color, HTTPException, Interaction, PartialEmoji, SelectOption
 from discord.ui import ActionRow, BaseView, Button, DesignerView, Select, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
@@ -475,5 +475,12 @@ class BlackjackView(DesignerView):
             self._busy = False
 
 
-def build_view(snapshot: GameSnapshot, services: "ServiceContainer", *, seat: int | None = None) -> BaseView:
+def build_view(
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    *,
+    seat: int | None = None,
+    client: Client | None = None,
+) -> BaseView:
+    del client
     return BlackjackView(snapshot, services, seat=seat)

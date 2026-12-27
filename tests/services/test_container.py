@@ -56,6 +56,8 @@ async def test_create_container_wires_every_service(settings: Settings, fake_gen
             "deathroll",
             "deathroll_free",
             "hangman",
+            "portau",
+            "portau_solo",
             "tictactoe",
             "tictactoe_solo",
         }

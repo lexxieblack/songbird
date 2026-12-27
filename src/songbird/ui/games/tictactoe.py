@@ -7,7 +7,7 @@ swaps it for Play again once the game is over.
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
-from discord import ButtonStyle, Interaction
+from discord import ButtonStyle, Client, Interaction
 from discord.ui import ActionRow, BaseView, Button, DesignerView, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
@@ -226,5 +226,12 @@ class TicTacToeView(DesignerView):
         await interaction.edit_original_response(view=TicTacToeView(snapshot, self.services))
 
 
-def build_view(snapshot: GameSnapshot, services: "ServiceContainer", *, seat: int | None = None) -> BaseView:
+def build_view(
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    *,
+    seat: int | None = None,
+    client: Client | None = None,
+) -> BaseView:
+    del client
     return TicTacToeView(snapshot, services, seat=seat)

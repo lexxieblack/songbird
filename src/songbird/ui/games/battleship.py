@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
-from discord import ButtonStyle, ComponentType, Interaction, SelectOption
+from discord import ButtonStyle, Client, ComponentType, Interaction, SelectOption
 from discord.ui import ActionRow, BaseView, Button, DesignerView, Select, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
@@ -107,7 +107,7 @@ class BattleshipView(DesignerView):
 
         engine = cast(BattleshipEngine, services.game.engine(snapshot.game.kind))
         active = snapshot.game.status is GameStatus.ACTIVE
-        placed = all(side.placed for side in self.state.sides) if isinstance(self.state, BattleshipState) else False
+        placed = all(side.placed for side in self.state.sides)
         chosen = column is not None and row is not None
 
         players = "\n".join(f"{'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>" for player in snapshot.players)
@@ -292,7 +292,7 @@ class BattleshipView(DesignerView):
         )
 
     async def _auto_if_due(self, user_id: int) -> GameSnapshot | None:
-        if not isinstance(self.state, BattleshipState) or not _due(self.state):
+        if not _due(self.state):
             return None
         return await self.services.game.play(self.game_id, user_id, "auto")
 
@@ -469,7 +469,7 @@ class PlacementView(DesignerView):
         self.state = cast(BattleshipState, services.game.state(snapshot.game))
 
         engine = services.game.engine(snapshot.game.kind)
-        unplaced = isinstance(self.state, BattleshipState) and not self.state.sides[seat].placed
+        unplaced = not self.state.sides[seat].placed
         active = snapshot.game.status is GameStatus.ACTIVE
 
         components: list[Any] = [TextDisplay(engine.private_text(self.state, seat) or "")]
@@ -552,13 +552,20 @@ class PlacementView(DesignerView):
             await interaction.edit_original_response(view=PlacementView(snapshot, self.services, seat=self.seat))
 
     async def _auto_if_due(self, user_id: int) -> GameSnapshot | None:
-        if not isinstance(self.state, BattleshipState) or not _due(self.state):
+        if not _due(self.state):
             return None
         return await self.services.game.play(self.game_id, user_id, "auto")
 
 
-def build_view(snapshot: GameSnapshot, services: "ServiceContainer", *, seat: int | None = None) -> BaseView:
+def build_view(
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    *,
+    seat: int | None = None,
+    client: Client | None = None,
+) -> BaseView:
     """A DM seat board during placement is the placement surface; the public board never is."""
+    del client
     state = services.game.state(snapshot.game)
     if (
         snapshot.game.status is GameStatus.ACTIVE

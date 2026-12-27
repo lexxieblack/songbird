@@ -1,12 +1,12 @@
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from songbird.db.models.games.daily import (
-    DailyLeaderboardSeed,
+    DailyLeaderboardRow,
     DailyPlay,
     DailyResult,
     daily_play_table,
@@ -130,15 +130,15 @@ class DailyPlayRepository:
         row = (await self.session.execute(stmt)).mappings().one_or_none()
         return DailyPlay.model_validate(row) if row is not None else None
 
-    async def today_plays(self, day: date, user_ids: list[int] | None) -> list[DailyPlay]:
-        stmt = select(daily_play_table).where(daily_play_table.c.puzzle_date == day)
-        if user_ids is not None:
-            stmt = stmt.where(daily_play_table.c.user_id.in_(user_ids))
-        rows = (await self.session.execute(stmt)).mappings()
-        return [DailyPlay.model_validate(row) for row in rows]
-
-    async def leaderboard_seeds(self, user_ids: list[int] | None) -> list[DailyLeaderboardSeed]:
-        """One row per user: latest solved day, its streak, and total solves."""
+    async def leaderboard(
+        self,
+        day: date,
+        user_ids: list[int] | None,
+        *,
+        limit: int,
+        offset: int,
+    ) -> list[DailyLeaderboardRow]:
+        """Rank current streaks in SQL, returning one page of rows."""
         row_number = (
             func.row_number()
             .over(
@@ -160,15 +160,44 @@ class DailyPlayRepository:
             base = base.where(daily_play_table.c.user_id.in_(user_ids))
 
         ranked = base.subquery()
-        stmt = select(ranked).where(ranked.c.rn == 1)
-        rows = (await self.session.execute(stmt)).mappings()
-        return [
-            DailyLeaderboardSeed(
-                user_id=int(row["user_id"]),
-                last_solved=row["puzzle_date"],
-                last_streak=int(row["streak_after"]),
-                total_solved=int(row["total_solved"]),
-                last_finished_at=row["finished_at"],
+        seeds = select(ranked).where(ranked.c.rn == 1).subquery()
+        today = daily_play_table.alias("today_play")
+        current_streak = case(
+            (
+                and_(
+                    today.c.user_id.is_not(None),
+                    today.c.finished_at.is_not(None),
+                    today.c.solved.is_(False),
+                ),
+                0,
+            ),
+            (seeds.c.puzzle_date.in_((day, day - timedelta(days=1))), seeds.c.streak_after),
+            else_=0,
+        ).label("current_streak")
+        finished_today = case((seeds.c.puzzle_date == day, seeds.c.finished_at)).label("finished_today")
+        stmt = (
+            select(
+                seeds.c.user_id,
+                current_streak,
+                seeds.c.total_solved,
+                finished_today,
             )
-            for row in rows
-        ]
+            .select_from(
+                seeds.outerjoin(
+                    today,
+                    and_(
+                        today.c.user_id == seeds.c.user_id,
+                        today.c.puzzle_date == day,
+                    ),
+                )
+            )
+            .order_by(
+                current_streak.desc(),
+                seeds.c.total_solved.desc(),
+                finished_today.asc().nulls_last(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+        rows = (await self.session.execute(stmt)).mappings()
+        return [DailyLeaderboardRow.model_validate(row) for row in rows]

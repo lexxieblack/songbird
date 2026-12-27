@@ -3,7 +3,7 @@
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from discord import AllowedMentions, ButtonStyle, Interaction
+from discord import AllowedMentions, ButtonStyle, Client, Interaction
 from discord.ui import ActionRow, BaseView, Button, DesignerModal, DesignerView, InputText, Label, Section, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
@@ -182,10 +182,20 @@ class LobbyView(DesignerView):
             await interaction.followup.send(str(error), ephemeral=True)
             return
 
+        if action == "start" and snapshot.game.kind in {"portau", "portau_solo"}:
+            from songbird.ui.games.portau import animate_portau_start
+
+            snapshot = await animate_portau_start(
+                interaction,
+                snapshot,
+                self.services,
+                client=interaction.client,
+                opening=True,
+            )
         await refresh_boards(
             interaction,
             snapshot,
-            lambda seat: self.view_for(snapshot, seat, actor_id=user.id),
+            lambda seat: self.view_for(snapshot, seat, actor_id=user.id, client=interaction.client),
         )
 
     def view_for(
@@ -194,6 +204,7 @@ class LobbyView(DesignerView):
         seat: int | None,
         *,
         actor_id: int | None = None,
+        client: Client | None = None,
     ) -> BaseView:
         """One board per message: a DM match renders the game separately for each seat."""
         if snapshot.game.status is GameStatus.LOBBY:
@@ -205,7 +216,7 @@ class LobbyView(DesignerView):
 
         from songbird.ui.games import render
 
-        return render(snapshot, self.services, seat=seat)
+        return render(snapshot, self.services, seat=seat, client=client)
 
 
 def _closed_view(delete_author_id: int | None = None) -> DesignerView:

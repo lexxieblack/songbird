@@ -19,6 +19,7 @@ from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.help import HelpView, entries
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, LeaderboardView, WalletView
 from songbird.ui.games.lobby import LobbyView, WagerModal
+from songbird.ui.games.portau import animate_portau_start
 from songbird.ui.games.solo import start_solo
 from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
 from songbird.utils.cooldown import check_cooldown
@@ -488,7 +489,14 @@ class GamesCog(BaseCog):
     def _claim_available(wallet: GameWallet) -> bool:
         return wallet.last_claim_on is None or wallet.last_claim_on < datetime.now(UTC).date()
 
-    def _hub_view(self, user_id: int, wallet: GameWallet, ledger: list[LedgerEntry]) -> GamesHubView:
+    def _hub_view(
+        self,
+        user_id: int,
+        wallet: GameWallet,
+        ledger: list[LedgerEntry],
+        *,
+        page: int = 0,
+    ) -> GamesHubView:
         return GamesHubView(
             wallet,
             ledger,
@@ -498,9 +506,11 @@ class GamesCog(BaseCog):
             on_daily=lambda interaction: self._start_daily(interaction, user_id),
             on_play=lambda interaction, kind: self._hub_lobby(interaction, user_id, kind),
             on_how=self._how_to,
+            on_page=lambda interaction, target: self._back_to_hub(interaction, user_id, page=target),
             author_id=user_id,
             claim_available=self._claim_available(wallet),
             daily_available=self.settings.games.enabled,
+            page=page,
         )
 
     def _help_entries(self) -> list[tuple[str, str]]:
@@ -543,7 +553,7 @@ class GamesCog(BaseCog):
 
         await interaction.edit_original_response(view=self._wallet_view(user_id, wallet, ledger))
 
-    async def _back_to_hub(self, interaction: discord.Interaction, user_id: int) -> None:
+    async def _back_to_hub(self, interaction: discord.Interaction, user_id: int, *, page: int = 0) -> None:
         await interaction.response.defer()
         try:
             wallet, ledger = await self._wallet_data(user_id)
@@ -552,7 +562,7 @@ class GamesCog(BaseCog):
             await interaction.followup.send("Failed to load the games hub.", ephemeral=True)
             return
 
-        await interaction.edit_original_response(view=self._hub_view(user_id, wallet, ledger))
+        await interaction.edit_original_response(view=self._hub_view(user_id, wallet, ledger, page=page))
 
     async def _hub_lobby(self, interaction: discord.Interaction, user_id: int, kind: str) -> None:
         user = interaction.user
@@ -663,6 +673,7 @@ class GamesCog(BaseCog):
             await interaction.followup.send("I cannot tell which message to use.", ephemeral=True)
             return
 
+        started = False
         try:
             live = await self.services.game.live_game(kind, user_id)
             if live is not None and live.channel_id != channel_id:
@@ -674,6 +685,7 @@ class GamesCog(BaseCog):
                 snapshot: GameSnapshot | None
                 if live.status is GameStatus.LOBBY:
                     snapshot = await self.services.game.start(live.game_id, user_id)
+                    started = True
                 else:
                     snapshot = await self.services.game.get(live.game_id)
                 if snapshot is None:
@@ -688,6 +700,7 @@ class GamesCog(BaseCog):
                     channel_id=channel_id,
                     message_id=message.id,
                 )
+                started = True
         except GameError as error:
             await interaction.followup.send(str(error), ephemeral=True)
             return
@@ -701,7 +714,27 @@ class GamesCog(BaseCog):
             await interaction.followup.send("That game could not be started.", ephemeral=True)
             return
 
-        await interaction.edit_original_response(view=render(snapshot, self.services))
+        if snapshot.game.kind == "portau_solo":
+            try:
+                snapshot = await animate_portau_start(
+                    interaction,
+                    snapshot,
+                    self.services,
+                    client=self.bot,
+                    opening=started,
+                )
+            except Exception:
+                self.logger.exception(
+                    "Failed to reveal the Portau start",
+                    user_id=user_id,
+                    username=user.name,
+                    game_id=str(snapshot.game.game_id),
+                )
+                current = await self.services.game.get(snapshot.game.game_id)
+                if current is not None:
+                    snapshot = current
+
+        await interaction.edit_original_response(view=render(snapshot, self.services, client=self.bot))
         self.logger.info(
             "Free solo game opened",
             user_id=user_id,

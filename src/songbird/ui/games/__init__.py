@@ -12,6 +12,7 @@ from songbird.ui.games.blackjack import build_view as build_blackjack_view
 from songbird.ui.games.connect4 import build_view as build_connect4_view
 from songbird.ui.games.deathroll import build_view as build_deathroll_view
 from songbird.ui.games.hangman import build_view as build_hangman_view
+from songbird.ui.games.portau import build_view as build_portau_view
 from songbird.ui.games.tictactoe import build_view as build_tictactoe_view
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ class Renderer(Protocol):
         services: "ServiceContainer",
         *,
         seat: int | None = None,
+        client: discord.Client | None = None,
     ) -> discord.ui.BaseView: ...
 
 
@@ -35,6 +37,8 @@ RENDERERS: dict[str, Renderer] = {
     "deathroll": build_deathroll_view,
     "deathroll_free": build_deathroll_view,
     "hangman": build_hangman_view,
+    "portau": build_portau_view,
+    "portau_solo": build_portau_view,
     "tictactoe": build_tictactoe_view,
     "tictactoe_solo": build_tictactoe_view,
 }
@@ -49,8 +53,14 @@ def validate_renderers(kinds: Iterable[str], renderers: Mapping[str, Renderer]) 
         raise ValueError(f"renderers for unknown games: {', '.join(unknown)}")
 
 
-def render(snapshot: GameSnapshot, services: "ServiceContainer", *, seat: int | None = None) -> discord.ui.BaseView:
+def render(
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    *,
+    seat: int | None = None,
+    client: discord.Client | None = None,
+) -> discord.ui.BaseView:
     renderer = RENDERERS.get(snapshot.game.kind)
     if renderer is None:
         raise UnknownGame(f"No renderer for {snapshot.game.kind}")
-    return renderer(snapshot, services, seat=seat)
+    return renderer(snapshot, services, seat=seat, client=client)

@@ -157,43 +157,9 @@ class DailyService:
         limit: int = 10,
         offset: int = 0,
     ) -> list[DailyLeaderboardRow]:
-        now = datetime.now(UTC)
-        day = now.date()
+        day = datetime.now(UTC).date()
         async with self.db.session() as repos:
-            seeds = await repos.daily_plays.leaderboard_seeds(user_ids)
-            today = await repos.daily_plays.today_plays(day, user_ids)
-
-        today_by_user = {play.user_id: play for play in today}
-        rows: list[DailyLeaderboardRow] = []
-        for seed in seeds:
-            today_play = today_by_user.get(seed.user_id)
-            if today_play is not None and today_play.finished_at is not None and not today_play.solved:
-                current = 0
-            elif seed.last_solved in {day, day - timedelta(days=1)}:
-                current = seed.last_streak
-            else:
-                current = 0
-
-            rows.append(
-                DailyLeaderboardRow(
-                    user_id=seed.user_id,
-                    current_streak=current,
-                    total_solved=seed.total_solved,
-                    finished_today=seed.last_finished_at if seed.last_solved == day else None,
-                )
-            )
-
-        # ponytail: ranks in Python over every solved user in scope. Fine for an early
-        # population; move the ordering into SQL if the leaderboard grows past cache size.
-        never = datetime.max.replace(tzinfo=UTC)
-        rows.sort(
-            key=lambda row: (
-                -row.current_streak,
-                -row.total_solved,
-                row.finished_today or never,
-            )
-        )
-        return rows[offset : offset + limit]
+            return await repos.daily_plays.leaderboard(day, user_ids, limit=limit, offset=offset)
 
     async def set_channel(self, guild_id: int, channel_id: int | None) -> GuildGamesSettings:
         async with self.db.session() as repos:

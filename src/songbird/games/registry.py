@@ -9,6 +9,7 @@ from songbird.games.blackjack import BlackjackEngine
 from songbird.games.connect4 import Connect4Engine
 from songbird.games.deathroll import DeathrollEngine
 from songbird.games.hangman import MAX_WORD, MIN_WORD, HangmanEngine
+from songbird.games.portau import PortauEngine, SoloPortauEngine
 from songbird.games.tictactoe import SoloTicTacToeEngine, TicTacToeEngine
 from songbird.games.words import load_words
 
@@ -22,6 +23,8 @@ def build_registry(settings: GamesSettings) -> dict[str, Engine]:
         "deathroll": DeathrollEngine(),
         "deathroll_free": DeathrollEngine(free=True),
         "hangman": HangmanEngine(load_words(settings.hangman_list, lengths=range(MIN_WORD, MAX_WORD + 1))),
+        "portau": PortauEngine(),
+        "portau_solo": SoloPortauEngine(),
         "tictactoe": TicTacToeEngine(),
         "tictactoe_solo": SoloTicTacToeEngine(),
     }

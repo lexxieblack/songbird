@@ -59,7 +59,7 @@ Your personal panel, split into Overview, AI, and Data. Requires a personal inst
 ### Games and eddies (`/games`)
 The shared games framework is live: a global **eddies** wallet, a once-per-day claim, lobbies and direct challenges, per-game stats, ELO leaderboards, and a per-server games toggle. Individual games appear in the hub as they ship. Pressing **Play** on a two-player game asks for the wager first, or for the starting number on a free table. The host can **Kick** a joiner from an open lobby: their stake is refunded, and they cannot rejoin that table. Game state is stored in PostgreSQL, so a table survives a restart, and every match is escrowed and settled atomically. The hub and every lobby carry a **How to play** button that opens a rules panel with a game picker, and the public daily post carries one too.
 
-- `/games hub` opens the hub and wallet.
+- `/games hub` opens the hub and wallet, paging through games with **Previous** and **Next** when the list grows.
 - `/games howto [game]` explains any game's rules, with the same picker.
 - `/games wallet` shows your balance and recent transactions.
 - `/games claim` grants the daily amount.
@@ -77,6 +77,8 @@ The shared games framework is live: a global **eddies** wallet, a once-per-day c
 **Deathroll** is the two-seat dice ritual: press **Play**, enter a wager, then **Roll** from 1 to the current ceiling, which becomes the next ceiling; the first player to roll a 1 loses. **Deathroll** pays the whole pot to the survivor, while **Deathroll (Free)** lets you pick the opening ceiling and moves no eddies. Both are unrated, shared boards with **Resign**, and the last ten rolls stay visible.
 
 **Blackjack** is the solo house table. Press **Play** next to it in the hub to open a private bet panel, pick a stake, and press **Deal**; there is no separate command. Six decks, a dealer who stands on all 17s, blackjack pays 3:2, and **Hit**, **Stand**, **Double**, and **Leave** settle in the same ephemeral message. Cards deal one at a time with animated art, and the dealer's hole card stays face down until the hand resolves. A hand that is walked away from expires after ten minutes and refunds the stake.
+
+**Portau** is the open-hand card duel from Warframe's Tau update, in two tables. **Portau** is the two-player unrated table: the host picks a wager or enters 0 for a free match, and the winner takes the pot while ties refund. **Portau Solo** is free practice against a lookahead bot. Both share the 13-slot A–K board with 4- and 7-point slot highlights, both open hands and avatars on the public board, and an **Open hand** button that opens an ephemeral action panel with Play and Trade rows. Trades cost 1 point, up to 4 per match; a Joker fits any empty slot, a matching rank steals it for 0 points, and discard-all is available when you have no playable card. The board fills after 13 cards and the higher score wins.
 
 Eddies are virtual and have no monetary value. A wager can be your whole balance, checked against both players' balances, and expired matches refund their stakes automatically.
 

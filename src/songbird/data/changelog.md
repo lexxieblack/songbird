@@ -1,3 +1,10 @@
+## 4.1.0 — 2026-12-28
+
+### New
+- **Portau** joins the games hub as an unrated two-player card duel. The host sets a wager or enters 0 for a free match, hands stay open, and cards fill a 13-slot A–K board for edge, gap, and midpoint points. Jokers fit any slot, matching ranks steal them for 0 points, and trades cost 1 point.
+- **Portau Solo** is free practice against a bot with the same rules.
+- The games hub now pages through games with **Previous** and **Next** buttons as the list grows.
+
 ## 4.0.1 — 2026-12-25
 
 ### Fixed
