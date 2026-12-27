@@ -25,6 +25,7 @@ class Renderer(Protocol):
         services: "ServiceContainer",
         *,
         seat: int | None = None,
+        client: discord.Client | None = None,
     ) -> discord.ui.BaseView: ...
 
 
@@ -49,8 +50,14 @@ def validate_renderers(kinds: Iterable[str], renderers: Mapping[str, Renderer]) 
         raise ValueError(f"renderers for unknown games: {', '.join(unknown)}")
 
 
-def render(snapshot: GameSnapshot, services: "ServiceContainer", *, seat: int | None = None) -> discord.ui.BaseView:
+def render(
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    *,
+    seat: int | None = None,
+    client: discord.Client | None = None,
+) -> discord.ui.BaseView:
     renderer = RENDERERS.get(snapshot.game.kind)
     if renderer is None:
         raise UnknownGame(f"No renderer for {snapshot.game.kind}")
-    return renderer(snapshot, services, seat=seat)
+    return renderer(snapshot, services, seat=seat, client=client)

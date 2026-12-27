@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
-from discord import ButtonStyle, Interaction
+from discord import ButtonStyle, Client, Interaction
 from discord.ui import ActionRow, BaseView, Button, DesignerView, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
@@ -190,6 +190,12 @@ class HangmanView(DesignerView):
         await interaction.edit_original_response(view=HangmanView(snapshot, self.services))
 
 
-def build_view(snapshot: GameSnapshot, services: "ServiceContainer", *, seat: int | None = None) -> BaseView:
-    del seat
+def build_view(
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    *,
+    seat: int | None = None,
+    client: Client | None = None,
+) -> BaseView:
+    del seat, client
     return HangmanView(snapshot, services)

@@ -56,7 +56,7 @@ def load_games_listener(bot: SongbirdBot) -> None:
             # its buttons still resolve after a restart.
             if not snapshot.boards:
                 try:
-                    bot.add_view(renderer(snapshot, bot.services))
+                    bot.add_view(renderer(snapshot, bot.services, client=bot))
                 except Exception:
                     logger.exception(
                         "Failed to restore an ephemeral game view",
@@ -72,7 +72,7 @@ def load_games_listener(bot: SongbirdBot) -> None:
                     if snapshot.game.status is GameStatus.LOBBY:
                         view = LobbyView(snapshot, bot.services, seat=board.seat)
                     else:
-                        view = renderer(snapshot, bot.services, seat=board.seat)
+                        view = renderer(snapshot, bot.services, seat=board.seat, client=bot)
                     bot.add_view(view, message_id=board.message_id)
                 except Exception:
                     logger.exception(

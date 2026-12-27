@@ -701,7 +701,7 @@ class GamesCog(BaseCog):
             await interaction.followup.send("That game could not be started.", ephemeral=True)
             return
 
-        await interaction.edit_original_response(view=render(snapshot, self.services))
+        await interaction.edit_original_response(view=render(snapshot, self.services, client=self.bot))
         self.logger.info(
             "Free solo game opened",
             user_id=user_id,

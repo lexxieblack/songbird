@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
-from discord import ButtonStyle, Interaction
+from discord import ButtonStyle, Client, Interaction
 from discord.ui import ActionRow, BaseView, Button, DesignerView, TextDisplay
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus
@@ -146,5 +146,12 @@ class Connect4View(DesignerView):
         await refresh_boards(interaction, snapshot, lambda board_seat: Connect4View(snapshot, self.services, seat=board_seat))
 
 
-def build_view(snapshot: GameSnapshot, services: "ServiceContainer", *, seat: int | None = None) -> BaseView:
+def build_view(
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    *,
+    seat: int | None = None,
+    client: Client | None = None,
+) -> BaseView:
+    del client
     return Connect4View(snapshot, services, seat=seat)
