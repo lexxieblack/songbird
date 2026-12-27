@@ -57,6 +57,7 @@ class _Channel(discord.abc.Messageable):
 class _Client:
     def __init__(self) -> None:
         self.users: dict[int, Any] = {}
+        self.user: Any = None
         self.message = _Message()
         self.channel = _Channel(self.message)
 
@@ -172,6 +173,7 @@ def _services(
 
 def _client_with_users() -> _Client:
     client = _Client()
+    client.user = SimpleNamespace(display_avatar=SimpleNamespace(url="https://example.test/bot.png"))
     client.users = {
         7: SimpleNamespace(display_avatar=SimpleNamespace(url="https://example.test/7.png")),
         9: SimpleNamespace(display_avatar=SimpleNamespace(url="https://example.test/9.png")),
@@ -219,9 +221,12 @@ async def test_board_shows_both_hands_avatars_scores_and_highlights() -> None:
     text = "\n".join(_texts(view))
     assert "<@7>" in text and "<@9>" in text
     assert "**12 pts**" in text and "**9 pts**" in text
-    assert f"7{emojis.PORTAU_SLOT_7}" in text
-    assert f"3{emojis.PORTAU_SLOT_4}" in text
+    assert "# 🇦 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🇯 🇶 🇰" in text
+    assert str(emojis.PORTAU_SLOT_7) in text
+    assert str(emojis.PORTAU_SLOT_4) in text
+    assert f"7{emojis.PORTAU_SLOT_7}" not in text
     assert "Pot: 200 eddies" in text
+    assert "\n# " in text
     assert _button(view, "open_hand").label == "Open hand"
     assert _button(view, "resign").label == "Resign"
 
@@ -231,12 +236,37 @@ async def test_solo_board_uses_a_bot_hand_and_no_resign() -> None:
     snapshot = _snapshot(state, kind="portau_solo")
     view = PortauView(snapshot, _services(state, snapshot), client=cast(Any, _client_with_users()))
 
+    sections = [item for item in container_of(view).items if isinstance(item, Section)]
+    assert len(sections) == 2
+    assert getattr(sections[1].accessory, "url", None) == "https://example.test/bot.png"
     text = "\n".join(_texts(view))
     assert "🤖 Bot" in text
     assert "Free practice" in text
-    assert _button(view, "open_hand").label == "Open hand"
+    assert _button(view, "hand:play:0").disabled is False
+    assert _button(view, "hand:trade:0").disabled is True
+    with pytest.raises(AssertionError):
+        _button(view, "open_hand")
     with pytest.raises(AssertionError):
         _button(view, "resign")
+
+
+async def test_solo_board_actions_refresh_the_board_in_place() -> None:
+    state = _state(turn=0)
+    snapshot = _snapshot(state, kind="portau_solo", message_id=100)
+    after_state = _state(board=_board((0, "AS"), (1, "2S"), (12, "KS")), scores=(2, 0), turn=0)
+    after_snapshot = _snapshot(after_state, kind="portau_solo", message_id=100)
+    play = AsyncMock(return_value=after_snapshot)
+    services = _services(state, snapshot, play=play)
+    client = _client_with_users()
+    view = PortauView(snapshot, services, client=cast(Any, client))
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+
+    await _button(view, "hand:play:0").callback(as_interaction(interaction))
+
+    play.assert_awaited_once_with(snapshot.game.game_id, 7, "play:0")
+    assert isinstance(interaction.edit_original[-1]["view"], PortauView)
+    assert client.message.edits == []
 
 
 async def test_finished_solo_board_offers_play_again() -> None:

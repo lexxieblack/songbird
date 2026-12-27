@@ -67,10 +67,12 @@ async def refresh_boards(
                 continue
             message = await channel.fetch_message(board.message_id)
             await message.edit(view=view, content=None)
-        except discord.HTTPException:
+        except discord.HTTPException as error:
             logger.warning(
                 "Failed to refresh a game board",
                 game_id=str(snapshot.game.game_id),
                 channel_id=board.channel_id,
                 message_id=board.message_id,
+                status=error.status,
+                code=error.code,
             )

@@ -5,6 +5,7 @@ slots. Actions live in an ephemeral hand panel opened from the persistent
 "Open hand" button so the public board stays readable.
 """
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
 import discord
@@ -54,6 +55,22 @@ _RANK_EMOJI: dict[str, PartialEmoji] = {
     "K": emojis.CARD_K_STATIC,
 }
 
+_RANK_LABEL: dict[str, str] = {
+    "A": "🇦",
+    "2": "2️⃣",
+    "3": "3️⃣",
+    "4": "4️⃣",
+    "5": "5️⃣",
+    "6": "6️⃣",
+    "7": "7️⃣",
+    "8": "8️⃣",
+    "9": "9️⃣",
+    "10": "🔟",
+    "J": "🇯",
+    "Q": "🇶",
+    "K": "🇰",
+}
+
 
 def _card_emoji(card: str) -> str | PartialEmoji:
     if is_joker(card):
@@ -73,16 +90,31 @@ def _slot_emoji(board: list[str | None], slot: int) -> str | PartialEmoji:
     return emojis.PORTAU_SLOT_EMPTY
 
 
+def _emoji_row(tokens: list[str]) -> str:
+    return "# " + " ".join(tokens)
+
+
+def _card_row(cards: list[str], render: Callable[[str], str | PartialEmoji]) -> str:
+    if not cards:
+        return "-# No cards."
+    return _emoji_row([str(render(card)) for card in cards])
+
+
 def _board_text(state: PortauState) -> str:
-    tokens = [f"{RANKS[slot]}{_slot_emoji(state.board, slot)}" for slot in range(SLOTS)]
-    first = " ".join(tokens[:7])
-    second = " ".join(tokens[7:])
-    return f"**Board**\n{first}\n{second}\n-# 4-point slots glow dimly · 7-point slots glow bright."
+    labels = [_RANK_LABEL[rank] for rank in RANKS]
+    slots = [str(_slot_emoji(state.board, slot)) for slot in range(SLOTS)]
+    lines = [
+        "**Board**",
+        _emoji_row(labels),
+        _emoji_row(slots),
+        "-# 4-point slots glow dimly · 7-point slots glow bright.",
+    ]
+    return "\n".join(lines)
 
 
 def _hand_text(player: PortauPlayer, label: str, *, turn: bool) -> str:
     marker = "▶ " if turn else ""
-    cards = " ".join(str(_card_emoji(card)) for card in player.hand) or "-# No cards."
+    cards = _card_row(player.hand, _card_emoji)
     trades = "trade" if player.trades_left == 1 else "trades"
     return f"{marker}**{label}** · **{player.score} pts** · {player.trades_left} {trades} left\n{cards}"
 
@@ -93,7 +125,8 @@ def _seat_label(
     client: discord.Client | None,
 ) -> tuple[str, str | None]:
     if snapshot.game.kind == SOLO_KIND and seat == 1:
-        return "🤖 Bot", None
+        bot = client.user if client is not None else None
+        return "🤖 Bot", bot.display_avatar.url if bot is not None else None
     player = next((candidate for candidate in snapshot.players if candidate.seat == seat), None)
     if player is None:
         return f"Seat {seat + 1}", None
@@ -167,8 +200,110 @@ class _PanelButton(Button[Any]):
 
     async def callback(self, interaction: Interaction) -> None:
         view = self.view
-        if isinstance(view, PortauHandView):
+        if isinstance(view, (PortauView, PortauHandView)):
             await view.act(interaction, self.action)
+
+
+def _joker_actions(legal: set[str], joker_index: int | None) -> list[str]:
+    if joker_index is None:
+        return []
+    prefix = f"play:{joker_index}:"
+    return [action for action in legal if action.startswith(prefix)]
+
+
+def _action_components(
+    *,
+    state: PortauState,
+    seat: int,
+    game_id: str,
+    legal: set[str],
+    joker_index: int | None,
+) -> list[Any]:
+    player = state.players[seat]
+    components: list[Any] = []
+    joker_actions = _joker_actions(legal, joker_index)
+    if joker_index is not None and joker_actions:
+        components.append(TextDisplay("**Choose a slot for the Joker**"))
+        actions = sorted(joker_actions, key=lambda action: int(action.split(":")[2]))
+        buttons: list[Button[Any]] = []
+        for action in actions:
+            slot = int(action.split(":")[2])
+            style = ButtonStyle.primary if points_for(state.board, slot) == 7 else ButtonStyle.secondary
+            buttons.append(
+                _PanelButton(
+                    game_id=game_id,
+                    key=f"play:{joker_index}:{slot}",
+                    action=action,
+                    emoji=_slot_emoji(state.board, slot),
+                    label=RANKS[slot],
+                    style=style,
+                )
+            )
+        for start in range(0, len(buttons), 5):
+            components.append(ActionRow(*buttons[start : start + 5]))
+        components.append(
+            ActionRow(
+                _PanelButton(
+                    game_id=game_id,
+                    key="cancel",
+                    action="cancel_choose",
+                    label="Back",
+                )
+            )
+        )
+        return components
+
+    components.append(TextDisplay("**Play a card**"))
+    play_buttons: list[Button[Any]] = []
+    for index, card in enumerate(player.hand):
+        if is_joker(card):
+            enabled = any(action.startswith(f"play:{index}:") for action in legal)
+            action = f"choose:{index}"
+        else:
+            enabled = f"play:{index}" in legal
+            action = f"play:{index}"
+        play_buttons.append(
+            _PanelButton(
+                game_id=game_id,
+                key=f"play:{index}",
+                action=action,
+                emoji=_card_emoji(card),
+                style=ButtonStyle.primary if enabled else ButtonStyle.secondary,
+                disabled=not enabled,
+            )
+        )
+    components.append(ActionRow(*play_buttons))
+
+    trades = "trade" if player.trades_left == 1 else "trades"
+    components.append(TextDisplay(f"**Trade a card** — costs 1 point · {player.trades_left} {trades} left"))
+    trade_buttons: list[Button[Any]] = []
+    for index, card in enumerate(player.hand):
+        enabled = f"trade:{index}" in legal
+        trade_buttons.append(
+            _PanelButton(
+                game_id=game_id,
+                key=f"trade:{index}",
+                action=f"trade:{index}",
+                emoji=_card_emoji(card),
+                style=ButtonStyle.secondary,
+                disabled=not enabled,
+            )
+        )
+    components.append(ActionRow(*trade_buttons))
+
+    if "discard" in legal:
+        components.append(
+            ActionRow(
+                _PanelButton(
+                    game_id=game_id,
+                    key="discard",
+                    action="discard",
+                    label="Discard all",
+                    style=ButtonStyle.danger,
+                )
+            )
+        )
+    return components
 
 
 class PortauView(DesignerView):
@@ -181,12 +316,14 @@ class PortauView(DesignerView):
         *,
         seat: int | None = None,
         client: discord.Client | None = None,
+        joker_index: int | None = None,
     ) -> None:
         super().__init__(timeout=None)
         self.snapshot = snapshot
         self.services = services
         self.seat = seat
         self.client = client
+        self.joker_index = joker_index
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
         self.engine = cast(PortauEngine, services.game.engine(snapshot.game.kind))
@@ -212,11 +349,19 @@ class PortauView(DesignerView):
         else:
             components.append(TextDisplay("The board could not be loaded."))
 
-        if active:
-            buttons: list[Button[Any]] = [_OpenHandButton(str(self.game_id))]
-            if not solo:
-                buttons.append(_ResignButton(str(self.game_id)))
-            components.append(ActionRow(*buttons))
+        if active and solo and self.state is not None:
+            legal = set(self.engine.legal_actions(self.state, 0))
+            components.extend(
+                _action_components(
+                    state=self.state,
+                    seat=0,
+                    game_id=str(self.game_id),
+                    legal=legal,
+                    joker_index=self.joker_index,
+                )
+            )
+        elif active:
+            components.append(ActionRow(_OpenHandButton(str(self.game_id)), _ResignButton(str(self.game_id))))
         elif solo and snapshot.game.status is GameStatus.FINISHED:
             components.append(ActionRow(_AgainButton(str(self.game_id))))
 
@@ -282,12 +427,39 @@ class PortauView(DesignerView):
         user = interaction.user
         if user is None:
             return
+        if action.startswith("choose:"):
+            try:
+                index = int(action.removeprefix("choose:"))
+            except ValueError:
+                await interaction.response.send_message("Choose a card first.", ephemeral=True)
+                return
+            await interaction.response.edit_message(
+                view=PortauView(
+                    self.snapshot,
+                    self.services,
+                    seat=self.seat,
+                    client=interaction.client,
+                    joker_index=index,
+                )
+            )
+            return
+        if action == "cancel_choose":
+            await interaction.response.edit_message(
+                view=PortauView(
+                    self.snapshot,
+                    self.services,
+                    seat=self.seat,
+                    client=interaction.client,
+                )
+            )
+            return
+
         await interaction.response.defer()
         try:
             if action == "resign":
                 snapshot = await self.services.game.resign(self.game_id, user.id)
             else:
-                raise GameError("That action is not available from the board.")
+                snapshot = await self.services.game.play(self.game_id, user.id, action)
         except StaleMove as error:
             await interaction.followup.send(str(error), ephemeral=True)
             current = await self.services.game.get(self.game_id)
@@ -395,7 +567,7 @@ class PortauHandView(DesignerView):
         else:
             player = self.state.players[self.seat]
             trades = "trade" if player.trades_left == 1 else "trades"
-            cards = " ".join(str(_card_emoji(card)) for card in player.hand) or "-# No cards."
+            cards = _card_row(player.hand, _card_emoji)
             components.append(TextDisplay(f"**Your hand** · **{player.score} pts** · {player.trades_left} {trades} left\n{cards}"))
             if not active:
                 components.append(TextDisplay(result_text(snapshot) or "-# Game over."))
@@ -409,7 +581,15 @@ class PortauHandView(DesignerView):
                 else:
                     components.append(TextDisplay("-# Waiting for the bot."))
             else:
-                components.extend(self._action_components(player, legal))
+                components.extend(
+                    _action_components(
+                        state=self.state,
+                        seat=self.seat,
+                        game_id=str(self.game_id),
+                        legal=legal,
+                        joker_index=self.joker_index,
+                    )
+                )
 
         if active and my_turn:
             subtitle = "-# Play a card, or spend 1 point to trade one."
@@ -429,102 +609,6 @@ class PortauHandView(DesignerView):
                 delete_button=False,
             )
         )
-
-    def _action_components(self, player: PortauPlayer, legal: set[str]) -> list[Any]:
-        if self.state is None:
-            return []
-        components: list[Any] = []
-        if self.joker_index is not None and self._joker_actions(legal):
-            components.append(TextDisplay("**Choose a slot for the Joker**"))
-            actions = sorted(
-                self._joker_actions(legal),
-                key=lambda action: int(action.split(":")[2]),
-            )
-            buttons: list[Button[Any]] = []
-            for action in actions:
-                slot = int(action.split(":")[2])
-                style = ButtonStyle.primary if points_for(self.state.board, slot) == 7 else ButtonStyle.secondary
-                buttons.append(
-                    _PanelButton(
-                        game_id=str(self.game_id),
-                        key=f"play:{self.joker_index}:{slot}",
-                        action=action,
-                        emoji=_slot_emoji(self.state.board, slot),
-                        label=RANKS[slot],
-                        style=style,
-                    )
-                )
-            for start in range(0, len(buttons), 5):
-                components.append(ActionRow(*buttons[start : start + 5]))
-            components.append(
-                ActionRow(
-                    _PanelButton(
-                        game_id=str(self.game_id),
-                        key="cancel",
-                        action="cancel_choose",
-                        label="Back",
-                    )
-                )
-            )
-            return components
-
-        components.append(TextDisplay("**Play a card**"))
-        play_buttons: list[Button[Any]] = []
-        for index, card in enumerate(player.hand):
-            if is_joker(card):
-                enabled = any(action.startswith(f"play:{index}:") for action in legal)
-                action = f"choose:{index}"
-            else:
-                enabled = f"play:{index}" in legal
-                action = f"play:{index}"
-            play_buttons.append(
-                _PanelButton(
-                    game_id=str(self.game_id),
-                    key=f"play:{index}",
-                    action=action,
-                    emoji=_card_emoji(card),
-                    style=ButtonStyle.primary if enabled else ButtonStyle.secondary,
-                    disabled=not enabled,
-                )
-            )
-        components.append(ActionRow(*play_buttons))
-
-        trades = "trade" if player.trades_left == 1 else "trades"
-        components.append(TextDisplay(f"**Trade a card** — costs 1 point · {player.trades_left} {trades} left"))
-        trade_buttons: list[Button[Any]] = []
-        for index, card in enumerate(player.hand):
-            enabled = f"trade:{index}" in legal
-            trade_buttons.append(
-                _PanelButton(
-                    game_id=str(self.game_id),
-                    key=f"trade:{index}",
-                    action=f"trade:{index}",
-                    emoji=_card_emoji(card),
-                    style=ButtonStyle.secondary,
-                    disabled=not enabled,
-                )
-            )
-        components.append(ActionRow(*trade_buttons))
-
-        if "discard" in legal:
-            components.append(
-                ActionRow(
-                    _PanelButton(
-                        game_id=str(self.game_id),
-                        key="discard",
-                        action="discard",
-                        label="Discard all",
-                        style=ButtonStyle.danger,
-                    )
-                )
-            )
-        return components
-
-    def _joker_actions(self, legal: set[str]) -> list[str]:
-        if self.joker_index is None:
-            return []
-        prefix = f"play:{self.joker_index}:"
-        return [action for action in legal if action.startswith(prefix)]
 
     async def act(self, interaction: Interaction, action: str) -> None:
         user = interaction.user
