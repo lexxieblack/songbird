@@ -17,6 +17,8 @@ def test_build_registry_contains_the_shipped_games() -> None:
         "deathroll",
         "deathroll_free",
         "hangman",
+        "portau",
+        "portau_solo",
         "tictactoe",
         "tictactoe_solo",
     }

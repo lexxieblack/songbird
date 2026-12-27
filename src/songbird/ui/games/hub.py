@@ -1,5 +1,6 @@
 """The /games hub, wallet panel, and leaderboard page."""
 
+import math
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
@@ -10,6 +11,8 @@ from songbird.db.models.games.game import GameStats
 from songbird.db.models.games.wallet import GameWallet, LedgerEntry
 from songbird.games.base import GameMeta
 from songbird.ui.custom_components import CallbackButton, ChannelSelect, generate_container, toggle_section
+
+GAMES_PER_PAGE = 8
 
 
 def _on_off(enabled: bool) -> str:
@@ -49,11 +52,18 @@ class GamesHubView(DesignerView):
         on_daily: Callable[[Interaction], Awaitable[None]] | None = None,
         on_play: Callable[[Interaction, str], Awaitable[None]] | None = None,
         on_how: Callable[[Interaction], Awaitable[None]] | None = None,
+        on_page: Callable[[Interaction, int], Awaitable[None]] | None = None,
         author_id: int | None = None,
         claim_available: bool = True,
         daily_available: bool = False,
+        page: int = 0,
     ) -> None:
         super().__init__(timeout=300)
+
+        total_pages = max(1, math.ceil(len(metas) / GAMES_PER_PAGE))
+        page = max(0, min(page, total_pages - 1))
+        start = page * GAMES_PER_PAGE
+        visible = metas[start : start + GAMES_PER_PAGE]
 
         components: list[Any] = [
             TextDisplay(
@@ -62,9 +72,8 @@ class GamesHubView(DesignerView):
                 f"{len(ledger)} recent transaction{'s' if len(ledger) != 1 else ''}"
             )
         ]
-        components.append(TextDisplay("**Games**"))
-        if metas:
-            for meta in metas:
+        if visible:
+            for meta in visible:
                 subtitle = f"-# {meta.players} player{'s' if meta.players != 1 else ''}"
                 if meta.rated:
                     subtitle += " · rated"
@@ -85,6 +94,28 @@ class GamesHubView(DesignerView):
         if daily_available:
             components.append(TextDisplay("**📡 Daily transmission**\n-# Five letters, six guesses, one UTC day."))
 
+        if total_pages > 1:
+            page_buttons: list[CallbackButton] = []
+            if on_page is not None:
+                page_buttons.append(
+                    CallbackButton(
+                        "Previous",
+                        lambda interaction: on_page(interaction, page - 1),
+                        author_id=author_id,
+                        disabled=page == 0,
+                    )
+                )
+                page_buttons.append(
+                    CallbackButton(
+                        "Next",
+                        lambda interaction: on_page(interaction, page + 1),
+                        author_id=author_id,
+                        disabled=page == total_pages - 1,
+                    )
+                )
+            if page_buttons:
+                components.append(ActionRow(*page_buttons))
+
         buttons = [CallbackButton("Wallet", on_wallet, author_id=author_id)]
         if daily_available and on_daily is not None:
             buttons.append(CallbackButton("Daily", on_daily, author_id=author_id))
@@ -100,10 +131,14 @@ class GamesHubView(DesignerView):
             buttons.append(CallbackButton("How to play", on_how, author_id=author_id))
         components.append(ActionRow(*buttons))
 
+        subtitle = "-# Daily puzzles, versus tables, and eddies"
+        if total_pages > 1:
+            subtitle += f"\n-# Page {page + 1} of {total_pages}"
+
         self.add_item(
             generate_container(
                 title="## Games",
-                subtitle="-# Daily puzzles, versus tables, and eddies",
+                subtitle=subtitle,
                 components=components,
                 delete_author_id=author_id,
             )

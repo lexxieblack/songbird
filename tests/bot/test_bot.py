@@ -15,6 +15,7 @@ from songbird.games.blackjack import BlackjackEngine
 from songbird.games.connect4 import Connect4Engine
 from songbird.games.deathroll import DeathrollEngine
 from songbird.games.hangman import HangmanEngine
+from songbird.games.portau import PortauEngine, SoloPortauEngine
 from songbird.games.tictactoe import SoloTicTacToeEngine, TicTacToeEngine
 from songbird.services.container import ServiceContainer
 from tests.support.bot_settings import make_bot_settings
@@ -29,6 +30,8 @@ _GAMES = {
     "deathroll": DeathrollEngine(),
     "deathroll_free": DeathrollEngine(free=True),
     "hangman": HangmanEngine(["planet"]),
+    "portau": PortauEngine(),
+    "portau_solo": SoloPortauEngine(),
     "tictactoe": TicTacToeEngine(),
     "tictactoe_solo": SoloTicTacToeEngine(),
 }

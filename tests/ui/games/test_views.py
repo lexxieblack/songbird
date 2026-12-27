@@ -7,10 +7,13 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from discord.ui import Section
 
+from songbird.config import GamesSettings
 from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus
 from songbird.db.models.games.wallet import GameWallet, LedgerEntry
 from songbird.games.base import GameMeta
+from songbird.games.registry import build_registry
 from songbird.ui.games.help import HelpView
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, WalletView
 from songbird.ui.games.lobby import LobbyView
@@ -18,6 +21,27 @@ from songbird.utils.constants import Text
 from tests.ui.fakes import FakeInteraction, as_interaction, button_in, container_of, toggle_in
 
 pytestmark = pytest.mark.discord
+
+
+def _hub_text(view: GamesHubView) -> str:
+    texts: list[str] = []
+    for item in container_of(view).items:
+        if hasattr(item, "content"):
+            texts.append(item.content)
+        elif isinstance(item, Section):
+            texts.extend(child.content for child in item.items if hasattr(child, "content"))
+    return "\n".join(texts)
+
+
+def _component_count(components: list[dict[str, Any]]) -> int:
+    total = 0
+    for component in components:
+        total += 1 + _component_count(component.get("components", []))
+        accessory = component.get("accessory")
+        if isinstance(accessory, dict):
+            total += _component_count([accessory])
+    return total
+
 
 WALLET = GameWallet(
     user_id=7,
@@ -97,6 +121,81 @@ async def test_settings_toggle_sends_the_opposite_value() -> None:
     call = on_toggle.await_args
     assert call is not None
     assert call.args[1] is False
+
+
+async def test_hub_fits_discords_component_cap_with_every_game() -> None:
+    metas = [engine.meta for engine in build_registry(GamesSettings()).values()]
+    view = GamesHubView(
+        WALLET,
+        _ledger(),
+        metas,
+        on_wallet=AsyncMock(),
+        on_claim=AsyncMock(),
+        on_daily=AsyncMock(),
+        on_play=AsyncMock(),
+        on_how=AsyncMock(),
+        on_page=AsyncMock(),
+        author_id=7,
+        daily_available=True,
+    )
+
+    assert _component_count(view.to_components()) <= 40
+
+
+async def test_hub_paginates_games_and_stays_under_the_component_cap() -> None:
+    metas = [GameMeta(kind=f"game{index}", name=f"Game {index}", emoji="🧪") for index in range(20)]
+    on_page = AsyncMock()
+    pages = [
+        GamesHubView(
+            WALLET,
+            _ledger(),
+            metas,
+            on_wallet=AsyncMock(),
+            on_claim=AsyncMock(),
+            on_daily=AsyncMock(),
+            on_play=AsyncMock(),
+            on_how=AsyncMock(),
+            on_page=on_page,
+            author_id=7,
+            daily_available=True,
+            page=page,
+        )
+        for page in range(3)
+    ]
+
+    assert all(_component_count(view.to_components()) <= 40 for view in pages)
+    first = _hub_text(pages[0])
+    last = _hub_text(pages[2])
+    assert "Page 1 of 3" in first and "Game 0" in first and "Game 8" not in first
+    assert "Page 3 of 3" in last and "Game 19" in last and "Game 0" not in last
+    assert button_in(pages[0], "Previous").disabled is True
+    assert button_in(pages[0], "Next").disabled is False
+    assert button_in(pages[2], "Previous").disabled is False
+    assert button_in(pages[2], "Next").disabled is True
+
+    interaction = FakeInteraction()
+    await button_in(pages[0], "Next").callback(as_interaction(interaction))
+    on_page.assert_awaited_once()
+    call = on_page.await_args
+    assert call is not None
+    assert call.args[0] is interaction and call.args[1] == 1
+
+
+async def test_hub_clamps_an_out_of_range_page() -> None:
+    metas = [GameMeta(kind=f"game{index}", name=f"Game {index}", emoji="🧪") for index in range(20)]
+    view = GamesHubView(
+        WALLET,
+        _ledger(),
+        metas,
+        on_wallet=AsyncMock(),
+        on_claim=AsyncMock(),
+        on_page=AsyncMock(),
+        author_id=7,
+        page=99,
+    )
+
+    assert "Page 3 of 3" in _hub_text(view)
+    assert button_in(view, "Next").disabled is True
 
 
 async def test_hub_play_button_starts_the_game_kind() -> None:

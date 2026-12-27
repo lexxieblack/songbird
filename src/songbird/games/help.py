@@ -47,6 +47,30 @@ PAGES: dict[str, str] = {
         "letter costs a life. Repeating a letter is rejected and costs nothing.\n\n"
         "**To win** — reveal the whole word. Too many wrong letters ends the round. Free to play, no stake."
     ),
+    "portau": (
+        "**Goal** — score more points than your opponent across Portau's 13-slot board.\n\n"
+        "**How it plays** — hands are open: both players see four cards each. Ranks run A to K; a card only "
+        "fits its own rank's slot, while a Joker fits anywhere and scores like that slot. The opening card "
+        "fills its rank's slot and the first player is random. Placing at an edge scores 2, between two "
+        "cards at uneven distances scores 4, and at the exact midpoint scores 7.\n\n"
+        "**Your turn** — play one card, then draw back to four. Before playing you may spend 1 point to trade "
+        "a hand card for the top of the deck (a card drawn that way cannot be traded again that turn), up to "
+        "4 trades per match. Playing the real card into a Joker's slot steals the Joker for 0 points and ends "
+        "your turn without a draw. If you have no playable card, discard your hand and draw four new cards; "
+        "your turn ends.\n\n"
+        "**To win** — the match ends when all 13 slots are filled. The higher score wins and ties are draws. "
+        "Unrated; the host sets a wager or enters 0 for a free match."
+    ),
+    "portau_solo": (
+        "**Goal** — beat the bot at Portau.\n\n"
+        "**How it plays** — the same open-hand rules as two-player Portau: four cards each, A to K slots, "
+        "one opening card from the deck, and a random first player. The bot uses the full rules, including "
+        "trades, Joker steals, and discarding when stuck.\n\n"
+        "**Scoring** — 2 at an edge, 4 between cards at uneven distances, and 7 at the exact midpoint. Empty "
+        "slots glow dimly for 4 points and brightly for 7 points. A Joker scores like the slot it fills.\n\n"
+        "**To win** — the board fills after 13 cards; the higher score wins and ties are draws. Free practice: "
+        "no stake and no rating."
+    ),
     "tictactoe": (
         "**Goal** — three in a row.\n\n"
         "**How it plays** — a 3×3 board. X moves first and turns alternate; click an empty cell to place your mark.\n\n"

@@ -15,6 +15,8 @@ _KINDS = [
     "deathroll",
     "deathroll_free",
     "hangman",
+    "portau",
+    "portau_solo",
     "tictactoe",
     "tictactoe_solo",
 ]
