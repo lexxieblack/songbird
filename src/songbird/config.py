@@ -1,7 +1,7 @@
 import logging
 import re
 from string import Formatter
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import urlparse
 
 from pydantic import (
@@ -98,6 +98,7 @@ class BotSettings(_ConfigModel):
     support_links: list[SupportLink] = Field(default_factory=list, max_length=5)
     debug_guild_id: int | None = None
     management_guild_id: int | None = None
+    emoji_set: Literal["songbird", "devbird"] = "songbird"
 
     @field_validator("status", mode="before")
     @classmethod

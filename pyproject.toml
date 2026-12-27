@@ -22,6 +22,7 @@ dependencies = [
     "imageio-ffmpeg>=0.8.2",
     "numpy>=2.5.5",
     "opencv-python-headless>=5.1.0.95",
+    "python-dotenv>=1.2.2",
 ]
 
 [dependency-groups]
