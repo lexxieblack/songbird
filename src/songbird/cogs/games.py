@@ -19,6 +19,7 @@ from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.help import HelpView, entries
 from songbird.ui.games.hub import GamesHubView, GamesSettingsView, LeaderboardView, WalletView
 from songbird.ui.games.lobby import LobbyView, WagerModal
+from songbird.ui.games.portau import animate_portau_start
 from songbird.ui.games.solo import start_solo
 from songbird.ui.games.transmission import DailyLeaderboardView, TransmissionView
 from songbird.utils.cooldown import check_cooldown
@@ -672,6 +673,7 @@ class GamesCog(BaseCog):
             await interaction.followup.send("I cannot tell which message to use.", ephemeral=True)
             return
 
+        started = False
         try:
             live = await self.services.game.live_game(kind, user_id)
             if live is not None and live.channel_id != channel_id:
@@ -683,6 +685,7 @@ class GamesCog(BaseCog):
                 snapshot: GameSnapshot | None
                 if live.status is GameStatus.LOBBY:
                     snapshot = await self.services.game.start(live.game_id, user_id)
+                    started = True
                 else:
                     snapshot = await self.services.game.get(live.game_id)
                 if snapshot is None:
@@ -697,6 +700,7 @@ class GamesCog(BaseCog):
                     channel_id=channel_id,
                     message_id=message.id,
                 )
+                started = True
         except GameError as error:
             await interaction.followup.send(str(error), ephemeral=True)
             return
@@ -709,6 +713,26 @@ class GamesCog(BaseCog):
             )
             await interaction.followup.send("That game could not be started.", ephemeral=True)
             return
+
+        if snapshot.game.kind == "portau_solo":
+            try:
+                snapshot = await animate_portau_start(
+                    interaction,
+                    snapshot,
+                    self.services,
+                    client=self.bot,
+                    opening=started,
+                )
+            except Exception:
+                self.logger.exception(
+                    "Failed to reveal the Portau start",
+                    user_id=user_id,
+                    username=user.name,
+                    game_id=str(snapshot.game.game_id),
+                )
+                current = await self.services.game.get(snapshot.game.game_id)
+                if current is not None:
+                    snapshot = current
 
         await interaction.edit_original_response(view=render(snapshot, self.services, client=self.bot))
         self.logger.info(

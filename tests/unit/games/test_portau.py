@@ -97,15 +97,29 @@ def test_solo_initial_is_free_and_can_start_with_either_player() -> None:
     bot_first = SOLO.initial([7], seed="s0", bet=0)
     human_first = SOLO.initial([7], seed="s1", bet=0)
 
-    assert bot_first.turn == 0
-    assert sum(card is not None for card in bot_first.board) == 2
+    assert bot_first.turn == 1
+    assert sum(card is not None for card in bot_first.board) == 1
     assert human_first.turn == 0
     assert sum(card is not None for card in human_first.board) == 1
+
+    resolved = SOLO.act(bot_first, 0, "auto")
+    assert resolved.turn == 0
+    assert sum(card is not None for card in resolved.board) == 2
 
     with pytest.raises(InvalidMove, match="free"):
         SOLO.initial([7], seed="seed", bet=10)
     with pytest.raises(InvalidMove, match="free"):
         SOLO.initial([7], seed="seed", bet=0, start=5)
+
+
+def test_solo_bot_turn_steps_match_the_auto_action() -> None:
+    state = SOLO.initial([7], seed="s0", bet=0)
+    steps = SOLO.bot_turn_steps(state)
+
+    assert steps
+    assert steps[-1] == SOLO.act(state, 0, "auto")
+    with pytest.raises(InvalidMove, match="not due"):
+        SOLO.act(steps[-1], 0, "auto")
 
 
 def test_scoring_uses_nearest_occupied_neighbours() -> None:
@@ -435,6 +449,9 @@ def test_solo_games_play_to_a_finish(seed: str) -> None:
             assert finish.seats.keys() == {0}
             assert finish.seats[0] in {"win", "loss", "draw"}
             break
+        if state.turn == 1:
+            state = SOLO.act(state, 0, "auto")
+            continue
         assert state.turn == 0
         actions = SOLO.legal_actions(state, 0)
         assert actions

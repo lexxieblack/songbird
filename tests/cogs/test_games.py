@@ -383,6 +383,29 @@ async def test_hub_play_starts_a_free_solo_game_on_the_message(cog: GamesCog, fa
     assert interaction.edit_original[0]["view"] == "board"
 
 
+async def test_hub_play_reveals_a_new_portau_solo_game(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    interaction = _tictactoe_solo_hub(cog, fake_ctx, live=None)
+    snapshot = _snapshot()
+    snapshot = snapshot.model_copy(update={"game": snapshot.game.model_copy(update={"kind": "portau_solo"})})
+    reveal = AsyncMock(return_value=snapshot)
+
+    with (
+        patch("songbird.cogs.games.start_solo", AsyncMock(return_value=snapshot)),
+        patch("songbird.cogs.games.animate_portau_start", reveal),
+        patch("songbird.cogs.games.render", return_value="board"),
+    ):
+        await cog._hub_lobby(as_interaction(interaction), 7, "portau_solo")
+
+    reveal.assert_awaited_once_with(
+        interaction,
+        snapshot,
+        cog.services,
+        client=cog.bot,
+        opening=True,
+    )
+    assert interaction.edit_original[0]["view"] == "board"
+
+
 async def test_hub_play_resumes_a_live_solo_game_in_the_same_channel(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
     game = _solo_game()
     interaction = _tictactoe_solo_hub(cog, fake_ctx, live=game)

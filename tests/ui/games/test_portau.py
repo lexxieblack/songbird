@@ -23,11 +23,26 @@ from songbird.games.portau import (
     PortauState,
     SoloPortauEngine,
 )
-from songbird.ui.games.portau import PortauHandView, PortauView, build_view
+from songbird.ui.games.portau import (
+    CARD_DELAY,
+    PortauHandView,
+    PortauView,
+    _animate_action,
+    animate_portau_start,
+    build_view,
+)
 from songbird.utils import emojis
 from tests.ui.fakes import FakeInteraction, as_interaction, container_of
 
 pytestmark = pytest.mark.discord
+
+
+@pytest.fixture(autouse=True)
+def _mock_reveal_sleep(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    sleep = AsyncMock()
+    monkeypatch.setattr("songbird.ui.games.portau.sleep", sleep)
+    return sleep
+
 
 VERSUS = PortauEngine()
 SOLO = SoloPortauEngine()
@@ -277,6 +292,204 @@ async def test_finished_solo_board_offers_play_again() -> None:
 
     assert _button(view, "again").label == "Play again"
     assert any("You win" in text for text in _texts(view))
+
+
+async def test_opening_reveal_flips_all_hands_and_board_at_once(
+    _mock_reveal_sleep: AsyncMock,
+) -> None:
+    state = VERSUS.initial([7, 9], seed="seed", bet=0)
+    snapshot = _snapshot(state, message_id=100)
+    services = _services(state, snapshot)
+    client = _client_with_users()
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+
+    returned = await animate_portau_start(
+        as_interaction(interaction),
+        snapshot,
+        services,
+        client=cast(Any, client),
+        opening=True,
+    )
+
+    assert returned is snapshot
+    _mock_reveal_sleep.assert_awaited_once_with(CARD_DELAY)
+    view = interaction.edit_original[-1]["view"]
+    assert isinstance(view, PortauView)
+    assert view.revealing is True
+    assert view.animated_board == frozenset(slot for slot, card in enumerate(state.board) if card is not None)
+    assert len(view.animated_hands) == 8
+    assert _buttons(view) == []
+
+
+async def test_solo_bot_first_opening_then_bot_turn_reveals(
+    _mock_reveal_sleep: AsyncMock,
+) -> None:
+    initial = SOLO.initial([7], seed="s0", bet=0)
+    assert initial.turn == 1
+    after = SOLO.act(initial, 0, "auto")
+    initial_snapshot = _snapshot(initial, kind="portau_solo", message_id=100)
+    after_snapshot = _snapshot(after, kind="portau_solo", message_id=100)
+    services = _services(initial, initial_snapshot, play=AsyncMock(return_value=after_snapshot))
+    client = _client_with_users()
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+
+    returned = await animate_portau_start(
+        as_interaction(interaction),
+        initial_snapshot,
+        services,
+        client=cast(Any, client),
+        opening=True,
+    )
+
+    assert returned is after_snapshot
+    services.game.play.assert_awaited_once_with(initial_snapshot.game.game_id, 7, "auto")
+    views = [entry["view"] for entry in interaction.edit_original]
+    assert len(views) == 3  # opening flip, bot board card, bot draw
+    assert all(isinstance(view, PortauView) and view.revealing for view in views)
+    assert len(views[0].animated_hands) == 8
+    assert views[0].animated_board == frozenset(slot for slot, card in enumerate(initial.board) if card is not None)
+    assert len(views[1].animated_board) == 1
+    assert views[2].animated_hands == frozenset({(1, 3)})
+    assert _mock_reveal_sleep.await_count == 3
+
+
+async def test_playing_a_card_reveals_board_then_draw_for_two_players(
+    _mock_reveal_sleep: AsyncMock,
+) -> None:
+    state = _state()
+    snapshot = _snapshot(state)
+    after_state = VERSUS.act(state, 0, "play:0")
+    after_snapshot = _snapshot(after_state)
+    play = AsyncMock(return_value=after_snapshot)
+    services = _services(state, snapshot, play=play)
+    client = _client_with_users()
+    view = PortauHandView(snapshot, services, user_id=7)
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+
+    await _button(view, "hand:play:0").callback(as_interaction(interaction))
+
+    play.assert_awaited_once_with(snapshot.game.game_id, 7, "play:0")
+    views = [entry["view"] for entry in client.message.edits]
+    assert len(views) == 3  # board card, drawn card, settled board
+    assert isinstance(views[0], PortauView) and views[0].revealing
+    assert views[0].animated_board == frozenset({1})
+    assert views[0].animated_hands == frozenset()
+    assert isinstance(views[1], PortauView) and views[1].revealing
+    assert views[1].animated_board == frozenset()
+    assert views[1].animated_hands == frozenset({(0, 3)})
+    assert isinstance(views[2], PortauView) and not views[2].revealing
+    assert _mock_reveal_sleep.await_count == 2
+
+
+async def test_joker_steal_reveals_board_and_joker_together(
+    _mock_reveal_sleep: AsyncMock,
+) -> None:
+    state = _state(board=_board((0, "AS"), (6, JOKER)), hands=[["7S", "2S", "3S", "4S"], ["5S", "6S", "8S", "9S"]])
+    snapshot = _snapshot(state)
+    after_state = VERSUS.act(state, 0, "play:0")
+    after_snapshot = _snapshot(after_state)
+    services = _services(state, snapshot, play=AsyncMock(return_value=after_snapshot))
+    client = _client_with_users()
+    view = PortauHandView(snapshot, services, user_id=7)
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+
+    await _button(view, "hand:play:0").callback(as_interaction(interaction))
+
+    views = [entry["view"] for entry in client.message.edits]
+    assert len(views) == 2  # steal step + settled board
+    assert isinstance(views[0], PortauView) and views[0].revealing
+    assert views[0].animated_board == frozenset({6})
+    assert views[0].animated_hands == frozenset({(0, 3)})
+    assert _mock_reveal_sleep.await_count == 1
+
+
+async def test_discard_all_reveals_four_cards_together(
+    _mock_reveal_sleep: AsyncMock,
+) -> None:
+    board = _board((0, "AS"), (1, "2S"), (2, "3S"), (3, "4S"), (12, "KS"))
+    state = _state(
+        board=board,
+        hands=[["AS", "2S", "3S", "4S"], ["5S", "6S", "7S", "8S"]],
+        deck=["9S", "10S", "JS", "QS", "KS"],
+    )
+    snapshot = _snapshot(state)
+    after_state = VERSUS.act(state, 0, "discard")
+    after_snapshot = _snapshot(after_state)
+    services = _services(state, snapshot, play=AsyncMock(return_value=after_snapshot))
+    client = _client_with_users()
+    view = PortauHandView(snapshot, services, user_id=7)
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+
+    await _button(view, "hand:discard").callback(as_interaction(interaction))
+
+    views = [entry["view"] for entry in client.message.edits]
+    assert len(views) == 2  # discard step + settled board
+    assert isinstance(views[0], PortauView) and views[0].revealing
+    assert views[0].animated_hands == frozenset({(0, 0), (0, 1), (0, 2), (0, 3)})
+    assert _mock_reveal_sleep.await_count == 1
+
+
+async def test_solo_human_play_reveals_human_then_bot_cards(
+    _mock_reveal_sleep: AsyncMock,
+) -> None:
+    old = SOLO.initial([7], seed="s1", bet=0)
+    action = "play:0"
+    after = SOLO.act(old, 0, action)
+    snapshot = _snapshot(old, kind="portau_solo", message_id=100)
+    after_snapshot = _snapshot(after, kind="portau_solo", message_id=100)
+    services = _services(old, snapshot, play=AsyncMock(return_value=after_snapshot))
+    services.game.state = lambda game: PortauState.model_validate(game.state)
+    client = _client_with_users()
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+
+    await _animate_action(
+        as_interaction(interaction),
+        old_state=old,
+        snapshot=after_snapshot,
+        services=services,
+        action=action,
+        seat=0,
+        client=cast(Any, client),
+    )
+
+    views = [entry["view"] for entry in interaction.edit_original]
+    assert len(views) == 5  # human board, human draw, bot board, bot draw, settled
+    assert [view.revealing for view in views] == [True, True, True, True, False]
+    assert views[0].animated_board == frozenset({12})
+    assert views[1].animated_hands == frozenset({(0, 3)})
+    assert views[2].animated_board == frozenset({7})
+    assert views[3].animated_hands == frozenset({(1, 3)})
+    assert _mock_reveal_sleep.await_count == 4
+
+
+async def test_trade_reveals_only_the_new_hand_card(
+    _mock_reveal_sleep: AsyncMock,
+) -> None:
+    state = _state(scores=(4, 0), hands=[["2S", "7S", "5S", "9S"], ["3S", "6S", "8S", "10S"]])
+    snapshot = _snapshot(state)
+    after_state = VERSUS.act(state, 0, "trade:0")
+    after_snapshot = _snapshot(after_state)
+    services = _services(state, snapshot, play=AsyncMock(return_value=after_snapshot))
+    client = _client_with_users()
+    view = PortauHandView(snapshot, services, user_id=7)
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+
+    await _button(view, "hand:trade:0").callback(as_interaction(interaction))
+
+    views = [entry["view"] for entry in client.message.edits]
+    assert len(views) == 2
+    assert isinstance(views[0], PortauView) and views[0].revealing
+    assert views[0].animated_board == frozenset()
+    assert views[0].animated_hands == frozenset({(0, 3)})
+    assert isinstance(views[1], PortauView) and not views[1].revealing
+    assert _mock_reveal_sleep.await_count == 1
 
 
 async def test_open_hand_sends_an_ephemeral_panel_to_a_player() -> None:

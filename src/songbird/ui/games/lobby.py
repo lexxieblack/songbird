@@ -182,6 +182,16 @@ class LobbyView(DesignerView):
             await interaction.followup.send(str(error), ephemeral=True)
             return
 
+        if action == "start" and snapshot.game.kind in {"portau", "portau_solo"}:
+            from songbird.ui.games.portau import animate_portau_start
+
+            snapshot = await animate_portau_start(
+                interaction,
+                snapshot,
+                self.services,
+                client=interaction.client,
+                opening=True,
+            )
         await refresh_boards(
             interaction,
             snapshot,

@@ -411,10 +411,7 @@ class SoloPortauEngine(PortauEngine):
             raise InvalidMove("Portau Solo is a single-player game.")
         if bet or start:
             raise InvalidMove("Portau Solo is free to play.")
-        state = self._build_state(seed)
-        if state.turn == 1:
-            return self._bot_turn(state)
-        return state
+        return self._build_state(seed)
 
     def act(
         self,
@@ -426,6 +423,12 @@ class SoloPortauEngine(PortauEngine):
     ) -> PortauState:
         if seat != 0:
             raise NotYourTurn
+        if action == "auto":
+            if state.turn != 1:
+                raise InvalidMove("The bot is not due to move.")
+            if board_full(state.board):
+                raise InvalidMove("The game is already over.")
+            return self._bot_turn(state)
         state = super().act(state, seat, action, context=context)
         if self.finish(state) is not None or state.turn != 1:
             return state
@@ -440,16 +443,17 @@ class SoloPortauEngine(PortauEngine):
     def public_text(self, state: PortauState) -> str:
         if board_full(state.board):
             return super().public_text(state)
+        if state.turn == 1:
+            return f"{super().public_text(state)}\n**Bot's move.**"
         return f"{super().public_text(state)}\n**Your move.**"
 
-    def _bot_turn(self, state: PortauState) -> PortauState:
+    def bot_turn_steps(self, state: PortauState) -> list[PortauState]:
+        """The bot's turn as one state per internal action, trades included."""
         seat = state.turn
         if seat != 1 or board_full(state.board):
-            return state
-
+            return []
+        steps: list[PortauState] = []
         for _ in range(MAX_TRADES + 1):
-            if board_full(state.board):
-                return state
             player = state.players[seat]
             plays = self._placements(state, seat)
             dead = [index for index, card in enumerate(player.hand) if self._is_dead(state, card)]
@@ -460,17 +464,25 @@ class SoloPortauEngine(PortauEngine):
             if not plays:
                 index = eligible_dead[0] if eligible_dead else next(index for index, fresh in enumerate(player.fresh) if not fresh)
                 state = self._trade(state, seat, index)
+                steps.append(state)
                 continue
             if eligible_dead and player.score >= 2:
                 state = self._trade(state, seat, eligible_dead[0])
+                steps.append(state)
                 continue
             break
 
         plays = self._placements(state, seat)
         if not plays:
-            return self._discard(state, seat)
+            steps.append(self._discard(state, seat))
+            return steps
         action = self._pick_play(state, seat, plays)
-        return PortauEngine.act(self, state, seat, action)
+        steps.append(PortauEngine.act(self, state, seat, action))
+        return steps
+
+    def _bot_turn(self, state: PortauState) -> PortauState:
+        steps = self.bot_turn_steps(state)
+        return steps[-1] if steps else state
 
     @staticmethod
     def _is_dead(state: PortauState, card: str) -> bool:

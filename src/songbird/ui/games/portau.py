@@ -5,8 +5,9 @@ slots. Actions live in an ephemeral hand panel opened from the persistent
 "Open hand" button so the public board stays readable.
 """
 
+from asyncio import sleep
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import discord
 import structlog
@@ -16,11 +17,14 @@ from discord.ui import ActionRow, BaseView, Button, DesignerView, Section, TextD
 from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, StaleMove
 from songbird.games.portau import (
+    JOKER,
     RANKS,
     SLOTS,
     PortauEngine,
     PortauPlayer,
     PortauState,
+    SoloPortauEngine,
+    board_full,
     card_rank,
     is_joker,
     points_for,
@@ -38,6 +42,7 @@ logger = structlog.get_logger(__name__)
 
 SOLO_KIND = "portau_solo"
 _PANEL_TIMEOUT = 15 * 60
+CARD_DELAY = 1.5
 
 _RANK_EMOJI: dict[str, PartialEmoji] = {
     "A": emojis.CARD_A_STATIC,
@@ -53,6 +58,22 @@ _RANK_EMOJI: dict[str, PartialEmoji] = {
     "J": emojis.CARD_J_STATIC,
     "Q": emojis.CARD_Q_STATIC,
     "K": emojis.CARD_K_STATIC,
+}
+
+_RANK_EMOJI_ANIMATED: dict[str, PartialEmoji] = {
+    "A": emojis.CARD_A,
+    "2": emojis.CARD_2,
+    "3": emojis.CARD_3,
+    "4": emojis.CARD_4,
+    "5": emojis.CARD_5,
+    "6": emojis.CARD_6,
+    "7": emojis.CARD_7,
+    "8": emojis.CARD_8,
+    "9": emojis.CARD_9,
+    "10": emojis.CARD_10,
+    "J": emojis.CARD_J,
+    "Q": emojis.CARD_Q,
+    "K": emojis.CARD_K,
 }
 
 _RANK_LABEL: dict[str, str] = {
@@ -72,16 +93,16 @@ _RANK_LABEL: dict[str, str] = {
 }
 
 
-def _card_emoji(card: str) -> str | PartialEmoji:
+def _card_emoji(card: str, *, animated: bool = False) -> str | PartialEmoji:
     if is_joker(card):
-        return emojis.CARD_JOKER_STATIC
-    return _RANK_EMOJI[card_rank(card)]
+        return emojis.CARD_JOKER if animated else emojis.CARD_JOKER_STATIC
+    return _RANK_EMOJI_ANIMATED[card_rank(card)] if animated else _RANK_EMOJI[card_rank(card)]
 
 
-def _slot_emoji(board: list[str | None], slot: int) -> str | PartialEmoji:
+def _slot_emoji(board: list[str | None], slot: int, *, animated: bool = False) -> str | PartialEmoji:
     card = board[slot]
     if card is not None:
-        return _card_emoji(card)
+        return _card_emoji(card, animated=animated)
     points = points_for(board, slot)
     if points == 7:
         return emojis.PORTAU_SLOT_7
@@ -94,15 +115,19 @@ def _emoji_row(tokens: list[str]) -> str:
     return "# " + " ".join(tokens)
 
 
-def _card_row(cards: list[str], render: Callable[[str], str | PartialEmoji]) -> str:
+def _card_row(
+    cards: list[str],
+    seat: int,
+    animated: frozenset[tuple[int, int]] = frozenset(),
+) -> str:
     if not cards:
         return "-# No cards."
-    return _emoji_row([str(render(card)) for card in cards])
+    return _emoji_row([str(_card_emoji(card, animated=(seat, index) in animated)) for index, card in enumerate(cards)])
 
 
-def _board_text(state: PortauState) -> str:
+def _board_text(state: PortauState, animated_board: frozenset[int] = frozenset()) -> str:
     labels = [_RANK_LABEL[rank] for rank in RANKS]
-    slots = [str(_slot_emoji(state.board, slot)) for slot in range(SLOTS)]
+    slots = [str(_slot_emoji(state.board, slot, animated=slot in animated_board)) for slot in range(SLOTS)]
     lines = [
         "**Board**",
         _emoji_row(labels),
@@ -112,11 +137,132 @@ def _board_text(state: PortauState) -> str:
     return "\n".join(lines)
 
 
-def _hand_text(player: PortauPlayer, label: str, *, turn: bool) -> str:
+def _hand_text(
+    player: PortauPlayer,
+    label: str,
+    *,
+    turn: bool,
+    seat: int,
+    animated: frozenset[tuple[int, int]] = frozenset(),
+) -> str:
     marker = "▶ " if turn else ""
-    cards = _card_row(player.hand, _card_emoji)
+    cards = _card_row(player.hand, seat, animated)
     trades = "trade" if player.trades_left == 1 else "trades"
     return f"{marker}**{label}** · **{player.score} pts** · {player.trades_left} {trades} left\n{cards}"
+
+
+class _RevealStage(NamedTuple):
+    state: PortauState
+    animated_board: frozenset[int] = frozenset()
+    animated_hands: frozenset[tuple[int, int]] = frozenset()
+
+
+def _replace_player(state: PortauState, seat: int, player: PortauPlayer) -> PortauState:
+    players = [player if index == seat else candidate for index, candidate in enumerate(state.players)]
+    return state.model_copy(update={"players": players})
+
+
+def _without_last_card(state: PortauState, seat: int) -> PortauState:
+    player = state.players[seat]
+    if not player.hand:
+        return state
+    updated = player.model_copy(update={"hand": player.hand[:-1], "fresh": player.fresh[:-1]})
+    return _replace_player(state, seat, updated).model_copy(update={"deck_index": max(0, state.deck_index - 1)})
+
+
+def _initial_stage(state: PortauState) -> _RevealStage:
+    board = frozenset(slot for slot, card in enumerate(state.board) if card is not None)
+    hands = frozenset((seat, index) for seat in (0, 1) for index in range(len(state.players[seat].hand)))
+    return _RevealStage(state, animated_board=board, animated_hands=hands)
+
+
+def _human_stages(
+    old_state: PortauState,
+    mid_state: PortauState,
+    action: str,
+    seat: int,
+) -> list[_RevealStage]:
+    player = mid_state.players[seat]
+    if action.startswith("trade:"):
+        return [_RevealStage(mid_state, animated_hands=frozenset({(seat, len(player.hand) - 1)}))]
+    if action == "discard":
+        return [
+            _RevealStage(
+                mid_state,
+                animated_hands=frozenset((seat, index) for index in range(len(player.hand))),
+            )
+        ]
+    if not action.startswith("play:"):
+        return []
+    changed = [slot for slot in range(SLOTS) if old_state.board[slot] != mid_state.board[slot]]
+    if not changed:
+        return []
+    slot = changed[0]
+    old_card = old_state.board[slot]
+    if old_card == JOKER and mid_state.board[slot] != JOKER:
+        return [
+            _RevealStage(
+                mid_state,
+                animated_board=frozenset({slot}),
+                animated_hands=frozenset({(seat, len(player.hand) - 1)}),
+            )
+        ]
+    if board_full(mid_state.board):
+        return [_RevealStage(mid_state, animated_board=frozenset({slot}))]
+    if mid_state.deck_index <= old_state.deck_index:
+        return [_RevealStage(mid_state, animated_board=frozenset({slot}))]
+    board_state = _without_last_card(mid_state, seat)
+    drawn_index = len(player.hand) - 1
+    return [
+        _RevealStage(board_state, animated_board=frozenset({slot})),
+        _RevealStage(mid_state, animated_hands=frozenset({(seat, drawn_index)})),
+    ]
+
+
+def _bot_stages(before: PortauState, steps: list[PortauState]) -> list[_RevealStage]:
+    stages: list[_RevealStage] = []
+    prev = before
+    for step in steps:
+        changed = [slot for slot in range(SLOTS) if prev.board[slot] != step.board[slot]]
+        player = step.players[1]
+        if not changed:
+            if any(player.fresh):
+                stages.append(_RevealStage(step, animated_hands=frozenset({(1, len(player.hand) - 1)})))
+            else:
+                stages.append(
+                    _RevealStage(
+                        step,
+                        animated_hands=frozenset((1, index) for index in range(len(player.hand))),
+                    )
+                )
+            prev = step
+            continue
+        slot = changed[0]
+        old_card = prev.board[slot]
+        if old_card == JOKER and step.board[slot] != JOKER:
+            stages.append(
+                _RevealStage(
+                    step,
+                    animated_board=frozenset({slot}),
+                    animated_hands=frozenset({(1, len(player.hand) - 1)}),
+                )
+            )
+            prev = step
+            continue
+        if board_full(step.board):
+            stages.append(_RevealStage(step, animated_board=frozenset({slot})))
+            prev = step
+            continue
+        if step.deck_index <= prev.deck_index:
+            stages.append(_RevealStage(step, animated_board=frozenset({slot})))
+            prev = step
+            continue
+        board_state = _without_last_card(step, 1)
+        drawn_index = len(player.hand) - 1
+        stages.append(_RevealStage(board_state, animated_board=frozenset({slot})))
+        stages.append(_RevealStage(step, animated_hands=frozenset({(1, drawn_index)})))
+        prev = step
+    return stages
 
 
 def _seat_label(
@@ -317,6 +463,10 @@ class PortauView(DesignerView):
         seat: int | None = None,
         client: discord.Client | None = None,
         joker_index: int | None = None,
+        display_state: PortauState | None = None,
+        animated_board: frozenset[int] = frozenset(),
+        animated_hands: frozenset[tuple[int, int]] = frozenset(),
+        revealing: bool = False,
     ) -> None:
         super().__init__(timeout=None)
         self.snapshot = snapshot
@@ -324,15 +474,19 @@ class PortauView(DesignerView):
         self.seat = seat
         self.client = client
         self.joker_index = joker_index
+        self.animated_board = animated_board
+        self.animated_hands = animated_hands
+        self.revealing = revealing
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
         self.engine = cast(PortauEngine, services.game.engine(snapshot.game.kind))
-        state = services.game.state(snapshot.game)
+        state = display_state if display_state is not None else services.game.state(snapshot.game)
         self.state = state if isinstance(state, PortauState) else None
         active = snapshot.game.status is GameStatus.ACTIVE and self.state is not None
+        interactive = active and not revealing
         solo = self.meta.players == 1
 
-        headline = result_text(snapshot)
+        headline = None if revealing else result_text(snapshot)
         components: list[Any] = []
         if headline is not None:
             components.append(TextDisplay(headline))
@@ -340,16 +494,22 @@ class PortauView(DesignerView):
             for player_seat in (0, 1):
                 player = self.state.players[player_seat]
                 label, avatar = _seat_label(snapshot, player_seat, client)
-                text = _hand_text(player, label, turn=active and self.state.turn == player_seat)
+                text = _hand_text(
+                    player,
+                    label,
+                    turn=active and self.state.turn == player_seat,
+                    seat=player_seat,
+                    animated=animated_hands,
+                )
                 if avatar is not None:
                     components.append(Section(TextDisplay(text), accessory=Thumbnail(url=avatar)))
                 else:
                     components.append(TextDisplay(text))
-            components.append(TextDisplay(_board_text(self.state)))
+            components.append(TextDisplay(_board_text(self.state, animated_board)))
         else:
             components.append(TextDisplay("The board could not be loaded."))
 
-        if active and solo and self.state is not None:
+        if interactive and solo and self.state is not None:
             legal = set(self.engine.legal_actions(self.state, 0))
             components.extend(
                 _action_components(
@@ -360,12 +520,14 @@ class PortauView(DesignerView):
                     joker_index=self.joker_index,
                 )
             )
-        elif active:
+        elif interactive:
             components.append(ActionRow(_OpenHandButton(str(self.game_id)), _ResignButton(str(self.game_id))))
-        elif solo and snapshot.game.status is GameStatus.FINISHED:
+        elif solo and snapshot.game.status is GameStatus.FINISHED and not revealing:
             components.append(ActionRow(_AgainButton(str(self.game_id))))
 
-        if active and self.state is not None:
+        if revealing:
+            subtitle = "-# Revealing…"
+        elif active and self.state is not None:
             turn_user = next(
                 (player.user_id for player in snapshot.players if player.seat == self.state.turn),
                 None,
@@ -483,11 +645,22 @@ class PortauView(DesignerView):
             await interaction.followup.send("That move could not be applied.", ephemeral=True)
             return
 
-        await refresh_boards(
-            interaction,
-            snapshot,
-            lambda board_seat: PortauView(snapshot, self.services, seat=board_seat, client=interaction.client),
-        )
+        if action != "resign" and self.state is not None:
+            await _animate_action(
+                interaction,
+                old_state=self.state,
+                snapshot=snapshot,
+                services=self.services,
+                action=action,
+                seat=self.state.turn,
+                client=interaction.client,
+            )
+        else:
+            await refresh_boards(
+                interaction,
+                snapshot,
+                lambda board_seat: PortauView(snapshot, self.services, seat=board_seat, client=interaction.client),
+            )
 
     async def play_again(self, interaction: Interaction) -> None:
         user = interaction.user
@@ -525,6 +698,21 @@ class PortauView(DesignerView):
             await interaction.followup.send("That game could not be restarted.", ephemeral=True)
             return
 
+        try:
+            snapshot = await animate_portau_start(
+                interaction,
+                snapshot,
+                self.services,
+                client=interaction.client,
+                opening=True,
+            )
+        except Exception:
+            logger.exception(
+                "Failed to reveal another Portau game",
+                user_id=user.id,
+                username=user.name,
+                game_id=str(snapshot.game.game_id),
+            )
         await interaction.edit_original_response(view=PortauView(snapshot, self.services, client=interaction.client))
 
 
@@ -567,7 +755,7 @@ class PortauHandView(DesignerView):
         else:
             player = self.state.players[self.seat]
             trades = "trade" if player.trades_left == 1 else "trades"
-            cards = _card_row(player.hand, _card_emoji)
+            cards = _card_row(player.hand, self.seat)
             components.append(TextDisplay(f"**Your hand** · **{player.score} pts** · {player.trades_left} {trades} left\n{cards}"))
             if not active:
                 components.append(TextDisplay(result_text(snapshot) or "-# Game over."))
@@ -664,12 +852,112 @@ class PortauHandView(DesignerView):
             await interaction.followup.send("That move could not be applied.", ephemeral=True)
             return
 
-        await refresh_boards(
-            interaction,
-            snapshot,
-            lambda board_seat: PortauView(snapshot, self.services, seat=board_seat, client=interaction.client),
-        )
+        if self.state is not None and self.seat is not None:
+            await _animate_action(
+                interaction,
+                old_state=self.state,
+                snapshot=snapshot,
+                services=self.services,
+                action=action,
+                seat=self.seat,
+                client=interaction.client,
+            )
+        else:
+            await refresh_boards(
+                interaction,
+                snapshot,
+                lambda board_seat: PortauView(snapshot, self.services, seat=board_seat, client=interaction.client),
+            )
         await interaction.edit_original_response(view=PortauHandView(snapshot, self.services, user_id=self.user_id))
+
+
+def _reveal_builder(
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    client: discord.Client | None,
+    stage: _RevealStage,
+) -> Callable[[int | None], BaseView]:
+    def build(board_seat: int | None) -> BaseView:
+        return PortauView(
+            snapshot,
+            services,
+            seat=board_seat,
+            client=client,
+            display_state=stage.state,
+            animated_board=stage.animated_board,
+            animated_hands=stage.animated_hands,
+            revealing=True,
+        )
+
+    return build
+
+
+async def _animate_action(
+    interaction: Interaction,
+    *,
+    old_state: PortauState,
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    action: str,
+    seat: int,
+    client: discord.Client | None,
+) -> None:
+    new_state = services.game.state(snapshot.game)
+    stages: list[_RevealStage] = []
+    if isinstance(new_state, PortauState):
+        engine = cast(PortauEngine, services.game.engine(snapshot.game.kind))
+        try:
+            mid_state = PortauEngine.act(engine, old_state, seat, action)
+        except GameError:
+            mid_state = None
+        if mid_state is not None:
+            stages = _human_stages(old_state, mid_state, action, seat)
+            if isinstance(engine, SoloPortauEngine) and mid_state.turn == 1 and not board_full(mid_state.board):
+                steps = engine.bot_turn_steps(mid_state)
+                stages.extend(_bot_stages(mid_state, steps))
+
+    for stage in stages:
+        await refresh_boards(interaction, snapshot, _reveal_builder(snapshot, services, client, stage))
+        await sleep(CARD_DELAY)
+
+    await refresh_boards(
+        interaction,
+        snapshot,
+        lambda board_seat: PortauView(snapshot, services, seat=board_seat, client=client),
+    )
+
+
+async def animate_portau_start(
+    interaction: Interaction,
+    snapshot: GameSnapshot,
+    services: "ServiceContainer",
+    *,
+    client: discord.Client | None,
+    opening: bool = True,
+) -> GameSnapshot:
+    """Show the opening flip, then resolve a pending solo bot turn if there is one."""
+    engine = cast(PortauEngine, services.game.engine(snapshot.game.kind))
+    state = services.game.state(snapshot.game)
+    if not isinstance(state, PortauState):
+        return snapshot
+
+    if opening:
+        stage = _initial_stage(state)
+        await refresh_boards(interaction, snapshot, _reveal_builder(snapshot, services, client, stage))
+        await sleep(CARD_DELAY)
+
+    if snapshot.game.kind == SOLO_KIND and state.turn == 1 and isinstance(engine, SoloPortauEngine):
+        player_id = snapshot.players[0].user_id if snapshot.players else None
+        if player_id is None:
+            return snapshot
+        updated = await services.game.play(snapshot.game.game_id, player_id, "auto")
+        steps = engine.bot_turn_steps(state)
+        for stage in _bot_stages(state, steps):
+            await refresh_boards(interaction, updated, _reveal_builder(updated, services, client, stage))
+            await sleep(CARD_DELAY)
+        return updated
+
+    return snapshot
 
 
 def build_view(
