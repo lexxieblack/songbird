@@ -1,3 +1,11 @@
+## 4.1.2 — 2026-12-28
+
+### Improved
+- Portau and Portau Solo now show the Portau logo in the games hub, and active game boards mark the current turn with a pink arrow.
+
+### Fixed
+- `/games challenge` now recognises group DMs even when Discord omits channel details.
+
 ## 4.1.1 — 2026-12-28
 
 ### Fixed

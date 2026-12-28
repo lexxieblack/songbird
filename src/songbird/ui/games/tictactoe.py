@@ -16,6 +16,7 @@ from songbird.games.tictactoe import CELLS, EMPTY, MARKS, TicTacToeEngine, TicTa
 from songbird.ui.custom_components import generate_container
 from songbird.ui.games.boards import refresh_boards, result_text
 from songbird.ui.games.solo import start_solo
+from songbird.utils import emojis
 
 if TYPE_CHECKING:
     from songbird.services.container import ServiceContainer
@@ -111,7 +112,9 @@ class TicTacToeView(DesignerView):
             else None
         )
         if turn_user is not None:
-            text = f"**<@{turn_user}> to move.**"
+            text = f"**{emojis.TURN_ARROW} <@{turn_user}> to move.**"
+        elif solo and active:
+            text = f"**{emojis.TURN_ARROW} {text}**"
 
         # The buttons are the board, so the text is just the state of play.
         components: list[Any] = [TextDisplay(outcome or text), TextDisplay(f"{players}{bet}")]

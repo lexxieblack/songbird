@@ -227,6 +227,7 @@ async def test_challenge_rejects_a_one_to_one_dm(cog: GamesCog, fake_ctx: discor
     ctx = _ctx(fake_ctx)
     cast(Any, ctx).guild = None
     cast(Any, ctx).channel = SimpleNamespace(type=discord.ChannelType.private)
+    cast(Any, ctx.interaction).context = discord.InteractionContextType.bot_dm
     services = cast(Any, cog.services)
     services.game.meta = lambda _kind: DummyEngine().meta
     invitee = SimpleNamespace(id=99, name="invitee", bot=False, mention="<@99>")
@@ -240,7 +241,9 @@ async def test_challenge_rejects_a_one_to_one_dm(cog: GamesCog, fake_ctx: discor
 async def test_challenge_in_a_group_dm_uses_one_shared_board(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
     ctx = _ctx(fake_ctx)
     cast(Any, ctx).guild = None
-    cast(Any, ctx).channel = SimpleNamespace(type=discord.ChannelType.group)
+    # Py-cord can fall back to a private-channel PartialMessageable when the group DM payload omits channel data.
+    cast(Any, ctx).channel = SimpleNamespace(type=discord.ChannelType.private)
+    cast(Any, ctx.interaction).context = discord.InteractionContextType.private_channel
     services = cast(Any, cog.services)
     snapshot = _snapshot()
     services.game.meta = lambda _kind: DummyEngine().meta
@@ -269,6 +272,7 @@ async def test_challenge_blocks_battleship_in_group_dms(cog: GamesCog, fake_ctx:
     ctx = _ctx(fake_ctx)
     cast(Any, ctx).guild = None
     cast(Any, ctx).channel = SimpleNamespace(type=discord.ChannelType.group)
+    cast(Any, ctx.interaction).context = discord.InteractionContextType.private_channel
     services = cast(Any, cog.services)
     services.game.meta = lambda _kind: BattleshipEngine().meta
     invitee = SimpleNamespace(id=99, name="invitee", bot=False, mention="<@99>")

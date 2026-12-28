@@ -66,3 +66,5 @@ PORTAU_SLOT_EMPTY = _emoji("portau_slot_empty", devbird=1586872911166177370, son
 PORTAU_SLOT_4 = _emoji("portau_slot_4", devbird=1586872898260443289, songbird=1586872715027939348)
 PORTAU_SLOT_7 = _emoji("portau_slot_7", devbird=1586872909404831916, songbird=1586872717066371183)
 PORTAU_LOGO = _emoji("portau_logo", devbird=1586872896351899659, songbird=1586872712243060908)
+
+TURN_ARROW = _emoji("turn_arrow", devbird=1587103391858036877, songbird=1587103538574663844)

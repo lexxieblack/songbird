@@ -19,7 +19,7 @@ from songbird.games.base import (
     InvalidMove,
     NotYourTurn,
 )
-from songbird.utils.emojis import BLANK_BLOCK
+from songbird.utils.emojis import BLANK_BLOCK, TURN_ARROW
 
 SIZE: Final = 10
 CELLS: Final = SIZE * SIZE
@@ -435,5 +435,5 @@ class BattleshipEngine(BaseEngine[BattleshipState]):
             else:
                 parts.append(f"{colour} fired at {where}: {shot.result}.")
         turn_name = (names or {}).get(state.turn, _COLOURS[state.turn])
-        parts.append(f"{turn_name} to fire.")
+        parts.append(f"{TURN_ARROW} {turn_name} to fire.")
         return " ".join(parts)

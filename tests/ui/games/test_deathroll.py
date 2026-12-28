@@ -12,6 +12,7 @@ from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameSt
 from songbird.games.base import NotYourTurn
 from songbird.games.deathroll import DeathrollEngine, DeathrollState, Roll
 from songbird.ui.games.deathroll import DeathrollView
+from songbird.utils import emojis
 from tests.ui.fakes import FakeInteraction, as_interaction, button_in, container_of
 
 pytestmark = pytest.mark.discord
@@ -122,7 +123,7 @@ async def test_the_board_names_the_seat_on_turn_and_the_range() -> None:
 
     texts = "\n".join(_texts(view))
 
-    assert "**<@7>'s turn.**" in texts
+    assert f"**{emojis.TURN_ARROW} <@7>'s turn.**" in texts
     assert "**Range 1–100**" in texts
     assert "No rolls yet." in texts
 
