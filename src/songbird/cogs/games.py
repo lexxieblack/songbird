@@ -326,7 +326,7 @@ class GamesCog(BaseCog):
         if await self._blocked(ctx):
             return
         if ctx.guild is None:
-            await self.send_error(ctx, "Open lobbies need a server. Use `/games challenge` in a DM instead.")
+            await self.send_error(ctx, "Open lobbies need a server. Use `/games challenge` in a group DM instead.")
             return
         await check_cooldown(self._lobby_cooldown, ctx.author, self.bot)
 
@@ -538,7 +538,7 @@ class GamesCog(BaseCog):
         channel = interaction.channel
         if interaction.guild is None or interaction.channel_id is None or not isinstance(channel, Messageable):
             await interaction.response.send_message(
-                "Open lobbies need a server. Use `/games challenge` in a DM.",
+                "Open lobbies need a server. Use `/games challenge` in a group DM.",
                 ephemeral=True,
             )
             return
@@ -570,7 +570,7 @@ class GamesCog(BaseCog):
         channel = interaction.channel
         if user is None or interaction.guild is None or interaction.channel_id is None or not isinstance(channel, Messageable):
             await interaction.followup.send(
-                "Open lobbies need a server. Use `/games challenge` in a DM.",
+                "Open lobbies need a server. Use `/games challenge` in a group DM.",
                 ephemeral=True,
             )
             return
