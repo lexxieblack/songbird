@@ -319,7 +319,9 @@ async def test_opening_reveal_flips_all_hands_and_board_at_once(
     assert view.revealing is True
     assert view.animated_board == frozenset(slot for slot, card in enumerate(state.board) if card is not None)
     assert len(view.animated_hands) == 8
-    assert _buttons(view) == []
+    buttons = _buttons(view)
+    assert buttons
+    assert all(button.disabled for button in buttons)
 
 
 async def test_solo_bot_first_opening_then_bot_turn_reveals(
@@ -492,6 +494,74 @@ async def test_trade_reveals_only_the_new_hand_card(
     assert _mock_reveal_sleep.await_count == 1
 
 
+async def test_refresh_rebuilds_a_waiting_hand_panel() -> None:
+    waiting_state = _state(turn=1)
+    snapshot = _snapshot(waiting_state)
+    active_state = waiting_state.model_copy(update={"turn": 0})
+    current = snapshot.model_copy(update={"game": snapshot.game.model_copy(update={"state": active_state.model_dump(mode="json")})})
+    services = _services(waiting_state, snapshot, get=AsyncMock(return_value=current))
+    services.game.state = lambda game: PortauState.model_validate(game.state)
+    view = PortauHandView(snapshot, services, user_id=7)
+    interaction = FakeInteraction(user_id=7)
+
+    await _button(view, "hand:refresh").callback(as_interaction(interaction))
+
+    services.game.get.assert_awaited_once_with(snapshot.game.game_id)
+    assert interaction.response.defer_calls
+    refreshed = interaction.edit_original[-1]["view"]
+    assert isinstance(refreshed, PortauHandView)
+    assert _button(refreshed, "hand:play:0").disabled is False
+
+
+async def test_finished_boards_and_panels_keep_disabled_buttons() -> None:
+    full_state = _state(board=[RANKS[slot] + "S" for slot in range(SLOTS)])
+    solo_snapshot = _snapshot(full_state, kind="portau_solo", status=GameStatus.FINISHED, bet=0)
+    solo_snapshot.players[0].outcome = Outcome.WIN
+    solo_view = PortauView(solo_snapshot, _services(full_state, solo_snapshot))
+
+    assert _button(solo_view, "hand:play:0").disabled is True
+    assert _button(solo_view, "hand:trade:0").disabled is True
+    assert _button(solo_view, "again").disabled is False
+
+    versus_snapshot = _snapshot(full_state, status=GameStatus.FINISHED)
+    versus_snapshot.players[0].outcome = Outcome.WIN
+    versus_snapshot.players[1].outcome = Outcome.LOSS
+    versus_view = PortauView(versus_snapshot, _services(full_state, versus_snapshot))
+
+    assert _button(versus_view, "open_hand").disabled is True
+    assert _button(versus_view, "resign").disabled is True
+
+    panel = PortauHandView(versus_snapshot, _services(full_state, versus_snapshot), user_id=7)
+    assert _button(panel, "hand:play:0").disabled is True
+    assert _button(panel, "hand:trade:0").disabled is True
+    assert _button(panel, "hand:refresh").disabled is False
+
+
+async def test_group_dm_board_has_inline_controls_and_updates_in_place() -> None:
+    state = _state(turn=0)
+    snapshot = _snapshot(state, guild_id=None, message_id=100)
+    after_state = VERSUS.act(state, 0, "play:0")
+    after_snapshot = _snapshot(after_state, guild_id=None, message_id=100)
+    play = AsyncMock(return_value=after_snapshot)
+    services = _services(state, snapshot, play=play)
+    services.game.state = lambda game: PortauState.model_validate(game.state)
+    client = _client_with_users()
+    view = PortauView(snapshot, services, client=cast(Any, client))
+
+    assert _button(view, "hand:play:0").disabled is False
+    assert _button(view, "resign").disabled is False
+    with pytest.raises(AssertionError):
+        _button(view, "open_hand")
+
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+    await _button(view, "hand:play:0").callback(as_interaction(interaction))
+
+    play.assert_awaited_once_with(snapshot.game.game_id, 7, "play:0")
+    assert isinstance(interaction.edit_original[-1]["view"], PortauView)
+    assert client.message.edits == []
+
+
 async def test_open_hand_sends_an_ephemeral_panel_to_a_player() -> None:
     state = _state()
     snapshot = _snapshot(state)
@@ -541,7 +611,14 @@ async def test_hand_panel_waits_for_the_other_player() -> None:
     snapshot = _snapshot(state)
     view = PortauHandView(snapshot, _services(state, snapshot), user_id=7)
 
-    assert _buttons(view) == []
+    buttons = _buttons(view)
+    actions = [
+        button for button in buttons if ":hand:play:" in (button.custom_id or "") or ":hand:trade:" in (button.custom_id or "")
+    ]
+    assert len(actions) == HAND_SIZE * 2
+    assert all(button.disabled for button in actions)
+    refresh = _button(view, "hand:refresh")
+    assert refresh.disabled is False
     assert any("Waiting for <@9>" in text for text in _texts(view))
 
 

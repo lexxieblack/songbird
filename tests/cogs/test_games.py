@@ -15,6 +15,7 @@ from songbird.db.models.games.daily import DailyLeaderboardRow, DailyStatus
 from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameStatus
 from songbird.db.models.games.wallet import GameWallet
 from songbird.games.base import GameMeta, UnknownGame
+from songbird.games.battleship import BattleshipEngine
 from songbird.ui.custom_components import ChannelSelect
 from songbird.ui.games.blackjack import BetView
 from songbird.ui.games.help import HelpView
@@ -222,12 +223,60 @@ async def test_challenge_pings_only_the_invitee(cog: GamesCog, fake_ctx: discord
     assert mentions["parse"] == []
 
 
+async def test_challenge_rejects_a_one_to_one_dm(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _ctx(fake_ctx)
+    cast(Any, ctx).guild = None
+    cast(Any, ctx).channel = SimpleNamespace(type=discord.ChannelType.private)
+    services = cast(Any, cog.services)
+    services.game.meta = lambda _kind: DummyEngine().meta
+    invitee = SimpleNamespace(id=99, name="invitee", bot=False, mention="<@99>")
+
+    await invoke(cog, "challenge", fake_ctx, user=invitee, game="dummy", bet=0)
+
+    assert "group DM" in ctx.respond_calls[0]["embed"].description
+    services.game.create_lobby.assert_not_awaited()
+
+
+async def test_challenge_in_a_group_dm_uses_one_shared_board(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _ctx(fake_ctx)
+    cast(Any, ctx).guild = None
+    cast(Any, ctx).channel = SimpleNamespace(type=discord.ChannelType.group)
+    services = cast(Any, cog.services)
+    snapshot = _snapshot()
+    services.game.meta = lambda _kind: DummyEngine().meta
+    services.game.create_lobby = AsyncMock(return_value=snapshot)
+    invitee = SimpleNamespace(id=99, name="invitee", bot=False, mention="<@99>")
+
+    await invoke(cog, "challenge", fake_ctx, user=invitee, game="dummy", bet=0)
+
+    services.game.create_lobby.assert_awaited_once_with("dummy", 7, None, 123, stake=0, start=None, invitee_id=99)
+    services.game.attach_board.assert_awaited_once_with(snapshot.game.game_id, 123, 999)
+    services.game.attach_seat_board.assert_not_awaited()
+    assert len(ctx.followup.calls) == 2
+    assert "view" in ctx.followup.calls[0][1]
+    assert "<@99>" in ctx.followup.calls[1][1]["content"]
+
+
 async def test_challenge_rejects_yourself(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
     ctx = _ctx(fake_ctx)
 
     await invoke(cog, "challenge", fake_ctx, user=ctx.author, game="dummy", bet=0)
 
     assert ctx.respond_calls[0]["embed"].description == "You cannot challenge yourself."
+
+
+async def test_challenge_blocks_battleship_in_group_dms(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:
+    ctx = _ctx(fake_ctx)
+    cast(Any, ctx).guild = None
+    cast(Any, ctx).channel = SimpleNamespace(type=discord.ChannelType.group)
+    services = cast(Any, cog.services)
+    services.game.meta = lambda _kind: BattleshipEngine().meta
+    invitee = SimpleNamespace(id=99, name="invitee", bot=False, mention="<@99>")
+
+    await invoke(cog, "challenge", fake_ctx, user=invitee, game="battleship", bet=0)
+
+    assert "direct messages" in ctx.respond_calls[0]["embed"].description
+    services.game.create_lobby.assert_not_awaited()
 
 
 async def test_hub_play_asks_for_a_wager_then_opens_the_lobby(cog: GamesCog, fake_ctx: discord.ApplicationContext) -> None:

@@ -282,11 +282,12 @@ def _seat_label(
 
 
 class _OpenHandButton(Button[Any]):
-    def __init__(self, game_id: str) -> None:
+    def __init__(self, game_id: str, *, disabled: bool = False) -> None:
         super().__init__(
             label="Open hand",
             style=ButtonStyle.primary,
             custom_id=f"game:{game_id}:open_hand",
+            disabled=disabled,
         )
 
     async def callback(self, interaction: Interaction) -> None:
@@ -296,11 +297,12 @@ class _OpenHandButton(Button[Any]):
 
 
 class _ResignButton(Button[Any]):
-    def __init__(self, game_id: str) -> None:
+    def __init__(self, game_id: str, *, disabled: bool = False) -> None:
         super().__init__(
             label="Resign",
             style=ButtonStyle.danger,
             custom_id=f"game:{game_id}:resign",
+            disabled=disabled,
         )
 
     async def callback(self, interaction: Interaction) -> None:
@@ -310,11 +312,12 @@ class _ResignButton(Button[Any]):
 
 
 class _AgainButton(Button[Any]):
-    def __init__(self, game_id: str) -> None:
+    def __init__(self, game_id: str, *, disabled: bool = False) -> None:
         super().__init__(
             label="Play again",
             style=ButtonStyle.success,
             custom_id=f"game:{game_id}:again",
+            disabled=disabled,
         )
 
     async def callback(self, interaction: Interaction) -> None:
@@ -350,6 +353,15 @@ class _PanelButton(Button[Any]):
             await view.act(interaction, self.action)
 
 
+def _display_legal_actions(state: PortauState, engine: PortauEngine, seat: int) -> set[str]:
+    if board_full(state.board):
+        return set()
+    if state.turn == seat:
+        return set(engine.legal_actions(state, seat))
+    probe = state.model_copy(update={"turn": seat})
+    return set(engine.legal_actions(probe, seat))
+
+
 def _joker_actions(legal: set[str], joker_index: int | None) -> list[str]:
     if joker_index is None:
         return []
@@ -364,6 +376,7 @@ def _action_components(
     game_id: str,
     legal: set[str],
     joker_index: int | None,
+    disabled: bool = False,
 ) -> list[Any]:
     player = state.players[seat]
     components: list[Any] = []
@@ -374,7 +387,7 @@ def _action_components(
         buttons: list[Button[Any]] = []
         for action in actions:
             slot = int(action.split(":")[2])
-            style = ButtonStyle.primary if points_for(state.board, slot) == 7 else ButtonStyle.secondary
+            style = ButtonStyle.primary if points_for(state.board, slot) == 7 and not disabled else ButtonStyle.secondary
             buttons.append(
                 _PanelButton(
                     game_id=game_id,
@@ -383,6 +396,7 @@ def _action_components(
                     emoji=_slot_emoji(state.board, slot),
                     label=RANKS[slot],
                     style=style,
+                    disabled=disabled,
                 )
             )
         for start in range(0, len(buttons), 5):
@@ -394,6 +408,7 @@ def _action_components(
                     key="cancel",
                     action="cancel_choose",
                     label="Back",
+                    disabled=disabled,
                 )
             )
         )
@@ -403,10 +418,10 @@ def _action_components(
     play_buttons: list[Button[Any]] = []
     for index, card in enumerate(player.hand):
         if is_joker(card):
-            enabled = any(action.startswith(f"play:{index}:") for action in legal)
+            enabled = any(action.startswith(f"play:{index}:") for action in legal) and not disabled
             action = f"choose:{index}"
         else:
-            enabled = f"play:{index}" in legal
+            enabled = f"play:{index}" in legal and not disabled
             action = f"play:{index}"
         play_buttons.append(
             _PanelButton(
@@ -424,7 +439,7 @@ def _action_components(
     components.append(TextDisplay(f"**Trade a card** — costs 1 point · {player.trades_left} {trades} left"))
     trade_buttons: list[Button[Any]] = []
     for index, card in enumerate(player.hand):
-        enabled = f"trade:{index}" in legal
+        enabled = f"trade:{index}" in legal and not disabled
         trade_buttons.append(
             _PanelButton(
                 game_id=game_id,
@@ -446,6 +461,7 @@ def _action_components(
                     action="discard",
                     label="Discard all",
                     style=ButtonStyle.danger,
+                    disabled=disabled,
                 )
             )
         )
@@ -485,6 +501,7 @@ class PortauView(DesignerView):
         active = snapshot.game.status is GameStatus.ACTIVE and self.state is not None
         interactive = active and not revealing
         solo = self.meta.players == 1
+        group_dm = not solo and snapshot.game.guild_id is None
 
         headline = None if revealing else result_text(snapshot)
         components: list[Any] = []
@@ -509,21 +526,31 @@ class PortauView(DesignerView):
         else:
             components.append(TextDisplay("The board could not be loaded."))
 
-        if interactive and solo and self.state is not None:
-            legal = set(self.engine.legal_actions(self.state, 0))
-            components.extend(
-                _action_components(
-                    state=self.state,
-                    seat=0,
-                    game_id=str(self.game_id),
-                    legal=legal,
-                    joker_index=self.joker_index,
+        if solo or group_dm:
+            if self.state is not None:
+                action_seat = 0 if solo else self.state.turn
+                legal = _display_legal_actions(self.state, self.engine, action_seat)
+                components.extend(
+                    _action_components(
+                        state=self.state,
+                        seat=action_seat,
+                        game_id=str(self.game_id),
+                        legal=legal,
+                        joker_index=self.joker_index if interactive else None,
+                        disabled=not interactive,
+                    )
+                )
+                if group_dm:
+                    components.append(ActionRow(_ResignButton(str(self.game_id), disabled=not interactive)))
+            if solo and snapshot.game.status is GameStatus.FINISHED:
+                components.append(ActionRow(_AgainButton(str(self.game_id), disabled=revealing)))
+        else:
+            components.append(
+                ActionRow(
+                    _OpenHandButton(str(self.game_id), disabled=not interactive),
+                    _ResignButton(str(self.game_id), disabled=not interactive),
                 )
             )
-        elif interactive:
-            components.append(ActionRow(_OpenHandButton(str(self.game_id)), _ResignButton(str(self.game_id))))
-        elif solo and snapshot.game.status is GameStatus.FINISHED and not revealing:
-            components.append(ActionRow(_AgainButton(str(self.game_id))))
 
         if revealing:
             subtitle = "-# Revealing…"
@@ -744,8 +771,8 @@ class PortauHandView(DesignerView):
         active = snapshot.game.status is GameStatus.ACTIVE and self.state is not None
         my_turn = active and self.state is not None and self.seat is not None and self.state.turn == self.seat
         legal = (
-            set(self.engine.legal_actions(self.state, self.seat))
-            if my_turn and self.state is not None and self.seat is not None
+            _display_legal_actions(self.state, self.engine, self.seat)
+            if self.state is not None and self.seat is not None
             else set()
         )
 
@@ -768,16 +795,26 @@ class PortauHandView(DesignerView):
                     components.append(TextDisplay(f"-# Waiting for <@{other.user_id}> to move."))
                 else:
                     components.append(TextDisplay("-# Waiting for the bot."))
-            else:
-                components.extend(
-                    _action_components(
-                        state=self.state,
-                        seat=self.seat,
-                        game_id=str(self.game_id),
-                        legal=legal,
-                        joker_index=self.joker_index,
-                    )
+            components.extend(
+                _action_components(
+                    state=self.state,
+                    seat=self.seat,
+                    game_id=str(self.game_id),
+                    legal=legal,
+                    joker_index=self.joker_index if my_turn else None,
+                    disabled=not my_turn,
                 )
+            )
+        components.append(
+            ActionRow(
+                _PanelButton(
+                    game_id=str(self.game_id),
+                    key="refresh",
+                    action="refresh",
+                    label="Refresh",
+                )
+            )
+        )
 
         if active and my_turn:
             subtitle = "-# Play a card, or spend 1 point to trade one."
@@ -804,6 +841,25 @@ class PortauHandView(DesignerView):
             return
         if user.id != self.user_id:
             await interaction.response.send_message("That hand panel is not yours.", ephemeral=True)
+            return
+
+        if action == "refresh":
+            await interaction.response.defer()
+            try:
+                current = await self.services.game.get(self.game_id)
+            except Exception:
+                logger.exception(
+                    "Failed to refresh a Portau hand",
+                    user_id=user.id,
+                    username=user.name,
+                    game_id=str(self.game_id),
+                )
+                await interaction.followup.send("That hand could not be refreshed.", ephemeral=True)
+                return
+            if current is None:
+                await interaction.followup.send("That game is no longer available.", ephemeral=True)
+                return
+            await interaction.edit_original_response(view=PortauHandView(current, self.services, user_id=self.user_id))
             return
 
         if action.startswith("choose:"):

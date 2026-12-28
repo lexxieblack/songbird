@@ -267,18 +267,22 @@ class GamesCog(BaseCog):
             await self.send_error(ctx, "That game is single-player. Open it from the games hub.")
             return
 
-        await ctx.defer()
         guild_id = ctx.guild.id if ctx.guild is not None else None
         if guild_id is not None and ctx.guild is not None and ctx.guild.get_member(user.id) is None:
             await self.send_error(ctx, "That user is not in this server.")
             return
+        if guild_id is None and not self._is_group_dm(ctx.channel):
+            await self.send_error(ctx, "Challenge someone from a server or a group DM.")
+            return
         if guild_id is None and not meta.dm:
             await self.send_error(ctx, "That game cannot be played in direct messages.")
             return
-        channel_id = ctx.channel_id if guild_id is not None else None
-        if guild_id is not None and channel_id is None:
+        channel_id = ctx.channel_id
+        if channel_id is None:
             await self.send_error(ctx, "I cannot tell which channel this challenge belongs to.")
             return
+
+        await ctx.defer()
 
         try:
             snapshot = await self.services.game.create_lobby(
@@ -298,16 +302,11 @@ class GamesCog(BaseCog):
             await self.send_error(ctx, "Failed to create that challenge.")
             return
 
-        if guild_id is None:
-            await self._send_dm_challenge(ctx, snapshot, user)
-            return
-
         view = LobbyView(snapshot, self.services)
 
         message = await ctx.followup.send(view=view, allowed_mentions=discord.AllowedMentions.none(), wait=True)
-        if channel_id is not None:
-            self.bot.add_view(view, message_id=message.id)
-            await self.services.game.attach_board(snapshot.game.game_id, channel_id, message.id)
+        self.bot.add_view(view, message_id=message.id)
+        await self.services.game.attach_board(snapshot.game.game_id, channel_id, message.id)
 
         # A component mention on a followup only highlights; the ping needs content.
         await ctx.followup.send(
@@ -432,58 +431,9 @@ class GamesCog(BaseCog):
 
         await ctx.followup.send(view=render(current), ephemeral=True)
 
-    async def _send_dm_challenge(
-        self,
-        ctx: discord.ApplicationContext,
-        snapshot: GameSnapshot,
-        user: discord.User,
-    ) -> None:
-        host_view = LobbyView(snapshot, self.services)
-        host_message = await ctx.followup.send(
-            view=host_view,
-            allowed_mentions=discord.AllowedMentions.none(),
-            wait=True,
-        )
-        host_channel_id = ctx.channel_id
-        if host_channel_id is not None:
-            self.bot.add_view(host_view, message_id=host_message.id)
-            await self.services.game.attach_seat_board(
-                snapshot.game.game_id,
-                0,
-                host_channel_id,
-                host_message.id,
-            )
-        try:
-            invitee_view = LobbyView(snapshot, self.services)
-            invitee_message = await user.send(
-                view=invitee_view,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-        except discord.Forbidden:
-            self.logger.info(
-                "DM challenge failed; user has DMs closed",
-                user_id=user.id,
-                username=user.name,
-                kind=snapshot.game.kind,
-            )
-            await self.services.game.leave(snapshot.game.game_id, ctx.author.id)
-            await self.send_error(ctx, "I cannot message that user. They may have DMs closed.")
-            return
-
-        self.bot.add_view(invitee_view, message_id=invitee_message.id)
-        await self.services.game.attach_seat_board(
-            snapshot.game.game_id,
-            1,
-            invitee_message.channel.id,
-            invitee_message.id,
-        )
-        self.logger.info(
-            "DM challenge created",
-            user_id=ctx.author.id,
-            username=ctx.author.name,
-            invitee_id=user.id,
-            kind=snapshot.game.kind,
-        )
+    @staticmethod
+    def _is_group_dm(channel: object) -> bool:
+        return isinstance(channel, discord.GroupChannel) or getattr(channel, "type", None) is discord.ChannelType.group
 
     @staticmethod
     def _claim_available(wallet: GameWallet) -> bool:
