@@ -271,7 +271,7 @@ class GamesCog(BaseCog):
         if guild_id is not None and ctx.guild is not None and ctx.guild.get_member(user.id) is None:
             await self.send_error(ctx, "That user is not in this server.")
             return
-        if guild_id is None and not self._is_group_dm(ctx.channel):
+        if guild_id is None and not self._is_group_dm(ctx):
             await self.send_error(ctx, "Challenge someone from a server or a group DM.")
             return
         if guild_id is None and not meta.dm:
@@ -432,8 +432,12 @@ class GamesCog(BaseCog):
         await ctx.followup.send(view=render(current), ephemeral=True)
 
     @staticmethod
-    def _is_group_dm(channel: object) -> bool:
-        return isinstance(channel, discord.GroupChannel) or getattr(channel, "type", None) is discord.ChannelType.group
+    def _is_group_dm(ctx: discord.ApplicationContext) -> bool:
+        context = getattr(ctx.interaction, "context", None)
+        if context is not None:
+            return context is discord.InteractionContextType.private_channel
+        channel = ctx.channel
+        return isinstance(channel, discord.GroupChannel) or getattr(channel, "type", None) == discord.ChannelType.group
 
     @staticmethod
     def _claim_available(wallet: GameWallet) -> bool:
