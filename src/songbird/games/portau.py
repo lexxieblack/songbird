@@ -12,6 +12,7 @@ from typing import Final, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from songbird.games.base import BaseEngine, Finish, GameContext, GameMeta, InvalidMove, NotYourTurn
+from songbird.utils import emojis
 
 RANKS: Final = ("A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K")
 SLOTS: Final = len(RANKS)
@@ -105,7 +106,7 @@ class PortauEngine(BaseEngine[PortauState]):
     meta = GameMeta(
         kind="portau",
         name="Portau",
-        emoji="🃏",
+        emoji=str(emojis.PORTAU_LOGO),
         players=2,
         rated=False,
         wagering=True,
@@ -388,7 +389,7 @@ class SoloPortauEngine(PortauEngine):
     meta = GameMeta(
         kind="portau_solo",
         name="Portau Solo",
-        emoji="🤖",
+        emoji=str(emojis.PORTAU_LOGO),
         players=1,
         rated=False,
         wagering=False,

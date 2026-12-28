@@ -561,10 +561,10 @@ class PortauView(DesignerView):
             )
             pot = snapshot.game.bet * len(snapshot.players)
             if solo:
-                subtitle = "-# Free practice · your move."
+                subtitle = f"-# {emojis.TURN_ARROW} Free practice · your move."
             elif turn_user is not None:
                 money = f"Pot: {pot:,} eddies" if pot else "Free table"
-                subtitle = f"-# <@{turn_user}> to move · {money}"
+                subtitle = f"-# {emojis.TURN_ARROW} <@{turn_user}> to move · {money}"
             else:
                 subtitle = "-# Table in progress."
         elif snapshot.game.status is GameStatus.FINISHED:
@@ -792,9 +792,9 @@ class PortauHandView(DesignerView):
                     None,
                 )
                 if other is not None:
-                    components.append(TextDisplay(f"-# Waiting for <@{other.user_id}> to move."))
+                    components.append(TextDisplay(f"-# {emojis.TURN_ARROW} Waiting for <@{other.user_id}> to move."))
                 else:
-                    components.append(TextDisplay("-# Waiting for the bot."))
+                    components.append(TextDisplay(f"-# {emojis.TURN_ARROW} Waiting for the bot."))
             components.extend(
                 _action_components(
                     state=self.state,
@@ -817,9 +817,9 @@ class PortauHandView(DesignerView):
         )
 
         if active and my_turn:
-            subtitle = "-# Play a card, or spend 1 point to trade one."
+            subtitle = f"-# {emojis.TURN_ARROW} Play a card, or spend 1 point to trade one."
         elif active:
-            subtitle = "-# Waiting for the other player."
+            subtitle = f"-# {emojis.TURN_ARROW} Waiting for the other player."
         elif snapshot.game.status is GameStatus.FINISHED:
             subtitle = "-# Game over."
         else:

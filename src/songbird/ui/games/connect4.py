@@ -11,6 +11,7 @@ from songbird.games.base import GameError, StaleMove
 from songbird.games.connect4 import Connect4Engine, Connect4State
 from songbird.ui.custom_components import generate_container
 from songbird.ui.games.boards import refresh_boards, result_text
+from songbird.utils import emojis
 from songbird.utils.constants import SColor
 
 if TYPE_CHECKING:
@@ -76,7 +77,7 @@ class Connect4View(DesignerView):
             if isinstance(state, Connect4State) and active
             else None
         )
-        text = f"{board}\n\n**<@{turn_user}> to move.**" if turn_user is not None else board
+        text = f"{board}\n\n**{emojis.TURN_ARROW} <@{turn_user}> to move.**" if turn_user is not None else board
 
         components: list[Any] = [TextDisplay(text)]
         if outcome:
