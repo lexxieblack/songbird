@@ -106,7 +106,7 @@ class BattleshipEngine(BaseEngine[BattleshipState]):
         players=2,
         rated=True,
         wagering=True,
-        dm=True,
+        dm=False,
     )
     state_model = BattleshipState
     schema_version = 2

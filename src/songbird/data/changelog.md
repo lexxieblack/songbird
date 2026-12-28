@@ -1,3 +1,9 @@
+## 4.1.1 — 2026-12-28
+
+### Fixed
+- Portau boards and hand panels now refresh in place, with a **Refresh** button on the hand panel; cards and controls stay visible but disabled when it is not your turn or the match is over.
+- `/games challenge` now posts one shared board in group DMs instead of separate DM boards. Challenges require a server or group DM, and **Battleship** is limited to server channels.
+
 ## 4.1.0 — 2026-12-28
 
 ### New
