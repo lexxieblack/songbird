@@ -1,3 +1,12 @@
+## 4.1.3 — 2026-12-29
+
+### Improved
+- All game boards now mark the active player with the pink turn arrow and show a blank block next to the waiting player, including during Portau card reveals.
+
+### Fixed
+- The turn arrow and warning emojis were missing their animated flag and showed as plain text (for example, `:turn_arrow:`) instead of the real emoji.
+- Portau's hand panel no longer repeats the turn arrow beside the "Waiting for the other player" message.
+
 ## 4.1.2 — 2026-12-28
 
 ### Improved
