@@ -124,6 +124,8 @@ async def test_the_board_names_the_seat_on_turn_and_the_range() -> None:
     texts = "\n".join(_texts(view))
 
     assert f"**{emojis.TURN_ARROW} <@7>'s turn.**" in texts
+    assert f"-# {emojis.TURN_ARROW} <@7>" in texts
+    assert f"-# {emojis.BLANK_BLOCK} <@9>" in texts
     assert "**Range 1–100**" in texts
     assert "No rolls yet." in texts
 

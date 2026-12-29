@@ -11,7 +11,7 @@ from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, StaleMove
 from songbird.games.battleship import COLUMNS, ROWS, SIZE, BattleshipEngine, BattleshipState
 from songbird.ui.custom_components import generate_container
-from songbird.ui.games.boards import refresh_boards, result_text
+from songbird.ui.games.boards import refresh_boards, result_text, turn_marker
 from songbird.utils.constants import SColor
 
 if TYPE_CHECKING:
@@ -110,7 +110,11 @@ class BattleshipView(DesignerView):
         placed = all(side.placed for side in self.state.sides)
         chosen = column is not None and row is not None
 
-        players = "\n".join(f"{'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>" for player in snapshot.players)
+        turn_seat = self.state.turn if active and placed else None
+        players = "\n".join(
+            f"{turn_marker(turn_seat == player.seat)} {'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>"
+            for player in snapshot.players
+        )
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
         outcome = result_text(snapshot)

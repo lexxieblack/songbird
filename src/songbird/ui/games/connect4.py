@@ -10,7 +10,7 @@ from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, StaleMove
 from songbird.games.connect4 import Connect4Engine, Connect4State
 from songbird.ui.custom_components import generate_container
-from songbird.ui.games.boards import refresh_boards, result_text
+from songbird.ui.games.boards import refresh_boards, result_text, turn_marker
 from songbird.utils import emojis
 from songbird.utils.constants import SColor
 
@@ -68,7 +68,11 @@ class Connect4View(DesignerView):
         active = snapshot.game.status is GameStatus.ACTIVE
         outcome = result_text(snapshot)
 
-        players = "\n".join(f"{'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>" for player in snapshot.players)
+        turn_seat = state.turn if isinstance(state, Connect4State) and active else None
+        players = "\n".join(
+            f"{turn_marker(turn_seat == player.seat)} {'🔴' if player.seat == 0 else '🟡'} <@{player.user_id}>"
+            for player in snapshot.players
+        )
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
         board = engine.public_text(state) if isinstance(state, Connect4State) else "The board could not be loaded."

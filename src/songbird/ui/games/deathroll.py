@@ -10,7 +10,7 @@ from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, StaleMove
 from songbird.games.deathroll import DeathrollEngine, DeathrollState
 from songbird.ui.custom_components import generate_container
-from songbird.ui.games.boards import refresh_boards, result_text
+from songbird.ui.games.boards import refresh_boards, result_text, turn_marker
 from songbird.utils import emojis
 
 if TYPE_CHECKING:
@@ -136,7 +136,11 @@ def _board_text(
 
     names = {player.seat: f"<@{player.user_id}>" for player in snapshot.players}
     stake = f"Wager: {snapshot.game.bet:,} eddies" if engine.meta.stakes_money else "Free table"
-    players = f"-# {names[0]} vs {names[1]} · {stake}"
+    active = snapshot.game.status is GameStatus.ACTIVE
+    players = (
+        "\n".join(f"-# {turn_marker(active and state.turn == player.seat)} {names[player.seat]}" for player in snapshot.players)
+        + f"\n-# {stake}"
+    )
 
     headline = outcome or f"**{emojis.TURN_ARROW} {names[state.turn]}'s turn.**"
 

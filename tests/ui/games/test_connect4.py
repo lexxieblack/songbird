@@ -12,6 +12,7 @@ from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameSt
 from songbird.games.base import NotPlaying
 from songbird.games.connect4 import CELLS, COLUMNS, EMPTY, Connect4Engine, Connect4State
 from songbird.ui.games.connect4 import Connect4View
+from songbird.utils import emojis
 from tests.ui.fakes import FakeInteraction, as_interaction, button_in, container_of
 
 pytestmark = pytest.mark.discord
@@ -120,6 +121,8 @@ async def test_the_board_mentions_who_moves_next() -> None:
     contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
 
     assert any("<@7> to move." in content for content in contents)
+    assert any(f"{emojis.TURN_ARROW} 🔴 <@7>" in content for content in contents)
+    assert any(f"{emojis.BLANK_BLOCK} 🟡 <@9>" in content for content in contents)
 
 
 async def test_a_resigned_game_says_who_forfeited() -> None:
