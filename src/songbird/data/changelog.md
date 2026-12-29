@@ -1,3 +1,8 @@
+## 4.1.4 — 2026-12-29
+
+### Fixed
+- Portau's Joker slot picker and Back button now respond reliably on slow connections, so a Joker click no longer times out.
+
 ## 4.1.3 — 2026-12-29
 
 ### Improved
