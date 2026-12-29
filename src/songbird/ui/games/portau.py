@@ -630,7 +630,8 @@ class PortauView(DesignerView):
             except ValueError:
                 await interaction.response.send_message("Choose a card first.", ephemeral=True)
                 return
-            await interaction.response.edit_message(
+            await interaction.response.defer()
+            await interaction.edit_original_response(
                 view=PortauView(
                     self.snapshot,
                     self.services,
@@ -641,7 +642,8 @@ class PortauView(DesignerView):
             )
             return
         if action == "cancel_choose":
-            await interaction.response.edit_message(
+            await interaction.response.defer()
+            await interaction.edit_original_response(
                 view=PortauView(
                     self.snapshot,
                     self.services,
@@ -876,7 +878,8 @@ class PortauHandView(DesignerView):
             except ValueError:
                 await interaction.response.send_message("Choose a card first.", ephemeral=True)
                 return
-            await interaction.response.edit_message(
+            await interaction.response.defer()
+            await interaction.edit_original_response(
                 view=PortauHandView(
                     self.snapshot,
                     self.services,
@@ -886,7 +889,8 @@ class PortauHandView(DesignerView):
             )
             return
         if action == "cancel_choose":
-            await interaction.response.edit_message(view=PortauHandView(self.snapshot, self.services, user_id=self.user_id))
+            await interaction.response.defer()
+            await interaction.edit_original_response(view=PortauHandView(self.snapshot, self.services, user_id=self.user_id))
             return
 
         await interaction.response.defer()
