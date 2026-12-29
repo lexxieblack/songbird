@@ -13,6 +13,7 @@ from songbird.db.models.games.game import Game, GamePlayer, GameSnapshot, GameSt
 from songbird.games.base import NotPlaying, NotYourTurn
 from songbird.games.battleship import BattleshipEngine, BattleshipState
 from songbird.ui.games.battleship import BattleshipView, FirePanelView, PlacementView, build_view
+from songbird.utils import emojis
 from tests.ui.fakes import FakeInteraction, as_interaction, button_in, container_of
 
 pytestmark = pytest.mark.discord
@@ -385,6 +386,8 @@ async def test_the_board_mentions_who_fires_next() -> None:
     contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
 
     assert any("<@7> to fire." in content for content in contents)
+    assert any(f"{emojis.TURN_ARROW} 🔴 <@7>" in content for content in contents)
+    assert any(f"{emojis.BLANK_BLOCK} 🟡 <@9>" in content for content in contents)
 
 
 async def test_a_finished_game_disables_every_control() -> None:

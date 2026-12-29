@@ -3,12 +3,19 @@
 from collections.abc import Callable
 
 import discord
+from discord import PartialEmoji
 from discord.ui import BaseView
 
 from songbird.db.models.games.game import GameSnapshot, GameStatus, Outcome
+from songbird.utils import emojis
 from songbird.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def turn_marker(is_turn: bool) -> PartialEmoji:
+    """The active player gets the arrow; every other seat gets the blank block."""
+    return emojis.TURN_ARROW if is_turn else emojis.BLANK_BLOCK
 
 
 def result_text(snapshot: GameSnapshot) -> str | None:

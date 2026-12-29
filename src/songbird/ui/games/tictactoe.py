@@ -14,7 +14,7 @@ from songbird.db.models.games.game import GameSnapshot, GameStatus
 from songbird.games.base import GameError, StaleMove
 from songbird.games.tictactoe import CELLS, EMPTY, MARKS, TicTacToeEngine, TicTacToeState
 from songbird.ui.custom_components import generate_container
-from songbird.ui.games.boards import refresh_boards, result_text
+from songbird.ui.games.boards import refresh_boards, result_text, turn_marker
 from songbird.ui.games.solo import start_solo
 from songbird.utils import emojis
 
@@ -101,9 +101,13 @@ class TicTacToeView(DesignerView):
             finished = False
             outcome = None
 
-        players = "\n".join(f"{_MARKS[player.seat]} <@{player.user_id}>" for player in snapshot.players)
+        turn_seat = state.turn if isinstance(state, TicTacToeState) and active else None
+        player_lines = [
+            f"{turn_marker(turn_seat == player.seat)} {_MARKS[player.seat]} <@{player.user_id}>" for player in snapshot.players
+        ]
         if solo:
-            players = f"{players} vs 🤖"
+            player_lines.append(f"{turn_marker(turn_seat == 1)} 🤖")
+        players = "\n".join(player_lines)
         bet = f"\n-# Bet: {snapshot.game.bet:,} eddies" if snapshot.game.bet else ""
 
         turn_user = (

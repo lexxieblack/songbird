@@ -22,12 +22,12 @@ def _emoji(name: str, *, devbird: int, songbird: int, animated: bool = False) ->
 
 
 # Custom emojis
-ARROW_RIGHT = _emoji("arrow_right", devbird=1506347098843648120, songbird=1586871784915865801)
-ARROW_LEFT = _emoji("arrow_left", devbird=1506347097387958373, songbird=1586871778112962670)
+ARROW_RIGHT = _emoji("arrow_right", devbird=1506347098843648120, songbird=1586871784915865801, animated=True)
+ARROW_LEFT = _emoji("arrow_left", devbird=1506347097387958373, songbird=1586871778112962670, animated=True)
 BLANK_BLOCK = _emoji("blank_block", devbird=1580581725380026539, songbird=1586869665890832547)
 BOT = _emoji("bot", devbird=1579100134162309260, songbird=1586869667798982748)
-WARNING_ONE = _emoji("warning_1", devbird=1542967885700399196, songbird=1542967885700399196)
-WARNING_TWO = _emoji("warning_2", devbird=1542967871246696489, songbird=1542967871246696489)
+WARNING_ONE = _emoji("warning_1", devbird=1542967885700399196, songbird=1542967885700399196, animated=True)
+WARNING_TWO = _emoji("warning_2", devbird=1542967871246696489, songbird=1542967871246696489, animated=True)
 
 # Card emojis
 CARD_A = _emoji("card_a", devbird=1580692836431429873, songbird=1586870029545377833, animated=True)
@@ -67,4 +67,4 @@ PORTAU_SLOT_4 = _emoji("portau_slot_4", devbird=1586872898260443289, songbird=15
 PORTAU_SLOT_7 = _emoji("portau_slot_7", devbird=1586872909404831916, songbird=1586872717066371183)
 PORTAU_LOGO = _emoji("portau_logo", devbird=1586872896351899659, songbird=1586872712243060908)
 
-TURN_ARROW = _emoji("turn_arrow", devbird=1587103391858036877, songbird=1587103538574663844)
+TURN_ARROW = _emoji("turn_arrow", devbird=1587103391858036877, songbird=1587103538574663844, animated=True)

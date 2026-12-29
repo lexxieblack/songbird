@@ -235,6 +235,8 @@ async def test_board_shows_both_hands_avatars_scores_and_highlights() -> None:
     ]
     text = "\n".join(_texts(view))
     assert "<@7>" in text and "<@9>" in text
+    assert f"{emojis.TURN_ARROW} **<@7>**" in text
+    assert f"{emojis.BLANK_BLOCK} **<@9>**" in text
     assert "**12 pts**" in text and "**9 pts**" in text
     assert "# 🇦 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🇯 🇶 🇰" in text
     assert str(emojis.PORTAU_SLOT_7) in text
@@ -382,6 +384,9 @@ async def test_playing_a_card_reveals_board_then_draw_for_two_players(
     assert isinstance(views[1], PortauView) and views[1].revealing
     assert views[1].animated_board == frozenset()
     assert views[1].animated_hands == frozenset({(0, 3)})
+    assert [view.turn_seat for view in views] == [0, 0, None]
+    assert any(f"{emojis.TURN_ARROW} **<@7>**" in text for text in _texts(views[0]))
+    assert any(f"{emojis.BLANK_BLOCK} **<@9>**" in text for text in _texts(views[0]))
     assert isinstance(views[2], PortauView) and not views[2].revealing
     assert _mock_reveal_sleep.await_count == 2
 
@@ -467,6 +472,7 @@ async def test_solo_human_play_reveals_human_then_bot_cards(
     assert views[1].animated_hands == frozenset({(0, 3)})
     assert views[2].animated_board == frozenset({7})
     assert views[3].animated_hands == frozenset({(1, 3)})
+    assert [view.turn_seat for view in views] == [0, 0, 1, 1, None]
     assert _mock_reveal_sleep.await_count == 4
 
 
@@ -619,7 +625,8 @@ async def test_hand_panel_waits_for_the_other_player() -> None:
     assert all(button.disabled for button in actions)
     refresh = _button(view, "hand:refresh")
     assert refresh.disabled is False
-    assert any("Waiting for <@9>" in text for text in _texts(view))
+    assert f"{emojis.TURN_ARROW} Waiting for <@9> to move." in "\n".join(_texts(view))
+    assert "-# Waiting for the other player." in _texts(view)
 
 
 async def test_a_play_button_calls_the_service_and_refreshes_board_and_panel() -> None:

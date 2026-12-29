@@ -22,6 +22,7 @@ from songbird.games.tictactoe import (
     TicTacToeState,
 )
 from songbird.ui.games.tictactoe import TicTacToeView
+from songbird.utils import emojis
 from tests.ui.fakes import FakeInteraction, as_interaction, container_of
 
 pytestmark = pytest.mark.discord
@@ -119,6 +120,9 @@ async def test_the_board_mentions_who_moves_next() -> None:
     contents = [item.content for item in container_of(view).items if hasattr(item, "content")]
 
     assert any("<@7> to move." in content for content in contents)
+    assert any(
+        f"{emojis.TURN_ARROW} {MARKS[CROSS]} <@7>\n{emojis.BLANK_BLOCK} {MARKS[NOUGHT]} <@9>" in content for content in contents
+    )
 
 
 async def test_every_cell_gets_a_button_with_the_game_id() -> None:

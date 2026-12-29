@@ -30,7 +30,7 @@ from songbird.games.portau import (
     points_for,
 )
 from songbird.ui.custom_components import generate_container
-from songbird.ui.games.boards import refresh_boards, result_text
+from songbird.ui.games.boards import refresh_boards, result_text, turn_marker
 from songbird.ui.games.solo import start_solo
 from songbird.utils import emojis
 from songbird.utils.constants import SColor
@@ -145,7 +145,7 @@ def _hand_text(
     seat: int,
     animated: frozenset[tuple[int, int]] = frozenset(),
 ) -> str:
-    marker = "▶ " if turn else ""
+    marker = f"{turn_marker(turn)} "
     cards = _card_row(player.hand, seat, animated)
     trades = "trade" if player.trades_left == 1 else "trades"
     return f"{marker}**{label}** · **{player.score} pts** · {player.trades_left} {trades} left\n{cards}"
@@ -153,6 +153,7 @@ def _hand_text(
 
 class _RevealStage(NamedTuple):
     state: PortauState
+    turn_seat: int
     animated_board: frozenset[int] = frozenset()
     animated_hands: frozenset[tuple[int, int]] = frozenset()
 
@@ -173,7 +174,7 @@ def _without_last_card(state: PortauState, seat: int) -> PortauState:
 def _initial_stage(state: PortauState) -> _RevealStage:
     board = frozenset(slot for slot, card in enumerate(state.board) if card is not None)
     hands = frozenset((seat, index) for seat in (0, 1) for index in range(len(state.players[seat].hand)))
-    return _RevealStage(state, animated_board=board, animated_hands=hands)
+    return _RevealStage(state, state.turn, animated_board=board, animated_hands=hands)
 
 
 def _human_stages(
@@ -184,11 +185,12 @@ def _human_stages(
 ) -> list[_RevealStage]:
     player = mid_state.players[seat]
     if action.startswith("trade:"):
-        return [_RevealStage(mid_state, animated_hands=frozenset({(seat, len(player.hand) - 1)}))]
+        return [_RevealStage(mid_state, seat, animated_hands=frozenset({(seat, len(player.hand) - 1)}))]
     if action == "discard":
         return [
             _RevealStage(
                 mid_state,
+                seat,
                 animated_hands=frozenset((seat, index) for index in range(len(player.hand))),
             )
         ]
@@ -203,19 +205,20 @@ def _human_stages(
         return [
             _RevealStage(
                 mid_state,
+                seat,
                 animated_board=frozenset({slot}),
                 animated_hands=frozenset({(seat, len(player.hand) - 1)}),
             )
         ]
     if board_full(mid_state.board):
-        return [_RevealStage(mid_state, animated_board=frozenset({slot}))]
+        return [_RevealStage(mid_state, seat, animated_board=frozenset({slot}))]
     if mid_state.deck_index <= old_state.deck_index:
-        return [_RevealStage(mid_state, animated_board=frozenset({slot}))]
+        return [_RevealStage(mid_state, seat, animated_board=frozenset({slot}))]
     board_state = _without_last_card(mid_state, seat)
     drawn_index = len(player.hand) - 1
     return [
-        _RevealStage(board_state, animated_board=frozenset({slot})),
-        _RevealStage(mid_state, animated_hands=frozenset({(seat, drawn_index)})),
+        _RevealStage(board_state, seat, animated_board=frozenset({slot})),
+        _RevealStage(mid_state, seat, animated_hands=frozenset({(seat, drawn_index)})),
     ]
 
 
@@ -227,11 +230,12 @@ def _bot_stages(before: PortauState, steps: list[PortauState]) -> list[_RevealSt
         player = step.players[1]
         if not changed:
             if any(player.fresh):
-                stages.append(_RevealStage(step, animated_hands=frozenset({(1, len(player.hand) - 1)})))
+                stages.append(_RevealStage(step, 1, animated_hands=frozenset({(1, len(player.hand) - 1)})))
             else:
                 stages.append(
                     _RevealStage(
                         step,
+                        1,
                         animated_hands=frozenset((1, index) for index in range(len(player.hand))),
                     )
                 )
@@ -243,6 +247,7 @@ def _bot_stages(before: PortauState, steps: list[PortauState]) -> list[_RevealSt
             stages.append(
                 _RevealStage(
                     step,
+                    1,
                     animated_board=frozenset({slot}),
                     animated_hands=frozenset({(1, len(player.hand) - 1)}),
                 )
@@ -250,17 +255,17 @@ def _bot_stages(before: PortauState, steps: list[PortauState]) -> list[_RevealSt
             prev = step
             continue
         if board_full(step.board):
-            stages.append(_RevealStage(step, animated_board=frozenset({slot})))
+            stages.append(_RevealStage(step, 1, animated_board=frozenset({slot})))
             prev = step
             continue
         if step.deck_index <= prev.deck_index:
-            stages.append(_RevealStage(step, animated_board=frozenset({slot})))
+            stages.append(_RevealStage(step, 1, animated_board=frozenset({slot})))
             prev = step
             continue
         board_state = _without_last_card(step, 1)
         drawn_index = len(player.hand) - 1
-        stages.append(_RevealStage(board_state, animated_board=frozenset({slot})))
-        stages.append(_RevealStage(step, animated_hands=frozenset({(1, drawn_index)})))
+        stages.append(_RevealStage(board_state, 1, animated_board=frozenset({slot})))
+        stages.append(_RevealStage(step, 1, animated_hands=frozenset({(1, drawn_index)})))
         prev = step
     return stages
 
@@ -483,6 +488,7 @@ class PortauView(DesignerView):
         animated_board: frozenset[int] = frozenset(),
         animated_hands: frozenset[tuple[int, int]] = frozenset(),
         revealing: bool = False,
+        turn_seat: int | None = None,
     ) -> None:
         super().__init__(timeout=None)
         self.snapshot = snapshot
@@ -493,6 +499,7 @@ class PortauView(DesignerView):
         self.animated_board = animated_board
         self.animated_hands = animated_hands
         self.revealing = revealing
+        self.turn_seat = turn_seat
         self.game_id = snapshot.game.game_id
         self.meta = services.game.meta(snapshot.game.kind)
         self.engine = cast(PortauEngine, services.game.engine(snapshot.game.kind))
@@ -502,6 +509,7 @@ class PortauView(DesignerView):
         interactive = active and not revealing
         solo = self.meta.players == 1
         group_dm = not solo and snapshot.game.guild_id is None
+        marker_seat = turn_seat if turn_seat is not None else (self.state.turn if active and self.state is not None else None)
 
         headline = None if revealing else result_text(snapshot)
         components: list[Any] = []
@@ -514,7 +522,7 @@ class PortauView(DesignerView):
                 text = _hand_text(
                     player,
                     label,
-                    turn=active and self.state.turn == player_seat,
+                    turn=marker_seat == player_seat,
                     seat=player_seat,
                     animated=animated_hands,
                 )
@@ -528,7 +536,7 @@ class PortauView(DesignerView):
 
         if solo or group_dm:
             if self.state is not None:
-                action_seat = 0 if solo else self.state.turn
+                action_seat = 0 if solo else (marker_seat if marker_seat is not None else self.state.turn)
                 legal = _display_legal_actions(self.state, self.engine, action_seat)
                 components.extend(
                     _action_components(
@@ -817,9 +825,9 @@ class PortauHandView(DesignerView):
         )
 
         if active and my_turn:
-            subtitle = f"-# {emojis.TURN_ARROW} Play a card, or spend 1 point to trade one."
+            subtitle = "-# Play a card, or spend 1 point to trade one."
         elif active:
-            subtitle = f"-# {emojis.TURN_ARROW} Waiting for the other player."
+            subtitle = "-# Waiting for the other player."
         elif snapshot.game.status is GameStatus.FINISHED:
             subtitle = "-# Game over."
         else:
@@ -943,6 +951,7 @@ def _reveal_builder(
             animated_board=stage.animated_board,
             animated_hands=stage.animated_hands,
             revealing=True,
+            turn_seat=stage.turn_seat,
         )
 
     return build
