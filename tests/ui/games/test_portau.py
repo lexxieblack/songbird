@@ -286,6 +286,23 @@ async def test_solo_board_actions_refresh_the_board_in_place() -> None:
     assert client.message.edits == []
 
 
+async def test_solo_board_joker_choose_defers_then_edits_in_place() -> None:
+    state = _state(hands=[[JOKER, "2S", "5S", "9S"], ["3S", "6S", "8S", "10S"]])
+    snapshot = _snapshot(state, kind="portau_solo", message_id=100)
+    client = _client_with_users()
+    view = PortauView(snapshot, _services(state, snapshot), client=cast(Any, client))
+    interaction = FakeInteraction(user_id=7)
+    interaction.client = cast(Any, client)
+
+    await _button(view, "hand:play:0").callback(as_interaction(interaction))
+
+    assert interaction.response.defer_calls
+    assert interaction.response.edits == []
+    picker = interaction.edit_original[-1]["view"]
+    assert isinstance(picker, PortauView)
+    assert picker.joker_index == 0
+
+
 async def test_finished_solo_board_offers_play_again() -> None:
     state = _state(board=[RANKS[slot] + "S" for slot in range(SLOTS)])
     snapshot = _snapshot(state, kind="portau_solo", status=GameStatus.FINISHED, bet=0)
@@ -658,7 +675,8 @@ async def test_joker_play_offers_a_slot_picker_and_back() -> None:
 
     await _button(view, "hand:play:0").callback(as_interaction(interaction))
 
-    picker = interaction.response.edits[0]["view"]
+    assert interaction.response.defer_calls
+    picker = interaction.edit_original[-1]["view"]
     assert isinstance(picker, PortauHandView)
     assert picker.joker_index == 0
     slot_buttons = [button for button in _buttons(picker) if ":hand:play:0:" in (button.custom_id or "")]
@@ -667,8 +685,9 @@ async def test_joker_play_offers_a_slot_picker_and_back() -> None:
 
     cancel = FakeInteraction(user_id=7)
     await _button(picker, "hand:cancel").callback(as_interaction(cancel))
-    assert isinstance(cancel.response.edits[-1]["view"], PortauHandView)
-    assert cancel.response.edits[-1]["view"].joker_index is None
+    assert cancel.response.defer_calls
+    assert isinstance(cancel.edit_original[-1]["view"], PortauHandView)
+    assert cancel.edit_original[-1]["view"].joker_index is None
 
 
 async def test_picking_a_joker_slot_plays_it() -> None:
